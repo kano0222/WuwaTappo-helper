@@ -3,6 +3,13 @@ __REPORT_OBSERVER__
 class ContractError extends Error {}
 class MainNotReadyError extends Error {}
 const isSharedSource=source=>source.includes('function userInfo()')&&source.includes('function isForceUpdateLocked()');
+function hasBearerAuth(source) {
+  const auth=source.match(/function withAuthHeader\(\w+,(\w+)\)\{const (\w+)=getCookie\("infoToken"\);if\(!\2\)\{.{0,450}?return \1\}const (\w+)=\1\?\?\{\};return /);
+  if(!auth)return source.includes('Authorization:`Bearer ${t}`');
+  const [, , token, options]=auth;
+  const header=options+'.headers={...'+options+'.headers??{},Authorization:`Bearer ${'+token+'}`},'+options+'}';
+  return source.startsWith(header,auth.index+auth[0].length);
+}
 function inspectModule(m, source = '') {
   const unique = (predicate, label) => {
     const keys = Object.keys(m).filter(k => predicate(m[k]));
@@ -28,7 +35,7 @@ function inspectModule(m, source = '') {
           !source.includes('normalizeClickCacheEnvironmentPart("global-prod","unknown")') ||
           !source.includes('ApiHost="https://api-wutheringwaves-wuwatappo.kurogames-global.com"') ||
           !/function userInfo\(\)\{return \w+\.get\("api\/frontend\/user\/me",\{\},\{\}\)\}/.test(source) ||
-          !source.includes('Authorization:`Bearer ${t}`')) throw new ContractError('兼容性检查失败：应用环境或只读查询契约');
+          !hasBearerAuth(source)) throw new ContractError('兼容性检查失败：应用环境或只读查询契约');
       globalEnvironment = globalKey;
     }
   }
@@ -48,11 +55,11 @@ function inspectModule(m, source = '') {
   if (source.includes('function showApiErrorToast(')) {
     const domestic=domesticEnvironment || m[exports.environment]==='cn-cn-prod';
     const host=domestic?'https://api-mc-wuwatappo.kurogames-global.com':'https://api-wutheringwaves-wuwatappo.kurogames-global.com';
-    if (!source.includes('ApiHost="'+host+'"') || !source.includes('Authorization:`Bearer ${t}`'))
+    if (!source.includes('ApiHost="'+host+'"') || !hasBearerAuth(source))
       throw new ContractError('兼容性检查失败：静默领取请求契约');
     exports.chestHost=host;
     exports.chestCookie=unique(v=>typeof v==='function'&&/^\w+=>\{const \w+=`kuro_\$\{\w+\}=`,\w+=document\.cookie\.split\(";"\)/.test(String(v)), '领取凭据读取接口');
-    exports.chestToast=unique(fn('showApiErrorToast', /showToast\(resolveApiErrorMessage\(/), '领取错误提示接口');
+    exports.chestToast=unique(fn('showApiErrorToast', /showToast\((?:\w+\?\?)?resolveApiErrorMessage\(/), '领取错误提示接口');
     const renew=Object.keys(m).filter(k=>typeof m[k]==='function'&&m[k].name==='renewTokenIfNeeded');
     if(renew.length>1)throw new ContractError('兼容性检查失败：凭据续期接口不唯一');
     exports.chestRenew=renew[0]||'';

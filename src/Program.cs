@@ -20,6 +20,7 @@ namespace Tappo {
                 try {
                     Resources.Text("Panel.xaml");Resources.Text("bridge.discover.js");Resources.Text("bridge.state.js");Resources.Text("bridge.boost.js");Resources.Text("bridge.claim.js");
                     Resources.Text("bridge.pair.js");Resources.Text("bridge.claim-transport.js");Resources.Text("bridge.cooldown.js");
+                    Resources.Text("bridge.cooldown-scope-105.js");Resources.Text("bridge.cooldown-scope-106.js");
                     using(var icon=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("helper.ico")) if(icon==null) return 1;
                     return 0;
                 } catch {return 1;}

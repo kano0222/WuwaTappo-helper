@@ -3,6 +3,62 @@ const {webcrypto,createHash}=require('node:crypto');
 const reportSource=fs.readFileSync(path.join(__dirname,'../src/Bridge/report.js'),'utf8');
 const source=fs.readFileSync(path.join(__dirname,'../src/Bridge/state.js'),'utf8')
   .replace('__REPORT_OBSERVER__',reportSource);
+const cooldown=fs.readFileSync(path.join(__dirname,'../src/Bridge/cooldown.js'),'utf8');
+
+function checkNativeCooldown(version, names) {
+ const binding=fs.readFileSync(path.join(__dirname,'../src/Bridge/cooldown-scope-'+version+'.js'),'utf8');
+ const condition=cooldown.replace('__NATIVE_SCOPE__',binding).replace('__PROBE_ID__','"fixture"');
+ // Model the lexical bindings from the verified desktop bundles.
+ const fixture=`(()=>{
+   const FIX_STORE={isLoggedIn:true,userInfo:{cuid:'fixture',left_treasure_chest:5000,right_treasure_chest:8000}};
+   const FIX_LEFT={value:0},FIX_RIGHT={value:300};
+   let FIX_LEFTEND=900,FIX_RIGHTEND=1300,FIX_TIMER=1,refreshes=0;
+   const FIX_READY={value:true},FIX_NOW=()=>1000,performance={now:FIX_NOW};
+   const FIX_REFRESH=()=>{
+     refreshes++;
+     FIX_LEFT.value=FIX_LEFTEND===null?FIX_STORE.userInfo.left_treasure_chest-FIX_NOW():0;
+     FIX_RIGHT.value=FIX_RIGHTEND===null?FIX_STORE.userInfo.right_treasure_chest-FIX_NOW():FIX_RIGHTEND-FIX_NOW();
+   };
+   const key='__TAPPO_HELPER_NATIVE_COOLDOWN__';
+   const hook=globalThis[key]={id:'wrong',pending:{}};
+   assert.equal(__CONDITION__,false);
+   assert.equal(hook.apply,undefined);
+   hook.id='fixture';
+   assert.equal(__CONDITION__,false);
+   const apply=hook.apply;
+   assert.equal(typeof apply,'function');
+   assert.equal(__CONDITION__,false);
+   assert.equal(hook.apply,apply);
+   assert.equal(apply(FIX_STORE,'other','left',5000),false);
+   assert.equal(apply({...FIX_STORE},'fixture','left',5000),false);
+   assert.equal(apply(FIX_STORE,'fixture','left',5001),false);
+   assert.equal(apply(FIX_STORE,'fixture','right',8000),false);
+   FIX_READY.value=false;
+   assert.equal(apply(FIX_STORE,'fixture','left',5000),false);
+   FIX_READY.value=true;
+   assert.equal(apply(FIX_STORE,'fixture','left',5000),true);
+   assert.equal(FIX_LEFTEND,null);
+   assert.equal(FIX_LEFT.value,4000);
+   assert.equal(FIX_RIGHTEND,1300);
+   assert.equal(FIX_RIGHT.value,300);
+   assert.equal(apply(FIX_STORE,'fixture','left',5000),false);
+   FIX_RIGHTEND=950;
+   assert.equal(apply(FIX_STORE,'fixture','right',8000),true);
+   assert.equal(FIX_RIGHTEND,null);
+   assert.equal(FIX_RIGHT.value,7000);
+   assert.equal(FIX_LEFT.value,4000);
+   FIX_LEFTEND=900;FIX_TIMER=null;
+   assert.equal(apply(FIX_STORE,'fixture','left',5000),false);
+   assert.equal(FIX_LEFTEND,900);
+   return refreshes;
+ })()`.replace(/\bFIX_([A-Z]+)\b/g,(_,name)=>names[name.toLowerCase()]);
+ const script=fixture.replaceAll('__CONDITION__',condition);
+ const result=vm.runInNewContext(script,{assert});
+ assert.equal(result,2);
+}
+
+checkNativeCooldown('105',{store:'A',left:'Xo',right:'zo',leftend:'xr',rightend:'Or',timer:'Xr',ready:'St',now:'ys',refresh:'oo'});
+checkNativeCooldown('106',{store:'S',left:'Qt',right:'Zt',leftend:'Wr',rightend:'Yr',timer:'aa',ready:'Bn',now:'Us',refresh:'lo'});
 const drain=async()=>{for(let i=0;i<20;i++)await Promise.resolve()};
 (async()=>{
  let now=0,calls=0,nextId=0,mode='success';const timers=new Map();

@@ -98,6 +98,14 @@ async function fixture(resources, overrides = {}, modules = {}) {
   assert.throws(()=>f.api.inspectModule({...domesticModule,...toastModule},quietContract.replace('api-mc-wuwatappo','other')),/静默领取/);checks++;
   assert.throws(()=>f.api.inspectModule({...domesticModule,...toastModule,toast:undefined},quietContract),/领取错误提示/);checks++;
   assert.throws(()=>f.api.inspectModule({...domesticModule,...toastModule,cookie:undefined},quietContract),/领取凭据/);checks++;
+  const currentAuth='function withAuthHeader(e,t){const n=getCookie("infoToken");if(!n){const o=toApiLogPath(e);if(o.startsWith("api/frontend/")){const r=new ApiBusinessError(10002);throw r}return t}const s=t??{};return s.headers={...s.headers??{},Authorization:`Bearer ${n}`},s}';
+  const currentToast=vm.runInNewContext('(function showApiErrorToast(e,t){return isSilentApiError(e)||typeof e==="object"&&e!==null&&API_ERROR_TOASTED in e?!1:(showToast(t??resolveApiErrorMessage(e)),typeof e==="object"&&e!==null&&Object.defineProperty(e,API_ERROR_TOASTED,{value:!0}),!0)})');
+  const currentContract=quietContract.replace('Authorization:`Bearer ${t}`',currentAuth);
+  const currentModule={...domesticModule,...toastModule,toast:currentToast};
+  check(f.api.inspectModule(currentModule,currentContract).chestToast==='toast');
+  assert.throws(()=>f.api.inspectModule(currentModule,currentContract.replace('getCookie("infoToken")','getCookie("other")')),/静默领取/);checks++;
+  assert.throws(()=>f.api.inspectModule(currentModule,currentContract.replace('Bearer ${n}','Bearer ${t}')),/静默领取/);checks++;
+  assert.throws(()=>f.api.inspectModule({...currentModule,toast:vm.runInNewContext('(function showApiErrorToast(e,t){return showToast(t)})')},currentContract),/领取错误提示/);checks++;
   assert.throws(()=>f.api.inspectModule({...globalModule,region:false},globalSource),/应用环境/);checks++;
   assert.throws(()=>f.api.inspectModule(globalModule,globalSource.replace('global-prod','global-test')),/应用环境/);checks++;
   assert.throws(()=>f.api.inspectModule({...globalModule,cookie:undefined},globalSource),/登录凭据/);checks++;

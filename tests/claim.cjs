@@ -101,33 +101,37 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
   // Exercise the real request wrapper without a desktop, token, or network.
   const requestSource=transport+'return requestChest;';
   for(const host of ['https://api-mc-wuwatappo.kurogames-global.com','https://api-wutheringwaves-wuwatappo.kurogames-global.com']){
-    for(const kind of ['success','cooldown','insufficient','expired','http-limit','http-cooldown','network','bad-json','renew-error','account','missing-token','private-renew']){
-      let calls=0,toasts=0,renews=0,native=0;
+    for(const kind of ['success','cooldown','insufficient','expired','expired-old-token','http-expired-old-account','http-limit','http-cooldown','network','bad-json','renew-error','account','missing-token','private-renew']){
+      let calls=0,toasts=0,renews=0,native=0,decodes=0;
       const script=requestSource.replaceAll('__CHESTHOST__',JSON.stringify(host)).replaceAll('__OPENCHEST__','"open"')
         .replaceAll('__CHESTCOOKIE__','"cookie"').replaceAll('__CHESTTOAST__','"toast"').replaceAll('__CHESTRENEW__','"renew"').replaceAll('__DECODE__','"decode"');
       const requestScript=kind==='private-renew'?script.replaceAll('"renew"','""'):script;
-      const code=['cooldown','http-cooldown'].includes(kind)?70006:kind==='insufficient'?70005:kind==='expired'?10002:0;
-      const module={open(){native++;throw Error('native auto-toast path used')},cookie:()=>kind==='missing-token'?'':'test-token',
+      const code=['cooldown','http-cooldown'].includes(kind)?70006:kind==='insufficient'?70005:kind.includes('expired')?10002:0;
+      const stale=kind==='expired-old-token'||kind==='http-expired-old-account';
+      const module={open(){native++;throw Error('native auto-toast path used')},cookie:()=>kind==='missing-token'?'':kind==='expired-old-token'&&calls?'new-token':'test-token',
         toast(){toasts++},async renew(){renews++;if(kind==='renew-error')throw Error('renew failed')},
-        decode(e){if(e.code!==0)throw Object.assign(Error('business'),{code:e.code});return e.data}};
+        decode(e){decodes++;if(e.code!==0)throw Object.assign(Error('business'),{code:e.code});return e.data}};
       const request=await vm.runInNewContext('(async()=>{'+requestScript+'})()',{
-        m:module,sameAccount:()=>kind!=='account',locked:()=>false,AbortSignal,
+        m:module,sameAccount:()=>kind!=='account'&&!(kind==='http-expired-old-account'&&calls),locked:()=>false,AbortSignal,
         localStorage:{getItem:()=>''},crypto:{randomUUID:()=> '11111111-1111-4111-8111-111111111111'},
         fetch:async(url,options)=>{calls++;assert.equal(url,host+'/api/frontend/chests/open');assert.equal(options.method,'POST');
           assert.equal(options.headers.Authorization,'Bearer test-token');assert.equal(options.redirect,'error');
           assert.equal(options.credentials,'omit');assert.equal(options.body,'{"place":"right","click_num":3000}');
           if(kind==='network')throw Error('connection lost');
-          return {ok:!['http-limit','http-cooldown'].includes(kind),status:['http-limit','http-cooldown'].includes(kind)?429:200,headers:{get:()=> '120'},
+          const status=kind==='http-expired-old-account'?401:kind.startsWith('http-')?429:200;
+          return {ok:status===200,status,headers:{get:()=> '120'},
             async json(){if(kind==='bad-json')throw Error('invalid JSON');return {code,data:{click_consume:1000}}}};
         }});
       if(['success','private-renew'].includes(kind))assert.equal((await request({place:'right',click_num:3000})).code,0);
       else await assert.rejects(request({place:'right',click_num:3000}),e=>{
         if(['cooldown','insufficient','expired'].includes(kind))assert.equal(e.code,code);
         if(['http-limit','http-cooldown'].includes(kind)){assert.equal(e.httpStatus,429);assert.equal(e.retryAfter,'120');}
+        if(stale){assert.equal(e.code,code);assert.equal(e.staleSession,true);assert.equal(decodes,0);}
+        if(kind==='http-expired-old-account')assert.equal(e.httpStatus,401);
         return true;
       });
       assert.equal(calls,['renew-error','account','missing-token'].includes(kind)?0:1);
-      assert.equal(toasts,['success','private-renew','cooldown','http-cooldown','renew-error','account','missing-token'].includes(kind)?0:1);
+      assert.equal(toasts,stale||['success','private-renew','cooldown','http-cooldown','renew-error','account','missing-token'].includes(kind)?0:1);
       assert.equal(renews,kind==='private-renew'?0:1);assert.equal(native,0);checks++;
     }
   }

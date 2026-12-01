@@ -37,15 +37,35 @@ namespace Tappo {
         readonly SemaphoreSlim sends=new SemaphoreSlim(1,1);
         readonly string cooldownOwner=Guid.NewGuid().ToString("N");
         Uri debugAddress;
-        volatile TaskCompletionSource<string> cooldownScript;
-        const string CooldownScriptPath="/assets/index-BGIVWra7.js";
-        const string CooldownScriptHash="CD6CB8311DBA684923C3DDD3D0DD5365F97CE1293670C6F94E4F370A0E3351DE";
+        sealed class NativeCooldownScript {
+            public readonly string Path, Hash, Entry, ScopeResource;
+            public NativeCooldownScript(string path,string hash,string entry,string scopeResource) {
+                Path=path;Hash=hash;Entry=entry;ScopeResource=scopeResource;
+            }
+        }
+        static readonly Dictionary<string,NativeCooldownScript[]> NativeCooldownScripts=new Dictionary<string,NativeCooldownScript[]> {
+            {"1.0.5",new[] {
+                new NativeCooldownScript("/assets/index-BGIVWra7.js","CD6CB8311DBA684923C3DDD3D0DD5365F97CE1293670C6F94E4F370A0E3351DE",
+                    "function oo(){","bridge.cooldown-scope-105.js")
+            }},
+            {"1.0.6",new[] {
+                new NativeCooldownScript("/assets/index-BIjyJvO4.js","292EBEAF2F64492B6B5FF442FA12063210B3D3CD31055914236FBA41586AC212",
+                    "function lo(){","bridge.cooldown-scope-106.js"),
+                new NativeCooldownScript("/assets/index-Cacuf2dR.js","AB45775174B103E19B5B8677FD15789BBC3D3CA2C5411EA586DDA64A800831EA",
+                    "function lo(){","bridge.cooldown-scope-106.js")
+            }}
+        };
+        readonly NativeCooldownScript[] cooldownScripts;
+        volatile TaskCompletionSource<Tuple<NativeCooldownScript,string>> cooldownScript;
         int sequence; bool disposed; volatile bool disconnected;
         public bool Connected { get {return !disposed&&!disconnected&&socket.State==WebSocketState.Open;} }
         readonly Capabilities capabilities;
         public AppProfile Profile { get {return capabilities.Profile;} }
         static readonly string[] KnownErrors={"未确认领取结果，不自动重试","领取期间出现其他计数或槽位变化，已暂停且不会自动重发","补数期间账号变化，结果未确认，不自动重发"};
-        AppClient(ClientWebSocket socket) { this.socket=socket;capabilities=new Capabilities(Evaluate,()=>RuntimeStore.Now); }
+        AppClient(ClientWebSocket socket):this(socket,null) {}
+        AppClient(ClientWebSocket socket,NativeCooldownScript[] cooldownScripts) {
+            this.socket=socket;this.cooldownScripts=cooldownScripts;capabilities=new Capabilities(Evaluate,()=>RuntimeStore.Now);
+        }
         public static async Task<string> LocalGet(string suffix,int timeout,int port=19222) {
             using(var handler=new HttpClientHandler {UseProxy=false,AllowAutoRedirect=false})
             using(var http=new HttpClient(handler) {Timeout=TimeSpan.FromMilliseconds(timeout)})
@@ -176,23 +196,24 @@ namespace Tappo {
                 }
             } finally { lock(pending) pending.Remove(id); }
         }
-        static void ObserveCooldownScript(TaskCompletionSource<string> script,Dictionary<string,object> message) {
+        void ObserveCooldownScript(TaskCompletionSource<Tuple<NativeCooldownScript,string>> script,Dictionary<string,object> message) {
             object method,parameters,url,id;
             if(!message.TryGetValue("method",out method)||!Equals(method,"Debugger.scriptParsed")||
                !message.TryGetValue("params",out parameters))return;
             var parsed=parameters as Dictionary<string,object>;
             Uri address;
-            if(parsed!=null&&parsed.TryGetValue("url",out url)&&Uri.TryCreate(url as string,UriKind.Absolute,out address)&&
-               (address.Scheme=="http"||address.Scheme=="https")&&address.Host=="tauri.localhost"&&
-               address.AbsolutePath==CooldownScriptPath&&parsed.TryGetValue("scriptId",out id)&&id is string)
-                script.TrySetResult((string)id);
+            if(parsed==null||!parsed.TryGetValue("url",out url)||!Uri.TryCreate(url as string,UriKind.Absolute,out address)||
+               (address.Scheme!="http"&&address.Scheme!="https")||address.Host!="tauri.localhost"||
+               !parsed.TryGetValue("scriptId",out id)||!(id is string))return;
+            var match=cooldownScripts.FirstOrDefault(candidate=>candidate.Path==address.AbsolutePath);
+            if(match!=null)script.TrySetResult(Tuple.Create(match,(string)id));
         }
-        async void InstallNativeCooldown(string probeId) {
+        async void InstallNativeCooldown(string probeId,NativeCooldownScript[] scripts) {
             var id=Json.Encode(probeId);
             bool ready=false;
             try {
                 // Detaching or aborting this optional debugger must leave the claim socket alone.
-                using(var debugger=new AppClient(new ClientWebSocket())) {
+                using(var debugger=new AppClient(new ClientWebSocket(),scripts)) {
                     debugger.socket.Options.Proxy=null;
                     using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token)) {
                         timeout.CancelAfter(1500);
@@ -213,13 +234,15 @@ namespace Tappo {
             }
         }
         async Task<bool> CaptureNativeCooldown(string probeId,CancellationToken cancelled) {
-            var script=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var script=new TaskCompletionSource<Tuple<NativeCooldownScript,string>>(TaskCreationOptions.RunContinuationsAsynchronously);
             cooldownScript=script;
             bool ready=false;
             try {
                 await SendCommand("Debugger.enable",new {},1500).ConfigureAwait(false);
-                if(await Task.WhenAny(script.Task,Task.Delay(250,cancelled)).ConfigureAwait(false)==script.Task)
-                    ready=await ReadNativeCooldownScope(await script.Task.ConfigureAwait(false),probeId,cancelled).ConfigureAwait(false);
+                if(await Task.WhenAny(script.Task,Task.Delay(250,cancelled)).ConfigureAwait(false)==script.Task) {
+                    var match=await script.Task.ConfigureAwait(false);
+                    ready=await ReadNativeCooldownScope(match.Item1,match.Item2,probeId,cancelled).ConfigureAwait(false);
+                }
             } catch(Exception) {
                 // Still disable the debugger before completing a failed capture.
             }
@@ -227,20 +250,20 @@ namespace Tappo {
             await SendCommand("Debugger.disable",new {},1500).ConfigureAwait(false);
             return ready;
         }
-        async Task<bool> ReadNativeCooldownScope(string scriptId,string probeId,CancellationToken cancelled) {
+        async Task<bool> ReadNativeCooldownScope(NativeCooldownScript script,string scriptId,string probeId,CancellationToken cancelled) {
             var response=await SendCommand("Debugger.getScriptSource",new {scriptId=scriptId},1500).ConfigureAwait(false);
             var source=response["scriptSource"] as string;
             if(source==null)return false;
             using(var sha=SHA256.Create())
-                if(BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(source))).Replace("-","")!=CooldownScriptHash)return false;
-            const string entry="function oo(){";
-            var offset=source.IndexOf(entry,StringComparison.Ordinal);
+                if(BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(source))).Replace("-","")!=script.Hash)return false;
+            var offset=source.IndexOf(script.Entry,StringComparison.Ordinal);
             if(offset<0)return false;
-            offset+=entry.Length;
+            offset+=script.Entry.Length;
             var lineNumber=source.Take(offset).Count(c=>c=='\n');
             var columnNumber=offset-source.LastIndexOf('\n',offset-1)-1;
             await SendCommand("Debugger.setBreakpoint",new {location=new {scriptId=scriptId,lineNumber=lineNumber,columnNumber=columnNumber},
-                condition=Resources.Text("bridge.cooldown.js").Replace("__PROBE_ID__",probeId)},1500).ConfigureAwait(false);
+                condition=Resources.Text("bridge.cooldown.js").Replace("__NATIVE_SCOPE__",Resources.Text(script.ScopeResource))
+                    .Replace("__PROBE_ID__",probeId)},1500).ConfigureAwait(false);
             await Task.Delay(1250,cancelled).ConfigureAwait(false);
             return true;
         }
@@ -264,10 +287,12 @@ namespace Tappo {
         }
         public async Task<Snapshot> Snapshot() {
             await capabilities.Ensure().ConfigureAwait(false);
-            var read=Profile.version=="1.0.5"&&debugAddress!=null?
+            NativeCooldownScript[] scripts;
+            NativeCooldownScripts.TryGetValue(Profile.version,out scripts);
+            var read=scripts!=null&&debugAddress!=null?
                 "const state=snapshot();try{state.nativeCooldownProbe=beginNativeCooldown("+Json.Encode(cooldownOwner)+")}catch{}return state;":"return snapshot();";
             var state=Json.Convert<Snapshot>(await Evaluate("(async()=>{"+StateSource()+read+"})()").ConfigureAwait(false));
-            if(!string.IsNullOrEmpty(state.nativeCooldownProbe))InstallNativeCooldown(state.nativeCooldownProbe);
+            if(scripts!=null&&!string.IsNullOrEmpty(state.nativeCooldownProbe))InstallNativeCooldown(state.nativeCooldownProbe,scripts);
             state.appVersion=Profile.version;return state;
         }
         public async Task<string> CheckVersion() {

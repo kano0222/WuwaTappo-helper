@@ -1,0 +1,11 @@
+({
+  store:S,
+  ready:()=>aa!=null&&Bn.value,
+  now:()=>Us(),
+  end:side=>side==='left'?Wr:Yr,
+  clear:side=>{
+    if(side==='left'){Wr=null;Qt.value=0;}
+    else{Yr=null;Zt.value=0;}
+  },
+  refresh:()=>lo()
+})
