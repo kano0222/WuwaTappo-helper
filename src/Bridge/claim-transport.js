@@ -34,3 +34,17 @@
   };
   const receiptDeadline=(value,baseline)=>Number.isSafeInteger(value)&&value<=253402300799999&&
     value>Math.max(baseline,Date.now())?value:null;
+  const rewardField=(value,max)=>{
+    const field=typeof value==='string'?value.trim():'';
+    return field.length>0&&field.length<=max?field:null;
+  };
+  const rewardDetails=data=>({
+    assetName:rewardField(data.asset_name,200),
+    assetType:rewardField(data.asset_type,100),
+    rarity:rewardField(data.rarity_type,50)
+  });
+  const verifiedReward=(details,bagItem)=>({
+    assetName:details?.assetName??rewardField(bagItem?.asset_name,200),
+    assetType:details?.assetType??rewardField(bagItem?.asset_type,100),
+    rarity:details?.rarity??rewardField(bagItem?.rarity,50)
+  });

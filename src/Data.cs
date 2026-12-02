@@ -25,9 +25,15 @@ namespace Tappo {
             }
         }
     }
-    internal sealed class RewardReceipt {
+    internal class RewardDetails {
+        public string assetName,assetType,rarity;
+        internal bool HasResource {get {return !string.IsNullOrWhiteSpace(assetName)&&assetName.Length<=200&&
+            !string.IsNullOrWhiteSpace(assetType)&&assetType.Length<=100;}}
+        internal bool HasRarity {get {return !string.IsNullOrWhiteSpace(rarity)&&rarity.Length<=50;}}
+        internal bool Complete {get {return HasResource&&HasRarity;}}
+    }
+    internal sealed class RewardReceipt : RewardDetails {
         public long assetId,quantityBefore,quantityAfter;
-        public string assetName,assetType;
     }
     internal sealed class Snapshot {
         public string appVersion;
@@ -102,6 +108,7 @@ namespace Tappo {
         public int code, cost;
         public long assetId;
         public bool applied;
+        public RewardDetails reward;
     }
     internal sealed class PairResult {
         public string operationId, accountKey, outcome, stage;
@@ -109,6 +116,7 @@ namespace Tappo {
         public ServerState server;
         public Snapshot state;
         public Dictionary<string,long> bagBefore;
+        public Dictionary<string,RewardDetails> rewards;
         public int retryAfterMs, requiredRetryAfterMs, httpStatus;
         public PairVerificationTiming timing;
     }
@@ -126,6 +134,7 @@ namespace Tappo {
         public PairSlot left, right;
         public Dictionary<string,long> bagBefore;
         public long? receiptCooldown, clickNum;
+        public ClaimEntry claimReceipt;
     }
     internal sealed class RuntimeStore {
         internal event Action<string,object> DiagnosticEvent;

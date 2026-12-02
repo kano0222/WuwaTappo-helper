@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 
 namespace Tappo {
     internal static class ClaimHistoryChecks {
@@ -16,8 +17,12 @@ namespace Tappo {
                 Check(history.Total==1,"duplicate recovery counted twice");
                 var reopened=new ClaimHistory(new RuntimeStore(root),first.ToUpperInvariant());
                 Check(reopened.Total==1,"history lost after reopening or path casing changed");
-                reopened.Record("confirmed-two");
+                reopened.Record(ClaimEntry.FromReceipt("confirmed-two",100000,
+                    new RewardDetails {assetName="fixture",assetType="emote",rarity="rare"}));
+                reopened.Record(ClaimEntry.FromReceipt("confirmed-two",200000,null));
                 Check(history.Total==2,"history missing new confirmed operation");
+                var verified=history.Read().receipts.Single();
+                Check(verified.receivedAt==100000&&verified.reward.assetName=="fixture","legacy counting, durable receipt or deduplication changed");
                 var other=new ClaimHistory(store,second);
                 Check(other.Total==0,"different pet shares total");other.Record("confirmed-one");
                 Check(other.Total==1&&history.Total==2,"pet totals overlap");

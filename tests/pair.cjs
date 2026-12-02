@@ -27,7 +27,8 @@ function fixture(kind,receiptFields={}){
     __TAPPO_HELPER_NATIVE_COOLDOWN__:{apply:(bound,cuid,slot,deadline)=>cooldowns.push([bound===store,cuid,slot,deadline,store.userInfo[slot+'_treasure_chest']])},
     api:{
       decode(value){if(value.code)throw Object.assign(Error('rejected'),{code:value.code});return value.data;},
-      bag:()=>({data:Object.entries(bag).map(([asset_id,quantity])=>({asset_id,quantity}))}),
+      bag:()=>({data:Object.entries(bag).map(([asset_id,quantity])=>({asset_id,quantity,
+        ...(asset_id==='43'?{asset_name:'bag-item',asset_type:'emote',rarity:'epic'}:{})}))}),
       cookie:()=> 'fixture',toast:()=>{},
       async renew(){
         if(kind==='renew-conflict'&&requests.length)store.serverClickSpend=1;
@@ -63,7 +64,7 @@ function fixture(kind,receiptFields={}){
 }
 (async()=>{
   for(const kind of ['success','same-asset','unknown-right','account-conflict','renew-conflict','renew-count-race','restart-first','restart-both']){
-    const f=fixture(kind);
+    const f=fixture(kind,{left:{asset_name:'left-item',asset_type:'accessory',rarity_type:'rare'}});
     const first=await f.submit('left');
     assert.equal(first.outcome,'success',kind);assert.equal(first.slot.applied,true);
     assert.equal(f.store.userInfo.total_click_consume,2000);
@@ -98,6 +99,12 @@ function fixture(kind,receiptFields={}){
       result=await f.execute('observe');
     }
     assert.equal(result.outcome,'confirmed',kind);
+    assert.equal(result.rewards.first.assetName,'left-item');
+    assert.equal(result.rewards.first.rarity,'rare');
+    if(both&&kind!=='same-asset'){
+      assert.equal(result.rewards.second.assetName,'bag-item');
+      assert.equal(result.rewards.second.rarity,'epic');
+    }
     assert.equal(result.state.local,15);
     assert.equal(result.state.consumed,both?3000:2000);
     assert.equal(f.refreshes(),1);

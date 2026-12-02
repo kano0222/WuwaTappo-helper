@@ -151,6 +151,9 @@ namespace Tappo {
                journal.server!=null&&journal.server.accountKey==before.accountKey) {
                 LogClaimReceipt(journal,after.claimReceivedAt);
                 bool changed=false;
+                if(journal.claimReceipt==null&&after.claimReceivedAt>0&&after.claimReceivedAt<=253402300799999L) {
+                    journal.claimReceipt=ClaimEntry.FromReceipt(journal.id,after.claimReceivedAt,after.reward);changed=true;
+                }
                 if(!journal.clickNum.HasValue&&after.clickNum>=0&&after.clickNum<=9007199254740991L) {
                     journal.clickNum=after.clickNum;changed=true;
                 }
@@ -195,8 +198,11 @@ namespace Tappo {
                 BoundAccount(journal,after,serverAfter);
                 Policy.Confirm(action.side,before,after,journal.server,serverAfter);
                 if(serverAfter.total<journal.clickNum)throw new InvalidOperationException("领取累计值尚未确认，保留操作记录。");
-                store.Log("claim-confirmed",new {side=action.side,operationId=journal.id,receivedAt=after.claimReceivedAt,recovered=recovery,before=before,after=after,serverBefore=journal.server,serverAfter=serverAfter,journal.clickNum});
-                new ClaimHistory(store,Instances.SavedPath(store.Root)).Record(journal.id);
+                var receivedAt=journal.claimReceipt==null?after.claimReceivedAt:journal.claimReceipt.receivedAt;
+                var reward=after.reward.HasResource?after.reward:journal.claimReceipt==null?null:journal.claimReceipt.reward;
+                store.Log("claim-confirmed",new {side=action.side,operationId=journal.id,receivedAt,recovered=recovery,before=before,after=after,serverBefore=journal.server,serverAfter=serverAfter,journal.clickNum});
+                new ClaimHistory(store,Instances.SavedPath(store.Root)).Record(
+                    ClaimEntry.FromReceipt(journal.id,receivedAt,reward));
                 store.ClearPending();Status.state=after;Status.claimsThisRun++;Status.fault=null;Status.recovering=false;claimRejections=0;ResetRetry();
                 AcceptServer(serverAfter);Publish("领取已确认");return;
             }
@@ -254,6 +260,12 @@ namespace Tappo {
             return slot!=null&&!string.IsNullOrEmpty(slot.id)&&slot.outcome=="success"&&slot.cost==1000&&slot.assetId>0&&
                 slot.clickNum>=baseline.total&&(!slot.queryTotal.HasValue||slot.queryTotal>=baseline.total&&slot.queryTotal<=slot.clickNum)&&
                 slot.sentAt>0&&slot.receivedAt>=slot.sentAt;
+        }
+        static ClaimEntry PairHistoryEntry(PairSlot slot,PairResult result) {
+            RewardDetails reward;
+            if(result.rewards==null||!result.rewards.TryGetValue(slot.id,out reward)||reward==null||!reward.HasResource)
+                reward=slot.reward;
+            return ClaimEntry.FromReceipt(slot.id,slot.receivedAt,reward);
         }
         bool PairAccount(Journal journal,PairResult result) {
             return result!=null&&result.operationId==journal.id&&journal.before!=null&&journal.server!=null&&
@@ -347,8 +359,9 @@ namespace Tappo {
                    result.state!=null&&result.state.accountKey==server.accountKey&&result.state.consumed==server.consumed&&
                    result.state.left==server.left&&result.state.right==server.right) {
                     var history=new ClaimHistory(store,Instances.SavedPath(store.Root));
-                    history.Record(journal.left.id);
-                    if(both)history.Record(journal.right.id);
+                    var left=PairHistoryEntry(journal.left,result);
+                    if(both)history.Record(left,PairHistoryEntry(journal.right,result));
+                    else history.Record(left);
                     store.Log("claim-confirmed",new {side="left",operationId=journal.left.id,pairId=journal.id,journal.left.receivedAt,serverAfter=server});
                     if(both)store.Log("claim-confirmed",new {side="right",operationId=journal.right.id,pairId=journal.id,journal.right.receivedAt,serverAfter=server});
                     store.ClearPending();Status.state=result.state;Status.claimsThisRun+=count;Status.fault=null;Status.recovering=false;claimRejections=0;ResetRetry();

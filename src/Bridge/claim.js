@@ -79,11 +79,13 @@
     tx.stage='reward-receipt';
     if(!tx.reward){tx.result={outcome:'unknown'};return;}
     tx.stage='reward-verify';
-    tx.reward.quantityAfter=quantity(await readBag(),tx.reward.assetId);check();
+    const bag=await readBag();check();
+    tx.reward.quantityAfter=quantity(bag,tx.reward.assetId);
     if(tx.reward.quantityAfter<=tx.reward.quantityBefore){tx.waitReason='reward';tx.result=Date.now()-tx.startedAt>60000?{outcome:'unknown'}:null;return;}
     tx.waitReason=null;
     const final=await syncSlots(server,true);
     if(!final){tx.result={outcome:'unknown'};return;}
+    Object.assign(tx.reward,verifiedReward(tx.reward,bag.find(item=>Number(item.asset_id)===tx.reward.assetId&&Number(item.quantity)>0)));
     check();tx.result={...final,claimBusy:false,outcome:'confirmed',confirmedServer:server,reward:tx.reward,rewardVerified:true};
   };
   const run=async()=>{
@@ -123,9 +125,9 @@
         tx.receipt=Number(data?.click_consume)===1000;
         if(!tx.receipt)throw uncertain();
         tx.receivedAt=Date.now();
-        const assetId=Number(data.asset_id),assetName=String(data.asset_name??'').trim(),assetType=String(data.asset_type??'').trim();
-        if(Number.isSafeInteger(assetId)&&assetId>0&&assetName.length>0&&assetName.length<=200&&assetType.length>0&&assetType.length<=100)
-          tx.reward={assetId,assetName,assetType,quantityBefore:quantity(tx.bagBefore,assetId),quantityAfter:0};
+        const assetId=Number(data.asset_id);
+        if(Number.isSafeInteger(assetId)&&assetId>0)
+          tx.reward={assetId,...rewardDetails(data),quantityBefore:quantity(tx.bagBefore,assetId),quantityAfter:0};
         tx.stage='local-apply';const posted=snapshot();
         if(posted.consumed!==before.consumed||posted.cumulative<before.cumulative||posted.available<1000||hasUnsettledSpend())throw uncertain();
         // The request only used server-confirmed clicks. Leave the local increment to the native report.

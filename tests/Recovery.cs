@@ -10,7 +10,8 @@ namespace Tappo {
         static ServerState Server(Snapshot s) {return new ServerState {accountKey=s.accountKey,total=s.cumulative,consumed=s.consumed,left=s.left,right=s.right};}
         static Snapshot Confirm(FakeClient client,Journal journal) {
             var after=Tests.Copy(journal.before);after.operationId=journal.id;after.outcome="confirmed";after.consumed+=1000;after.available-=1000;
-            after.rewardVerified=true;after.reward=new RewardReceipt {assetId=123,assetName="test",assetType="accessory",quantityBefore=0,quantityAfter=1};
+            after.claimReceivedAt=99900;
+            after.rewardVerified=true;after.reward=new RewardReceipt {assetId=123,assetName="test",assetType="accessory",rarity="rare",quantityBefore=0,quantityAfter=1};
             if(journal.action.side=="left")after.left=900000;else after.right=900000;
             after.confirmedServer=Server(after);client.State=Tests.Copy(after);return after;
         }
@@ -21,7 +22,11 @@ namespace Tappo {
                     var store=new RuntimeStore(Path.Combine(root,scenario));var old=new FakeClient();var fresh=new FakeClient();long now=100000;int loops=0,reconnections=0;
                     old.State.left=4000;old.State.time=7000;old.State.appVersion="1.0.2";fresh.State=Tests.Copy(old.State);
                     var restarted=scenario=="restart"||scenario=="startup-disconnect";
-                    if(restarted)store.Begin(new Plan {kind="claim",side="left"},Tests.Copy(old.State),Server(old.State));
+                    if(restarted) {
+                        var journal=store.Begin(new Plan {kind="claim",side="left"},Tests.Copy(old.State),Server(old.State));
+                        journal.claimReceipt=ClaimEntry.FromReceipt(journal.id,99850,null);
+                        store.Write("pending.json",journal);
+                    }
                     old.ClaimResult=()=> {
                         if(scenario=="disconnect") {old.Connected=false;throw new IOException("response lost");}
                         if(scenario=="post-query") {var result=Tests.Copy(old.State);result.left=900000;result.consumed+=1000;result.available-=1000;return result;}
@@ -55,7 +60,10 @@ namespace Tappo {
                     Check(old.Claims==(restarted?0:1)&&fresh.Claims==0,scenario+" mutation resent during recovery");
                     Check(store.Exists("pending.json")==blocked,scenario+" pending record ownership");
                     Check(worker.Status.claimsThisRun==(blocked?0:1),scenario+" confirmation attribution");
-                    Check(new ClaimHistory(store,null).Total==(blocked?0:1),scenario+" persistent recovery counted twice or unconfirmed claim counted");
+                    var ledger=new ClaimHistory(new RuntimeStore(store.Root),null).Read();
+                    Check(ledger.operations.Length==(blocked?0:1),scenario+" persistent recovery counted twice or unconfirmed claim counted");
+                    Check(blocked?ledger.receipts==null:ledger.receipts.Single().receivedAt==(restarted?99850:99900)&&ledger.receipts.Single().reward.rarity=="rare",
+                        scenario+" claimed reward was exposed early or lost its receipt details");
                     if(scenario=="account")Check(old.Recoveries==0,"recovery ran for another account");
                     if(scenario=="manual-pause")Check(worker.Status.paused&&worker.Status.manuallyPaused,"automatic recovery overrode manual pause");
                     if(scenario=="disconnect"||scenario=="startup-disconnect")Check(reconnections==1,"pending prevented reconnect");

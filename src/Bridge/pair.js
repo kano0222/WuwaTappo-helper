@@ -17,14 +17,15 @@
   const readBag=async()=>{
     const items=m[__DECODE__](await bounded(m[__BAGLIST__](),8000));
     if(!context()||!Array.isArray(items))throw Error('背包查询异常');
-    const quantities={};
+    const quantities={}, assets={};
     for(const item of items){
       const id=Number(item?.asset_id),q=item?.quantity==null?NaN:Number(item.quantity);
       if(!Number.isSafeInteger(id)||id<1||!Number.isSafeInteger(q)||q<0||
          !Number.isSafeInteger((quantities[id]??0)+q))throw Error('背包数量异常');
       quantities[id]=(quantities[id]??0)+q;
+      if(q>0&&!assets[id])assets[id]=item;
     }
-    return quantities;
+    return {quantities,assets};
   };
   const mutateLocal=(fields,expectedConsumed)=>{
     const before=snapshot();
@@ -121,7 +122,7 @@
       finally{timing.bagFinishedAt=Date.now();}
       const needed={};
       for(const slot of selected)needed[slot.assetId]=(needed[slot.assetId]??0)+1;
-      if(Object.entries(needed).some(([id,n])=>(bag[id]??0)-(journal.bagBefore[id]??0)<n))
+      if(Object.entries(needed).some(([id,n])=>(bag.quantities[id]??0)-(journal.bagBefore[id]??0)<n))
         return answer('pending',stage,{server,state:synced});
       let final=snapshot();
       const reconcile={};
@@ -136,7 +137,8 @@
         final=mutateLocal(reconcile,final.consumed);
         if(final.left!==server.left||final.right!==server.right)return answer('unknown',stage,{server});
       }
-      return answer('confirmed','reward-verify',{server,state:final});
+      const rewards=Object.fromEntries(selected.map(slot=>[slot.id,verifiedReward(slot.reward,bag.assets[slot.assetId])]));
+      return answer('confirmed','reward-verify',{server,state:final,rewards});
     }
     const side=command, slot=journal[side], first=side==='left';
     if(!slots.includes(side)||slot?.outcome!=='armed')return answer('unknown','intent-missing');
@@ -154,7 +156,7 @@
     try{
       stage='preflight';
       if(!owned())return answer('skipped',stage);
-      const bagBefore=first?await readBag():null;
+      const bagBefore=first?(await readBag()).quantities:null;
       const server=observed=await readAccount(first?base:null);
       const local=snapshot(), expected=base.consumed+(first?0:1000);
       const clickNum=claimClickNum(server.total,local);
@@ -192,7 +194,7 @@
       const assetId=Number(data?.asset_id);
       if(!owned()||Number(data?.click_consume)!==1000||!Number.isSafeInteger(assetId)||assetId<1)
         return answer('unknown','receipt',{slot:request});
-      const receipt={...request,outcome:'success',receivedAt:Date.now(),cost:1000,assetId,applied:false};
+      const receipt={...request,outcome:'success',receivedAt:Date.now(),cost:1000,assetId,reward:rewardDetails(data),applied:false};
       live[side+'Id']=slot.id;
       stage='local-apply';
       if(snapshot().consumed===expected){

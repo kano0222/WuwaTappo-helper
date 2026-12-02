@@ -42,7 +42,8 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
       if(kind==='spend-before-sync'&&bagReads===2)store.serverClickSpend=10;
       if(kind==='bag-error'&&bagReads===2)throw Error('inventory temporarily unavailable');
       if(kind==='bag-preflight-error'&&bagReads===1)throw Error('inventory preflight unavailable');
-      return {code:0,data:[{asset_id:123,quantity:5+(calls&&kind!=='bag-unchanged'&&!(kind==='bag-delayed'&&bagReads<4)?1:0)}]};
+      return {code:0,data:[{asset_id:123,quantity:5+(calls&&kind!=='bag-unchanged'&&!(kind==='bag-delayed'&&bagReads<4)?1:0),
+        ...(kind==='bag-details'?{asset_name:'bag-item',asset_type:'emote',rarity:'rare'}:{})}]};
     },async open(payload){calls++;assert.deepEqual(JSON.parse(JSON.stringify(payload)),{place:side,click_num:kind==='reported-query-count'?3006:3000});
       if(kind.startsWith('reject'))return {code:Number(kind.slice(6))};
       if(kind==='long')await new Promise(r=>release=r);
@@ -60,7 +61,8 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
       if(kind==='excess')server.total_click_consume=3000;
       if(kind==='server-regressed')server.total_click_count=2999;
       if(kind==='missing-time')server[side+'_treasure_chest']=null;
-      return {code:0,data:{click_consume:kind==='bad-cost'?500:1000,asset_id:123,asset_name:kind==='missing-reward'?'':'test-item',asset_type:'accessory',...receiptFields}};
+      const details=['missing-reward','bag-details'].includes(kind)?{}:{asset_name:'test-item',asset_type:'accessory',rarity_type:'uncommon'};
+      return {code:0,data:{click_consume:kind==='bad-cost'?500:1000,asset_id:kind==='missing-asset-id'?0:123,...details,...receiptFields}};
     }};
   context=vm.createContext({store,api,console:consoleStub,takeSnapshot,AbortSignal,
     __TAPPO_HELPER_NATIVE_COOLDOWN__:{apply:(bound,cuid,slot,deadline)=>cooldowns.push([bound===store,cuid,slot,deadline,store.userInfo[slot+'_treasure_chest']])},
@@ -149,12 +151,17 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
     assert.equal((await f.evaluate(true)).outcome,'skipped');
     await drain();assert.equal(f.stats().calls,0,'recovery sent a proven unsent claim');checks++;
   }
-  for(const kind of ['other','excess','account','timeout','timeout-after-server','bad-cost','bad-action','bad-refresh','counter-race','reject12345','spend','spend-before-sync','old-report','missing-reward','bag-account']){
+  for(const [kind,name,rarity] of [['success','test-item','uncommon'],['missing-reward',null,null],['bag-details','bag-item','rare']]){
+    const f=fixture(kind);await f.evaluate();const result=await f.settle();
+    assert.equal(result.outcome,'confirmed');assert.equal(result.reward.assetName,name);assert.equal(result.reward.rarity,rarity);
+    assert.equal(result.claimReceivedAt,5000);assert.equal(f.stats().bagReads,2);checks++;
+  }
+  for(const kind of ['other','excess','account','timeout','timeout-after-server','bad-cost','bad-action','bad-refresh','counter-race','reject12345','spend','spend-before-sync','old-report','missing-asset-id','bag-account']){
     const f=fixture(kind);await f.evaluate();const result=await f.settle();assert.equal(result.outcome,'unknown',kind);await f.evaluate(true);await drain();
     assert.equal(f.stats().calls,1,kind+' resent a request');assert(f.stats().applies<=1);
     if(kind==='spend'||kind==='spend-before-sync')assert.equal(f.store.serverClickSpend,10,'unsettled spend was reset');
     if(kind==='spend'||kind==='counter-race'||kind==='old-report')assert.equal(f.stats().applies,0);
-    if(['other','excess','account','timeout-after-server','bad-cost','missing-reward'].includes(kind))assert.equal(f.stats().emits,0,kind);
+    if(['other','excess','account','timeout-after-server','bad-cost','missing-asset-id'].includes(kind))assert.equal(f.stats().emits,0,kind);
     checks++;
   }
   {

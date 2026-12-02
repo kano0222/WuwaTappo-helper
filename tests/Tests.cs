@@ -522,12 +522,15 @@ namespace Tappo {
                         }
                         result.outcome="success";
                         var sentAt=scenario=="reward-stalled"?now-61000:now;
-                        result.slot=new PairSlot {id=intent.id,outcome="success",assetId=42,cost=1000,clickNum=4000,sentAt=sentAt,receivedAt=sentAt+1,applied=true};
+                        result.slot=new PairSlot {id=intent.id,outcome="success",assetId=42,cost=1000,clickNum=4000,sentAt=sentAt,
+                            receivedAt=sentAt+(command=="left"?1:2),applied=true,
+                            reward=new RewardDetails {assetName=command,assetType="emote",rarity="rare"}};
                         if(scenario=="receipt-clock")result.slot.receiptCooldown=command=="left"?900000:901000;
                         result.bagBefore=new Dictionary<string,long>{{"42",3}};
                         return result;
                     }
                     var both=disk.right!=null&&disk.right.outcome=="success";
+                    Check(new ClaimHistory(store,null).Total==0,"pair receipt was recorded before confirmation");
                     result.server=new ServerState {accountKey=baseline.accountKey,total=4000,consumed=both?4000:3000,left=900000,right=both?901000:2000};
                     result.state=Copy(state);result.state.consumed=result.server.consumed;
                     result.state.left=result.server.left;result.state.right=result.server.right;
@@ -567,6 +570,13 @@ namespace Tappo {
                         "pair did not send both before verifying");
                 }
                 Check(client.Claims==0&&client.Boosts==0,"pair fell through to another mutation");
+                var ledger=new ClaimHistory(store,null).Read();
+                Check(ledger.operations.Length==worker.Status.claimsThisRun,"pair total differs from confirmed count");
+                if(ledger.operations.Length>0) {
+                    Check(ledger.receipts[0].receivedAt==now+1&&ledger.receipts[0].reward.assetName=="left","left pair reward lost its receipt");
+                    if(ledger.operations.Length==2)
+                        Check(ledger.receipts[1].receivedAt==now+2&&ledger.receipts[1].reward.assetName=="right","right pair reward merged with left");
+                }
             }
         }
         static async Task PairScheduling() {
@@ -641,6 +651,11 @@ namespace Tappo {
                     "single receipt did not publish its cooldown while verification was pending");
                 if(now==5000)Check(File.ReadLines(store.FilePath("events.jsonl")).Any(line=>line.Contains("\"event\":\"claim-received\"")),
                     "single receipt did not publish an activity before verification");
+                if(now==5000) {
+                    var receipt=store.Read<Journal>("pending.json").claimReceipt;
+                    Check(receipt!=null&&receipt.receivedAt==receivedAt&&receipt.reward.assetName=="test"&&
+                        new ClaimHistory(store,null).Total==0,"single receipt lost its display evidence or entered the ledger too early");
+                }
                 if(now==6000||now==7000)Check(status.chestTimes.left==advanced.left&&status.chestTimes.updatedAt==6000&&
                     store.Exists("pending.json")&&status.claimsThisRun==0&&client.Claims==1,"early clock retired or replayed the pending claim");
                 if(now==8000)Check(!store.Exists("pending.json")&&status.claimsThisRun==1&&client.Claims==1,"final confirmation did not retire just the first claim");
