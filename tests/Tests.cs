@@ -110,7 +110,7 @@ namespace Tappo {
                     PairScheduling().GetAwaiter().GetResult();
                     checks+=ConnectionChecks.Run().GetAwaiter().GetResult();checks+=RetryChecks.Run().GetAwaiter().GetResult();checks+=ResumeChecks.Run().GetAwaiter().GetResult();checks+=RecoveryChecks.Run().GetAwaiter().GetResult();checks+=CapabilityChecks.Run().GetAwaiter().GetResult();
                 }
-                if(suite=="All"||suite=="Panel") {ResetPanels();Layouts();ClaimActivities();CloseChoices();Lifecycle();checks+=ConnectionChecks.Panels();UpdatePanels();StartupPanels();TrayRunControls();checks+=ConsoleUiChecks.Run();checks+=PanelMessagingChecks.Run();checks+=PanelLifetimeChecks.Run();checks+=DiagnosticChecks.Run();checks+=AutoRunChecks.Run();checks+=ReleaseNotesChecks.Run();}
+                if(suite=="All"||suite=="Panel") {ResetPanels();Layouts();ClaimActivities();CloseBehavior();Lifecycle();checks+=ConnectionChecks.Panels();UpdatePanels();StartupPanels();TrayRunControls();checks+=ConsoleUiChecks.Run();checks+=PanelMessagingChecks.Run();checks+=PanelLifetimeChecks.Run();checks+=DiagnosticChecks.Run();checks+=AutoRunChecks.Run();checks+=ReleaseNotesChecks.Run();}
                 if(suite=="All"||suite=="Platform") {checks+=StartupChecks.Run();checks+=PetLifecycleChecks.Run();checks+=TransportChecks.Run().GetAwaiter().GetResult();checks+=UpdateChecks.Run().GetAwaiter().GetResult();checks+=InstallerChecks.Run().GetAwaiter().GetResult();}
                 Console.WriteLine("PASS: "+checks+" native checks ("+suite+"); no account mutations, app restarts, or system policy changes.");return 0;
             } catch(Exception error) {Console.Error.WriteLine(error);return 1;}
@@ -118,6 +118,9 @@ namespace Tappo {
                 var target=Path.GetFullPath(root);var temp=Path.GetFullPath(Path.GetTempPath());
                 if(target.StartsWith(temp,StringComparison.OrdinalIgnoreCase)&&Path.GetFileName(target).StartsWith("tappo-native-tests-")) Directory.Delete(target,true);
             }
+        }
+        internal static string ActivitySummary(Panel panel) {
+            return string.Join("\n",panel.E<ItemsControl>("ActivityRecords").Items.Cast<ActivityRecord>().Select(entry=>entry.Line));
         }
         static void ClaimActivities() {
             var store=Store();
@@ -128,8 +131,7 @@ namespace Tappo {
             store.Log("boost-confirmed",new {delta=100});
             using(var panel=new Panel(store,preview:true)) {
                 panel.Refresh();
-                var activity=panel.E<TextBlock>("ActivityText");
-                var pending=activity.Text;
+                var pending=ActivitySummary(panel);
                 var lines=pending.Split('\n');
                 Check(lines.Length==3&&lines[0].EndsWith("已补充 100 次")&&
                     lines[1].EndsWith("已领取宝箱二 · 确认中")&&lines[2].EndsWith("已领取宝箱一 · 确认中"),
@@ -139,12 +141,12 @@ namespace Tappo {
                     "activity receipt times are not shown in the local time zone");
                 store.Log("claim-confirmed",new {side="left",operationId="left",receivedAt});
                 panel.Refresh();
-                Check(activity.Text==pending.Replace("宝箱一 · 确认中","宝箱一 · 消耗 1,000 次"),
+                Check(ActivitySummary(panel)==pending.Replace("宝箱一 · 确认中","宝箱一 · 消耗 1,000 次"),
                     "pair confirmation changed the original time or added another activity");
                 store.Log("claim-confirmed",new {side="right",operationId="right",receivedAt=receivedAt+2000});
                 store.Log("claim-confirmed",new {side="right",operationId="right",receivedAt=receivedAt+2000});
                 panel.Refresh();
-                Check(activity.Text==pending.Replace(" · 确认中"," · 消耗 1,000 次"),
+                Check(ActivitySummary(panel)==pending.Replace(" · 确认中"," · 消耗 1,000 次"),
                     "single confirmation changed the original time or added another activity");
             }
         }
@@ -182,6 +184,14 @@ namespace Tappo {
             Check(startup.Command=="\"C:\\测试目录\\helper folder\\WuwaTappoHelper.exe\"","autostart path not quoted");
             var other=new LogonStartup(@"C:\helper.exe",Instances.Open(store.Root,new string('A',64)));
             Check(other.Name!=startup.Name&&other.Command.EndsWith(" --instance "+new string('A',64)),"autostart instances share entry or lose binding");
+            string oldValue=other.Command;
+            other.ReadValue=()=>oldValue;other.WriteValue=text=>oldValue=text;
+            startup.MigrateLegacy(new[]{other});
+            Check(startup.Enabled&&oldValue==null,"global autostart did not replace the old owned entry");
+            oldValue="some other command";
+            startup.MigrateLegacy(new[]{other});
+            Check(oldValue=="some other command","startup migration removed an unrelated command");
+            value=null;writes=0;
             using(var panel=new Panel(store,preview:true)) {
                 panel.ReadStartup=()=>startup.Enabled;panel.WriteStartup=startup.SetEnabled;
                 panel.InitializeTray();
@@ -195,7 +205,7 @@ namespace Tappo {
                 startup.WriteValue=text=>{throw new UnauthorizedAccessException("denied");};
                 panel.TrayStartup.PerformClick();
                 Check(toggle.IsChecked==true&&panel.TrayStartup.Checked,"failed startup write changed state");
-                Check(panel.E<TextBlock>("DetailMessage").Text=="未能保存开机自启设置，请重试。","startup write failure missing or exposes system details");
+                Check(panel.E<TextBlock>("PageNotice").Text=="未能保存开机自启设置，请重试。","startup write failure missing or exposes system details");
                 panel.ReadStartup=()=>{throw new IOException("unavailable");};panel.Refresh();
                 Check(!toggle.IsEnabled&&!panel.TrayStartup.Enabled&&toggle.IsChecked==true,"startup read failure lost state or remained editable");
                 Check(toggle.ToolTip==null&&string.IsNullOrEmpty(panel.TrayStartup.ToolTipText),"startup error retains a tooltip");
@@ -219,7 +229,7 @@ namespace Tappo {
                 var plan=Policy.Choose(s,"clicker",true,random,target,rate);
                 Check(plan.delta==rate&&plan.delayMs==1000,"configured clicker rate");
                 s.available=target-1;Check(Policy.Choose(s,"clicker",true,random,target,rate).delta==rate,"last clicker batch truncated");
-                Check(Policy.Choose(s,"human",true,random,target,rate).delta==5,"last human batch truncated");
+                Check(Policy.Choose(s,"human",true,random,target,rate).delta==1,"legacy human mode inherited an inactive clicker speed");
                 s.available=target-1+rate;Check(Policy.Choose(s,"clicker",true,random,target,rate).kind=="wait","clicker continued after overshoot");
                 s.available=target+4;Check(Policy.Choose(s,"human",true,random,target,rate).kind=="wait","human continued after overshoot");
                 s.available=target;Check(Policy.Choose(s,"clicker",true,random,target,rate).kind=="wait","configured target reached");
@@ -258,8 +268,8 @@ namespace Tappo {
             }
             s.available=0;
             Check(Policy.Choose(s,"clicker",true,random).delta==100,"clicker rate");
-            Check(Policy.Choose(s,"human",true,random).delta==5,"human rate");
-            Check(Policy.Choose(s,"human",true,()=>0).delayMs==2000,"human rest");
+            Check(Policy.Choose(s,"human",true,random).delta==1,"human rate");
+            Check(Policy.Choose(s,"human",true,()=>0).delayMs==1000,"human rest");
             Check(Policy.Choose(s,"clicker",false,random).kind=="wait","boost throttling");
             s.left=s.time+1000;s.available=1234;
             var fullBatch=Policy.Choose(s,"clicker",true,random,2000,1000);s.available+=fullBatch.delta;
@@ -891,14 +901,32 @@ namespace Tappo {
         }
         static void ResetPanels() {
             var store=Store();File.WriteAllText(store.FilePath("pending.json"),"{\"historical\":true}");
-            using(var panel=new Panel(store)) {
+            using(var panel=new Panel(store,preview:true)) {
                 panel.ReadStatus=()=>new Status();panel.ConfirmReset=()=>false;
                 panel.ResetPending().GetAwaiter().GetResult();Check(store.Exists("pending.json"),"cancelled reset removed journal");
                 panel.ConfirmReset=()=>true;
                 using(var guard=new FileStream(store.FilePath("worker.guard"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
                     panel.ResetPending().GetAwaiter().GetResult();Check(store.Exists("pending.json"),"reset ignored worker guard");
                 }
-                panel.ResetPending().GetAwaiter().GetResult();Check(!store.Exists("pending.json"),"offline reset did not archive");
+                panel.ConfirmReset=null;
+                panel.Window.Show();panel.Refresh();panel.Window.UpdateLayout();
+                var reset=panel.E<Button>("ResetPendingButton");
+                var center=reset.TranslatePoint(new Point(reset.ActualWidth/2,reset.ActualHeight/2),panel.Window);
+                var hit=System.Windows.Media.VisualTreeHelper.HitTest(panel.Window,center);
+                Check(reset.IsVisible&&reset.IsEnabled&&hit!=null&&((System.Windows.Media.Visual)hit.VisualHit).IsDescendantOf(reset),
+                    "offline reset button is not visible and clickable");
+                bool accepted=false;
+                var confirm=panel.Window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
+                    var dialog=panel.Window.OwnedWindows.Cast<Window>().FirstOrDefault(window=>window.Title=="确认并继续");
+                    if(dialog==null)return;
+                    var primary=dialog.FindName("PrimaryButton") as Button;
+                    if(primary==null){dialog.Close();return;}
+                    accepted=true;primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }));
+                reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(confirm.Status==DispatcherOperationStatus.Pending)confirm.Abort();
+                Check(accepted&&!store.Exists("pending.json")&&Directory.GetFiles(store.FilePath("history"),"*.resolution.json").Length==1&&
+                    !store.Exists("control.json"),"offline reset button did not open the real dialog and archive the journal");
                 Check(panel.E<Button>("ResetPendingButton").Visibility==Visibility.Collapsed,"resolved reset button visible");
             }
             store=Store();File.WriteAllText(store.FilePath("pending.json"),"{}");
@@ -907,13 +935,17 @@ namespace Tappo {
                 panel.ReadStatus=()=>new Status {running=true,pid=Process.GetCurrentProcess().Id,at=DateTimeOffset.UtcNow.ToString("o")};
                 panel.Refresh();Check(panel.E<TextBlock>("StatusLabel").Text=="状态未知","legacy PID-only status presented as current");
                 using(WorkerOwnership.Acquire(store)) {
-                    panel.ReadStatus=()=>new Status {identity=identity,running=true,pid=Process.GetCurrentProcess().Id,at=DateTimeOffset.UtcNow.ToString("o")};
-                    panel.Refresh();Check(!panel.E<Button>("ResetPendingButton").IsEnabled,"in-flight reset enabled");
+                    panel.ReadStatus=()=>new Status {identity=identity,running=true,paused=true,pid=Process.GetCurrentProcess().Id,at=DateTimeOffset.UtcNow.ToString("o")};
+                    panel.Refresh();Check(!panel.E<Button>("ResetPendingButton").IsEnabled&&
+                        panel.E<TextBlock>("StatusLabel").Text!="需处理"&&!panel.E<TextBlock>("DetailMessage").Text.Contains("确认并继续"),
+                        "in-flight pause incorrectly directs the user to manual confirmation");
                     bool asked=false;panel.ConfirmReset=()=>{asked=true;return true;};panel.ResetPending().GetAwaiter().GetResult();
                     Check(!asked&&store.Exists("pending.json"),"in-flight reset accepted");
                     panel.ReadStatus=()=>new Status {identity=identity,running=true,paused=true,fault="unknown",pid=Process.GetCurrentProcess().Id,at=DateTimeOffset.UtcNow.ToString("o")};
-                    panel.Refresh();Check(panel.E<Button>("ResetPendingButton").IsEnabled,"blocked reset disabled");
-                    string dispatched=null;panel.DispatchOverride=action=>dispatched=action;panel.ResetPending().GetAwaiter().GetResult();Check(dispatched=="reset","reset button did not dispatch");
+                    panel.Refresh();Check(panel.E<Button>("ResetPendingButton").IsEnabled&&panel.E<Button>("ResetPendingButton").Visibility==Visibility.Visible,"blocked reset disabled");
+                    string dispatched=null;panel.DispatchOverride=action=>dispatched=action;
+                    panel.E<Button>("ResetPendingButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(dispatched=="reset","reset button did not dispatch");
                 }
             }
         }
@@ -928,7 +960,7 @@ namespace Tappo {
                 panel.ReadStatus=()=>status;
                 var images=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews");Directory.CreateDirectory(images);
                 panel.Render(Path.Combine(images,"running.png"));
-                Check(panel.Window.FindName("MainScroll")==null,"main panel still scrolls");Check(panel.E<Border>("ChestArea").ActualHeight<100,"chests too tall");
+                Check(panel.Window.FindName("MainScroll")==null,"main panel still scrolls");Check(panel.E<Border>("ChestArea").ActualHeight<180,"chests too tall");
                 Check(panel.E<TextBlock>("LeftTime").Text.Contains(":"),"server countdown missing");
                 Check(panel.E<TextBlock>("RightTime").Text=="已就绪","ready slot missing");
                 Check(panel.E<Button>("StartButton").IsEnabled&&(string)panel.E<Button>("StartButton").Content=="停止运行","running controls");
@@ -948,7 +980,7 @@ namespace Tappo {
                 Check(panel.Window.FindName("ExitMenuItem")==null&&panel.E<Border>("RootSurface").ContextMenu==null&&panel.TrayExitEnabled,"exit entry unavailable");
                 panel.ReadStatus=()=>{throw new UnauthorizedAccessException("模拟读取失败");};panel.Refresh();
                 Check(panel.TrayExitEnabled&&panel.E<Border>("RootSurface").ContextMenu==null,"status error disabled exit");panel.ReadStatus=()=>status;panel.Refresh();
-                Check(panel.E<TextBlock>("ActivityText").Visibility==Visibility.Visible&&panel.Window.FindName("ActivityScroll")==null&&panel.Window.FindName("ViewLogsButton")==null,"activity still exposes scrolling or a log window entry");
+                Check(panel.E<ItemsControl>("ActivityRecords").Visibility==Visibility.Visible&&panel.Window.FindName("ActivityScroll")==null&&panel.Window.FindName("ViewLogsButton")==null,"activity still exposes scrolling or a log window entry");
                 status.paused=true;panel.Refresh();Check((string)panel.E<Button>("StartButton").Content=="启动后台","resume label");
                 File.WriteAllText(store.FilePath("pending.json"),"{\"historical\":true}");status.manuallyPaused=true;panel.Refresh();Check(!panel.E<Button>("StartButton").IsEnabled,"pending controls");
                 status.recovering=true;status.manuallyPaused=false;panel.Refresh();
@@ -960,10 +992,10 @@ namespace Tappo {
                 status.manuallyPaused=true;panel.Refresh();Check(!panel.E<Button>("StartButton").IsEnabled&&!trayRun.Enabled&&panel.E<TextBlock>("DetailMessage").Text.Contains("检查后也不会自动继续"),"pending manual pause allowed resume or hid intent");
                 status.recovering=false;
                 store.Log("started");store.Log("boost-confirmed",new {delta=100});store.Log("claim-confirmed",new {side="left"});panel.Render(Path.Combine(images,"paused.png"));
-                Check(panel.E<TextBlock>("ActivityText").Text.Split('\n').Length==3,"activity history");
+                Check(Tests.ActivitySummary(panel).Split('\n').Length==3,"activity history");
                 foreach(var overwritten in new[]{false,true}) {
                     store.Log("boost-recovered",new {delta=100,after=new Snapshot {boostOverwritten=overwritten}});panel.Refresh();
-                    var line=panel.E<TextBlock>("ActivityText").Text.Split('\n').First();
+                    var line=Tests.ActivitySummary(panel).Split('\n').First();
                     Check(line.Contains(overwritten?"本次补数被旧上报覆盖":"已补充 100 次"),"legacy boost activity hidden or misclassified");
                 }
                 status.chestTimes.error="timeout";panel.Refresh();Check(panel.E<TextBlock>("LeftTime").Text=="等待同步"&&panel.E<Border>("LeftFill").Width==0,"failed API displayed live time");
@@ -973,64 +1005,17 @@ namespace Tappo {
                 panel.SetPath(@"C:\Long installation path\Long installation path\Long installation path\WuwaTappo.exe");panel.Render(Path.Combine(images,"minimum.png"),820,660);
                 var surface=panel.E<Border>("RootSurface");var start=panel.E<Button>("StartButton").TranslatePoint(new Point(),surface);
                 Check(start.X+panel.E<Button>("StartButton").ActualWidth<796&&panel.Window.FindName("PauseButton")==null&&panel.Window.FindName("StopButton")==null,"single run control missing or overflowing");
-                var modes=panel.E<ListBox>("ModeSelector");modes.SelectedIndex=0;
-                Check(panel.E<StackPanel>("ReserveOptions").Visibility==Visibility.Visible&&panel.E<ComboBox>("ReserveTarget").Visibility==Visibility.Collapsed&&panel.E<Border>("BruteTargetBox").Visibility==Visibility.Visible&&panel.E<Border>("BruteRateBox").Visibility==Visibility.Visible,"brute custom parameters missing");
-                var customTarget=panel.E<TextBox>("BruteTarget");var customRate=panel.E<TextBox>("BruteRate");
-                customTarget.Text="12345";customRate.Text="1234";
-                Check(store.Read<Preference>("preferences.json").bruteReserveTarget==12345&&store.Read<Preference>("preferences.json").bruteRate==1234,"custom values not saved immediately");
-                foreach(var invalid in new[]{"","0","-1","1.5","abc","2147483648","100000000"," 2000","2,000"}) {
-                    customTarget.Text=invalid;
-                    Check(store.Read<Preference>("preferences.json").bruteReserveTarget==12345&&panel.E<TextBlock>("BruteError").Text.Length>0,"invalid target changed saved value");
-                }
-                customTarget.Text="12345";
-                foreach(var invalid in new[]{"","0","-1","1.5","abc","2147483648","2001"}) {
-                    customRate.Text=invalid;
-                    Check(store.Read<Preference>("preferences.json").bruteRate==1234,"invalid rate changed saved value");
-                }
-                customRate.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice,0,customRate,customTarget) {RoutedEvent=Keyboard.LostKeyboardFocusEvent});
-                Check(customRate.Text=="1234"&&customTarget.Text=="12345"&&panel.E<TextBlock>("BruteError").Text=="","invalid input not restored on blur");
-                customRate.Text="1234";panel.SetAutoRun(true);
-                Check(store.Read<Preference>("preferences.json").bruteRate==1234,"auto run lost custom values");
-                using(var customReopened=new Panel(store,true))Check(customReopened.E<TextBox>("BruteTarget").Text=="12345"&&customReopened.E<TextBox>("BruteRate").Text=="1234","reopen lost custom settings");
-                panel.Render(Path.Combine(images,"brute-custom.png"),820,660);
-                File.Delete(store.FilePath("preferences.json"));Directory.CreateDirectory(store.FilePath("preferences.json"));
-                customRate.Text="999";
-                Check(customRate.Text=="1234"&&customTarget.Text=="12345","failed custom save did not restore input");
-                Directory.Delete(store.FilePath("preferences.json"));customRate.Text="1235";customRate.Text="1234";
-                modes.SelectedIndex=1;
-                Check(panel.E<StackPanel>("ReserveOptions").Visibility==Visibility.Visible&&panel.E<StackPanel>("SpeedOptions").Visibility==Visibility.Visible,"clicker missing parameters");
                 var target=panel.E<ComboBox>("ReserveTarget");var rate=panel.E<ComboBox>("ClickerRate");
-                Check(!target.IsEditable&&!rate.IsEditable,"parameter entry editable");
-                target.SelectedIndex=2;rate.SelectedIndex=2;
+                Check(target.IsEditable&&rate.IsEditable&&panel.Window.FindName("ModeSelector")==null,"unified inputs missing");
+                target.Text="12,345";rate.Text="275";panel.SaveParameters();
                 var preference=store.Read<Preference>("preferences.json");
-                Check(preference.reserveTarget==10000&&preference.clickerRate==1000,"parameters not persisted");
-                target.SelectedIndex=3;Check(store.Read<Preference>("preferences.json").reserveTarget==20000,"20000 target not persisted");
-                target.SelectedIndex=4;Check(store.Read<Preference>("preferences.json").reserveTarget==50000,"50000 target not persisted");
-                Check(((ComboBoxItem)rate.SelectedItem).Content.ToString()=="1,000"&&(string)panel.E<Label>("SpeedLabel").Content=="补充速度（次/秒）",
-                    "speed units are missing from the label or repeated in the selector");
-                panel.Render(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews","clicker-options.png"),820,660);
-                var speedPosition=rate.TranslatePoint(new Point(),panel.E<Border>("RootSurface"));
-                Check(speedPosition.X>=0&&speedPosition.X+rate.ActualWidth<796&&rate.ActualHeight>=32,"parameter controls overflow");
-                panel.Window.Show();panel.Window.UpdateLayout();
-                rate.IsDropDownOpen=true;
-                panel.Window.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
-                var popup=(System.Windows.Controls.Primitives.Popup)rate.Template.FindName("PART_Popup",rate);
-                Check(popup.IsOpen&&popup.Child.RenderSize.Width>=rate.ActualWidth,"parameter popup missing or too narrow");
-                var popupImage=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(popup.Child.RenderSize.Width),(int)Math.Ceiling(popup.Child.RenderSize.Height),96,96,System.Windows.Media.PixelFormats.Pbgra32);
-                popupImage.Render(popup.Child);var popupEncoder=new System.Windows.Media.Imaging.PngBitmapEncoder();popupEncoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(popupImage));
-                using(var output=File.Create(Path.Combine(images,"clicker-options-expanded.png")))popupEncoder.Save(output);
-                rate.IsDropDownOpen=false;
-                panel.Window.Hide();
-                modes.SelectedIndex=2;Check(store.Read<Preference>("preferences.json").mode=="human","mode not persisted");
-                Check(panel.E<StackPanel>("ReserveOptions").Visibility==Visibility.Visible&&panel.E<ComboBox>("ClickerRate").Visibility==Visibility.Collapsed&&panel.E<TextBlock>("FixedSpeed").Text=="波动慢速","human parameter visibility");
-                Check((int)((ComboBoxItem)target.SelectedItem).Tag==50000,"switch lost target");
-                using(var reopened=new Panel(store,true)) {
-                    Check((int)((ComboBoxItem)reopened.E<ComboBox>("ReserveTarget").SelectedItem).Tag==50000&&(int)((ComboBoxItem)reopened.E<ComboBox>("ClickerRate").SelectedItem).Tag==1000,"reopen lost parameters");
-                }
-                File.Delete(store.FilePath("preferences.json"));Directory.CreateDirectory(store.FilePath("preferences.json"));
-                target.SelectedIndex=0;Check(target.SelectedIndex==4,"failed save changed target");
-                rate.SelectedIndex=0;Check(rate.SelectedIndex==2,"failed save changed speed");
-                modes.SelectedIndex=1;Check((string)((ListBoxItem)modes.SelectedItem).Tag=="human","failed save changed selection");Directory.Delete(store.FilePath("preferences.json"));
+                Check(preference.mode==Preference.UnifiedMode&&preference.reserveTarget==12345&&preference.clickerRate==275,"custom settings not saved");
+                rate.Text="2001";panel.SaveParameters();
+                Check(store.Read<Preference>("preferences.json").clickerRate==275&&rate.Text=="275","invalid rate replaced saved data");
+                target.SelectedIndex=4;rate.SelectedIndex=2;
+                Check(store.Read<Preference>("preferences.json").reserveTarget==50000&&store.Read<Preference>("preferences.json").clickerRate==1000,"preset selection not saved");
+                using(var reopened=new Panel(store,true))
+                    Check(reopened.E<ComboBox>("ReserveTarget").Text=="50,000"&&reopened.E<ComboBox>("ClickerRate").Text=="1,000","reopen lost parameters");
             }
             using(var panel=new Panel(Store())) {
                 panel.InitializeTray();panel.ReadStatus=()=>new Status {running=true,pid=Process.GetCurrentProcess().Id};string dispatched=null;panel.DispatchOverride=action=>dispatched=action;
@@ -1048,49 +1033,53 @@ namespace Tappo {
                 panel.SetPath(@"C:\WuwaTappo\WuwaTappo.exe");
                 store.Log("started");store.Log("claim-confirmed",new {side="right"});store.Log("boost-confirmed",new {delta=100});
                 var previewActivities=File.ReadAllText(store.FilePath("events.jsonl"));
-                var versionLabel="v"+Updates.DisplayVersion+" · ";
-                Check(panel.Window.FindName("VersionLabel")==null&&panel.E<Button>("UpdateButton").Content.ToString()==versionLabel+"检查更新","version and update action are not in one button");
+                panel.E<ListBox>("Navigation").SelectedValue="GlobalSettingsPage";
+                var versionLabel="v"+Updates.DisplayVersion;
+                Check(panel.E<TextBlock>("VersionLabel").Text==versionLabel&&panel.E<Button>("UpdateButton").Content.ToString()=="检查更新","version and check action were not split");
                 panel.UpdateCheck=token=>Task.FromResult(new UpdateInfo {version="0.1.1",available=false});
-                panel.CheckForUpdates().GetAwaiter().GetResult();Check(panel.E<Button>("UpdateButton").Content.ToString().Contains("已是最新"),"up-to-date UI");
-                Check(panel.E<Button>("UpdateButton").Content.ToString().StartsWith(versionLabel),"up-to-date UI missing local version");
+                panel.CheckForUpdates().GetAwaiter().GetResult();
+                Check(panel.E<Button>("UpdateButton").Content.ToString()=="检查更新"&&
+                    panel.E<Button>("MiniUpdateButton").Content.ToString()==versionLabel+" · 已是最新","up-to-date UI lost the check action or changed the Mini caption");
+                Check(panel.E<TextBlock>("VersionLabel").Text==versionLabel,"up-to-date UI missing local version");
                 Check(panel.E<Button>("UpdateButton").ToolTip==null,"normal update retains a tooltip");
                 panel.UpdateCheck=token=>{throw new IOException("offline");};
                 panel.CheckForUpdates().GetAwaiter().GetResult();
-                Check(panel.E<Button>("UpdateButton").Content.ToString()==versionLabel+"已是最新","failed refresh lost the last confirmed version status");
+                Check(panel.E<Button>("UpdateButton").Content.ToString()=="检查更新"&&
+                    panel.E<Button>("MiniUpdateButton").Content.ToString()==versionLabel+" · 已是最新","failed refresh changed the check action or lost the last confirmed Mini caption");
                 panel.UpdateCheck=token=>Task.FromResult(new UpdateInfo {version="0.1.17",available=true,url="https://github.com/kano0222/WuwaTappo-helper/releases/tag/v0.1.17"});
                 panel.CheckForUpdates().GetAwaiter().GetResult();string opened=null;panel.OpenUpdatePage=url=>opened=url;
                 panel.Render(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews","update-available.png"),820,660);
                 RenderUpdateState(panel,"update-available");
                 var updateButton=panel.E<Button>("UpdateButton");var position=updateButton.TranslatePoint(new Point(),panel.E<Border>("RootSurface"));
-                Check(updateButton.Content.ToString()==versionLabel+"下载新版"&&updateButton.ToolTip==null,"new release hides installed version or retains a tooltip");
+                Check(updateButton.Content.ToString()=="下载新版"&&updateButton.ToolTip==null,"new release action or tooltip is incorrect");
                 Check((string)updateButton.Tag=="update"&&((System.Windows.Media.SolidColorBrush)updateButton.Background).Color==System.Windows.Media.Color.FromRgb(246,232,210),"new update not highlighted");
                 Check(position.X>=0&&position.X+updateButton.ActualWidth<=820&&position.Y+updateButton.ActualHeight<=660,"update button overflow");
                 int downloads=0;panel.UpdateDownload=(info,progress,token)=>{downloads++;throw new IOException("offline");};
-                panel.UpdateAction().GetAwaiter().GetResult();Check(downloads==1&&opened==null&&updateButton.Content.ToString()==versionLabel+"重试下载","download failure or browser fallback");
+                panel.UpdateAction().GetAwaiter().GetResult();Check(downloads==1&&opened==null&&updateButton.Content.ToString()=="重试下载","download failure or browser fallback");
                 RenderUpdateState(panel,"update-download-failed");
                 panel.UpdateAction().GetAwaiter().GetResult();Check(downloads==2&&updateButton.IsEnabled,"download retry unavailable");
                 var feedback=panel.E<Button>("FeedbackButton");
                 feedback.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(opened==Updates.IssuesUrl,"feedback page not opened");
-                var feedbackPosition=feedback.TranslatePoint(new Point(),panel.E<Border>("RootSurface"));
-                Check(feedbackPosition.X>=0&&feedbackPosition.X+feedback.ActualWidth<=position.X,"feedback not left of updates");
+                panel.E<Button>("ProjectHomeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(opened==Updates.ProjectUrl,"project home page not opened");
                 panel.OpenUpdatePage=url=>{throw new InvalidOperationException("browser failed");};
-                feedback.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(feedback.ToolTip==null&&panel.E<TextBlock>("DetailMessage").Text.Contains(Updates.IssuesUrl),"feedback browser failure not visible or retains a tooltip");
+                feedback.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(feedback.ToolTip==null&&panel.E<TextBlock>("PageNotice").Text.Contains(Updates.IssuesUrl),"feedback browser failure not visible or retains a tooltip");
                 foreach(var kind in new[]{"main-not-ready","incompatible","debug-unavailable"}) {
                     store.Log("read-query-retry",new {stage="query",connectionFailure=kind});panel.Refresh();
-                    Check(panel.E<TextBlock>("ActivityText").Text.Split('\n')[0].Contains(Connection.RetryMessage("query",kind)),"connection activity misclassified");
+                    Check(Tests.ActivitySummary(panel).Split('\n')[0].Contains(Connection.RetryMessage("query",kind)),"connection activity misclassified");
                 }
                 panel.UpdateCheck=token=>{throw new InvalidOperationException("GitHub 暂时限制查询");};panel.CheckForUpdates().GetAwaiter().GetResult();
-                Check(panel.E<Button>("UpdateButton").IsEnabled&&panel.E<Button>("UpdateButton").Content.ToString()==versionLabel+"检查更新","update failure did not restore the check action");
-                Check(updateButton.Content.ToString().StartsWith(versionLabel)&&updateButton.ToolTip==null,"failed check hid version or retains a tooltip");
+                Check(panel.E<Button>("UpdateButton").IsEnabled&&panel.E<Button>("UpdateButton").Content.ToString()=="检查更新","update failure did not restore the check action");
+                Check(panel.E<TextBlock>("VersionLabel").Text==versionLabel&&updateButton.ToolTip==null,"failed check hid version or retains a tooltip");
                 panel.UpdateCheck=token=>{throw new System.Net.Http.HttpRequestException("offline");};panel.CheckForUpdates().GetAwaiter().GetResult();
-                Check(updateButton.Content.ToString().StartsWith(versionLabel)&&updateButton.ToolTip==null,"offline check hid local version or retains a tooltip");
+                Check(panel.E<TextBlock>("VersionLabel").Text==versionLabel&&updateButton.ToolTip==null,"offline check hid local version or retains a tooltip");
                 panel.Render(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews","update-failed.png"),820,660);
                 int retries=0;panel.UpdateCheck=token=>{retries++;return Task.FromResult(new UpdateInfo {version="0.1.1"});};
                 panel.UpdateAction().GetAwaiter().GetResult();Check(retries==1,"retry opened stale update page");
                 Check(!store.Exists("control.json")&&panel.ReadStatus().running,"update check changed automation");
                 var waiting=new TaskCompletionSource<UpdateInfo>();int calls=0;
                 panel.UpdateCheck=token=>{calls++;return waiting.Task;};var first=panel.CheckForUpdates();
-                Check(updateButton.Content.ToString()==versionLabel+"检查中…","pending check hid local version");
+                Check(updateButton.Content.ToString()=="检查中…"&&panel.E<TextBlock>("VersionLabel").Text==versionLabel,"pending check hid local version");
                 Check(updateButton.ToolTip==null,"checking update retains a tooltip");
                 panel.CheckForUpdates().GetAwaiter().GetResult();Check(calls==1&&!panel.E<Button>("UpdateButton").IsEnabled,"overlapping update requests");
                 waiting.SetResult(new UpdateInfo {version="0.1.1"});panel.Window.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);first.GetAwaiter().GetResult();
@@ -1104,21 +1093,21 @@ namespace Tappo {
                 panel.Window.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
                 RenderUpdateState(panel,"update-downloading");
                 download.SetResult("isolated-stage");panel.Window.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);downloading.GetAwaiter().GetResult();
-                Check(updateButton.Content.ToString()==versionLabel+"重启更新"&&updateButton.IsEnabled,"download did not enable restart");
-                Check(updateButton.ToolTip.ToString().Contains("多开窗口")&&updateButton.ToolTip.ToString().Contains("自动运行"),"ready update omits its impact on instances or the background");
+                Check(updateButton.Content.ToString()=="重启更新"&&updateButton.IsEnabled,"download did not enable restart");
+                Check(updateButton.ToolTip.ToString().Contains("双服")&&updateButton.ToolTip.ToString().Contains("自动运行"),"ready update omits its impact on instances or the background");
                 RenderUpdateState(panel,"update-ready");
-                panel.CheckForUpdates().GetAwaiter().GetResult();Check(updateButton.Content.ToString()==versionLabel+"重启更新","automatic check discarded staged update");
+                panel.CheckForUpdates().GetAwaiter().GetResult();Check(updateButton.Content.ToString()=="重启更新","automatic check discarded staged update");
                 int installs=0;panel.InstallUpdate=stage=>{Check(stage=="isolated-stage","wrong update stage");installs++;throw new IOException("launch failed");};
-                panel.UpdateAction().GetAwaiter().GetResult();Check(installs==1&&updateButton.IsEnabled&&panel.E<TextBlock>("DetailMessage").Text.Contains("启动失败")&&updateButton.ToolTip.ToString().Contains("自动运行"),"installer launch failure lost retry or update impact");
+                panel.UpdateAction().GetAwaiter().GetResult();Check(installs==1&&updateButton.IsEnabled&&panel.E<TextBlock>("PageNotice").Text.Contains("启动失败")&&updateButton.ToolTip.ToString().Contains("自动运行"),"installer launch failure lost retry or update impact");
                 panel.InstallUpdate=stage=>installs++;panel.UpdateAction().GetAwaiter().GetResult();Check(installs==2&&downloads==1,"restart downloaded again");
                 panel.InstallUpdate=UpdateInstaller.Launch;
                 panel.UpdateAction().GetAwaiter().GetResult();
-                Check(updateButton.IsEnabled&&updateButton.Content.ToString()==versionLabel+"重新下载"&&updateButton.ToolTip==null,"missing update did not restore download or clear impact hint");
+                Check(updateButton.IsEnabled&&updateButton.Content.ToString()=="重新下载"&&updateButton.ToolTip==null,"missing update did not restore download or clear impact hint");
                 Check(!panel.AllowExit&&!store.Exists("control.json")&&panel.ReadStatus().running,"invalid update stopped automation or closed panel");
                 RenderUpdateState(panel,"update-invalid");
                 panel.UpdateDownload=(info,progress,token)=>{downloads++;return Task.FromResult("replacement-stage");};
                 panel.UpdateAction().GetAwaiter().GetResult();
-                Check(downloads==2&&updateButton.Content.ToString()==versionLabel+"重启更新","invalid update could not be downloaded again");
+                Check(downloads==2&&updateButton.Content.ToString()=="重启更新","invalid update could not be downloaded again");
                 panel.InstallUpdate=stage=>{Check(stage=="replacement-stage","invalid stage reused after download");installs++;};
                 panel.UpdateAction().GetAwaiter().GetResult();Check(installs==3,"replacement update did not reach installer");
                 Check(!store.Exists("control.json"),"download or launch directly mutated automation");
@@ -1128,79 +1117,107 @@ namespace Tappo {
             foreach(var size in new[]{new Size(960,900),new Size(820,660)}) {
                 var suffix=size.Width==960?"-full":"-minimum";
                 panel.Render(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews",name+suffix+".png"),(int)size.Width,(int)size.Height);
-                if(size.Width==960) {
-                    var footer=panel.E<Border>("FooterHint");var visual=new System.Windows.Media.DrawingVisual();
-                    using(var drawing=visual.RenderOpen())drawing.DrawRectangle(new System.Windows.Media.VisualBrush(footer),null,new Rect(0,0,footer.ActualWidth,footer.ActualHeight));
-                    var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(footer.ActualWidth),(int)Math.Ceiling(footer.ActualHeight),96,96,System.Windows.Media.PixelFormats.Pbgra32);bitmap.Render(visual);
-                    var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-                    using(var output=File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews",name+"-footer.png")))encoder.Save(output);
-                }
                 var button=panel.E<Button>("UpdateButton");var feedback=panel.E<Button>("FeedbackButton");var surface=panel.E<Border>("RootSurface");
                 var position=button.TranslatePoint(new Point(),surface);var other=feedback.TranslatePoint(new Point(),surface);
-                Check(button.ActualWidth==180&&button.ActualHeight==feedback.ActualHeight&&Math.Abs(position.Y-other.Y)<1,"update footer controls changed size or alignment: "+name);
-                Check(button.Content.ToString().StartsWith("v"+Updates.DisplayVersion+" · ")&&(button.Content.ToString().EndsWith("重启更新")?button.ToolTip!=null:button.ToolTip==null),"update state hides version or retains an unrelated tooltip");
-                Check(other.X>=0&&other.X+feedback.ActualWidth+5<=position.X&&position.X+button.ActualWidth<=size.Width-20&&position.Y+button.ActualHeight<=size.Height,"update footer overflow: "+name);
+                var column=panel.E<StackPanel>("GlobalSettingsColumn");
+                var version=panel.E<TextBlock>("VersionLabel");
+                var versionPosition=version.TranslatePoint(new Point(0,version.ActualHeight/2),surface);
+                Check(column.ActualWidth==424&&button.ActualWidth>=90&&button.ActualHeight>=28&&feedback.ActualWidth>=380&&
+                    other.Y>=position.Y+button.ActualHeight,"settings card or action rows lost their layout: "+name);
+                Check(versionPosition.X<position.X&&Math.Abs(versionPosition.Y-(position.Y+button.ActualHeight/2))<=1&&
+                    version.Text=="v"+Updates.DisplayVersion&&
+                    panel.E<Button>("MiniUpdateButton").Content.ToString()==version.Text+" · "+button.Content&&
+                    (button.Content.ToString()=="重启更新"?button.ToolTip!=null:button.ToolTip==null),"version alignment, Mini caption or update tooltip changed");
+                Check(position.X>=0&&position.X+button.ActualWidth<=size.Width-20&&other.X>=0&&
+                    other.X+feedback.ActualWidth<=size.Width-20&&other.Y+feedback.ActualHeight<=size.Height,"update or feedback control overflow: "+name);
                 var text=new TextBlock {Text=button.Content.ToString(),FontFamily=button.FontFamily,FontSize=button.FontSize,FontWeight=button.FontWeight};text.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
                 Check(text.DesiredSize.Width<=button.ActualWidth-button.Padding.Left-button.Padding.Right-button.BorderThickness.Left-button.BorderThickness.Right+0.01,"update label clipped: "+name);
                 Check(button.Opacity==1,"update progress text faded: "+name);
             }
         }
-        static void CloseChoices() {
-            foreach(var mini in new[]{false,true}) {
+        static void CloseBehavior() {
+            foreach(bool mini in new[]{false,true}) {
                 var store=Store();
                 if(mini)store.Write("panel-mini.json",true);
                 using(var panel=new Panel(store,preview:true)) {
                     panel.InitializeTray();panel.Window.Show();
-                    int prompts=0,commands=0;
-                    panel.ClosePrompt=()=>{prompts++;return CloseChoice.Cancel;};
+                    int commands=0;
                     panel.DispatchOverride=action=>commands++;
-                    var button=panel.E<Button>(mini?"MiniTrayButton":"TrayButton");
-                    Check(button.IsVisible,"tray shortcut unavailable in current view");
-                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Check(!panel.Window.IsVisible&&!panel.Window.ShowInTaskbar&&!panel.AllowExit&&prompts==0&&commands==0,
-                        "tray shortcut prompted, dispatched a command, exited or failed to hide");
+                    var choice=panel.E<ComboBox>("CloseBehavior");
+                    Check(choice.Items.Count==2&&choice.SelectedIndex==0&&panel.TrayExitEnabled&&
+                        panel.Window.FindName("TrayButton")==null&&panel.Window.FindName("MiniTrayButton")==null,
+                        "default close action or tray exit is incorrect");
+                    panel.E<Button>(mini?"MiniCloseButton":"CloseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(!panel.Window.IsVisible&&!panel.Window.ShowInTaskbar&&!panel.AllowExit&&commands==0,"default close changed the worker or failed to hide");
                     panel.Show();
-                    Check(panel.Window.IsVisible&&panel.Window.ShowInTaskbar&&button.IsVisible,"tray shortcut lost the window or view on restore");
+                    Check(panel.Window.IsVisible&&panel.Window.ShowInTaskbar,"default close lost the window on restore");
+                    choice.SelectedIndex=1;
+                    Check(store.Read<bool>("exit-on-close.json"),"close action was not saved");
+                }
+                using(var panel=new Panel(store,preview:true)) {
+                    panel.InitializeTray();panel.ReadStatus=()=>new Status {running=true,pid=Process.GetCurrentProcess().Id};
+                    store.Write("pending.json",new Journal {id="close-pending"});
+                    string dispatched=null;panel.DispatchOverride=action=>dispatched=action;
+                    panel.Window.Show();
+                    Check(panel.E<ComboBox>("CloseBehavior").SelectedIndex==1,"saved exit action was not restored");
+                    panel.E<Button>(mini?"MiniCloseButton":"CloseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(panel.AllowExit&&!panel.Window.IsVisible&&dispatched=="disconnect"&&
+                        store.Read<Journal>("pending.json").id=="close-pending","exit bypassed worker shutdown or pending history");
                 }
             }
-            foreach(var choice in new[]{CloseChoice.Cancel,CloseChoice.Tray,CloseChoice.Exit}) using(var panel=new Panel(Store())) {
-                panel.InitializeTray();panel.ReadStatus=()=>new Status {running=true,pid=Process.GetCurrentProcess().Id};panel.Window.Show();
-                string dispatched=null;panel.DispatchOverride=action=>dispatched=action;panel.ClosePrompt=()=>choice;
-                panel.E<Button>("CloseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(panel.Window.IsVisible==(choice==CloseChoice.Cancel),choice+" close visibility");
-                Check(dispatched==(choice==CloseChoice.Exit?"disconnect":null),choice+" close automation action");
-                Check(panel.AllowExit==(choice==CloseChoice.Exit),choice+" close exit permission");
-                if(choice!=CloseChoice.Exit) {panel.AllowExit=true;panel.Window.Close();}
-            }
-            foreach(var action in new[]{"exit","tray","cancel","close-button"}) {
-                var dialog=new CloseDialog(null);
+            foreach(var action in new[]{"primary","secondary","escape","close-button"}) {
+                var dialog=ConfirmationDialog.ForRemoval(null,"桌宠 2");
                 dialog.Window.ContentRendered+=(s,e)=>dialog.Window.Dispatcher.BeginInvoke(new Action(()=> {
-                    if(action=="cancel") {
+                    if(action=="escape") {
                         var content=(FrameworkElement)dialog.Window.Content;content.UpdateLayout();
-                        var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth),(int)Math.Ceiling(content.ActualHeight),96,96,System.Windows.Media.PixelFormats.Pbgra32);
-                        bitmap.Render(content);var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
-                        using(var output=File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews","close-dialog.png")))encoder.Save(output);
+                        Check(content.ActualWidth>=360&&content.ActualWidth<=420&&
+                            dialog.PrimaryButton.ActualWidth<content.ActualWidth/3&&dialog.SecondaryButton.ActualWidth<content.ActualWidth/3&&
+                            (string)dialog.PrimaryButton.Content=="删除"&&(string)dialog.SecondaryButton.Content=="取消",
+                            "removal confirmation lost its compact layout");
+                        RenderConfirmation(dialog.Window,"remove-instance-dialog.png");
                     }
-                    if(action=="exit")dialog.ExitButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    else if(action=="tray")dialog.TrayButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if(action=="primary")dialog.PrimaryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    else if(action=="secondary")dialog.SecondaryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     else if(action=="close-button")((Button)dialog.Window.FindName("CancelButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    else dialog.Window.Close();
+                    else dialog.Window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                        PresentationSource.FromVisual(dialog.Window),0,Key.Escape){RoutedEvent=Keyboard.PreviewKeyDownEvent});
                 }));
-                var result=dialog.Show();
-                Check(result==(action=="exit"?CloseChoice.Exit:action=="tray"?CloseChoice.Tray:CloseChoice.Cancel),action+" dialog result");
+                Check(dialog.Show()==(action=="primary"?ConfirmationChoice.Primary:ConfirmationChoice.Cancel),action+" removal dialog result");
             }
             using(var panel=new Panel(Store())) {
-                panel.Window.Show();int prompts=0;panel.ClosePrompt=()=>{prompts++;return CloseChoice.Cancel;};
+                panel.Window.Show();
                 panel.Window.Close();panel.Window.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
-                Check(prompts==1&&panel.Window.IsVisible,"window close bypassed cancellation");
-                panel.AllowExit=true;panel.Window.Close();
+                Check(!panel.AllowExit&&!panel.Window.IsVisible,"native close bypassed the tray preference");
             }
+        }
+        internal static void RenderConfirmation(Window dialog,string file,Window owner=null) {
+            var content=(FrameworkElement)dialog.Content;
+            content.UpdateLayout();
+            var backdrop=owner==null?content:(FrameworkElement)owner.Content;
+            backdrop.UpdateLayout();
+            var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(backdrop.ActualWidth),
+                (int)Math.Ceiling(backdrop.ActualHeight),96,96,System.Windows.Media.PixelFormats.Pbgra32);
+            if(owner==null)bitmap.Render(content);
+            else {
+                var drawing=new System.Windows.Media.DrawingVisual();
+                using(var context=drawing.RenderOpen()) {
+                    context.DrawRectangle(new System.Windows.Media.VisualBrush(backdrop),null,new Rect(0,0,backdrop.ActualWidth,backdrop.ActualHeight));
+                    context.DrawRectangle(new System.Windows.Media.VisualBrush(content),null,new Rect(
+                        (backdrop.ActualWidth-content.ActualWidth)/2,(backdrop.ActualHeight-content.ActualHeight)/2,content.ActualWidth,content.ActualHeight));
+                }
+                bitmap.Render(drawing);
+            }
+            var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+            var directory=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews");
+            Directory.CreateDirectory(directory);
+            using(var output=File.Create(Path.Combine(directory,file)))encoder.Save(output);
         }
         static int PanelChild(string directory) {
             try {
                 var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};var store=new RuntimeStore(directory);
                 using(var panel=new Panel(store)) {
-                    panel.ClosePrompt=()=>CloseChoice.Tray;
+
                     if(!panel.ClaimInstance()) return 2;panel.InitializeTray();panel.StartTimer();int step=0;
                     var timer=new DispatcherTimer {Interval=TimeSpan.FromSeconds(1)};
                     timer.Tick+=async(s,e)=>{try{step++;if(step==1)panel.Window.Close();if(step==5){Check(panel.Window.IsVisible,"duplicate did not restore");timer.Stop();await panel.Exit();}}catch(Exception error){File.WriteAllText(store.FilePath("test-error.txt"),error.ToString());Environment.Exit(1);}};

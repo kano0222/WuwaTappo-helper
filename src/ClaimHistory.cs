@@ -23,7 +23,18 @@ namespace Tappo {
         readonly string file;
         public ClaimHistory(RuntimeStore store,string appPath) {
             this.store=store.BaseRoot==store.Root?store:new RuntimeStore(store.BaseRoot);
-            file="claims-"+(appPath==null?"default":Instances.Key(appPath))+".json";
+            file=FileName(store,appPath);
+        }
+        internal static string FileName(RuntimeStore store,string appPath) {
+            var key=appPath==null?"default":Instances.Key(appPath);
+            var configured=Instances.ReadSettings(store.Root);
+            if(appPath!=null&&configured!=null&&configured.appPath!=null&&configured.claimHistoryId!=null&&
+                Instances.Key(configured.appPath)==key) {
+                if(configured.claimHistoryId.Length!=64||!configured.claimHistoryId.All(Uri.IsHexDigit))
+                    throw new InvalidOperationException("领取统计标识无效。");
+                key=configured.claimHistoryId;
+            }
+            return "claims-"+key+".json";
         }
         internal Ledger Read() {
             var ledger=store.Read<Ledger>(file);

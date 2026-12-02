@@ -109,19 +109,24 @@ namespace Tappo {
                 yield return Path.Combine(root,@"WuwaTappoGlobal\WuwaTappo.exe");
             }
         }
-        public static string Discover(RuntimeStore store) {
-            if(store.InstanceId!=null) {var saved=Instances.SavedPath(store.Root);return ValidPath(saved)?saved:null;}
+        public static string Discover(RuntimeStore store,Func<string,bool> available=null) {
+            if(store.InstanceId!=null&&available==null) {var saved=Instances.SavedPath(store.Root);return ValidPath(saved)?saved:null;}
             foreach(var candidate in Candidates(store).Where(p=>!string.IsNullOrEmpty(p)).Distinct(StringComparer.OrdinalIgnoreCase))
-                try { if(ValidPath(candidate)) return Path.GetFullPath(candidate); } catch { }
+                try { if(ValidPath(candidate)&&(available==null||available(candidate))) return Path.GetFullPath(candidate); } catch { }
             return null;
         }
-        public static void SavePath(RuntimeStore store,string path) {
+        public static void SavePath(RuntimeStore store,string path,bool retainInstance=false,string initialHistoryId=null) {
             if(!ValidPath(path)) throw new InvalidOperationException("请选择 Wuwa Tappo 安装目录中的 WuwaTappo.exe；文件不存在或应用标识不匹配。");
-            var previous=Instances.SavedPath(store.Root);
-            if(store.InstanceId!=null&&Instances.Key(path)!=store.InstanceId)throw new InvalidOperationException("此窗口绑定的桌宠不可更换，请连接另一个桌宠。");
+            var settings=Instances.ReadSettings(store.Root)??new Settings();
+            var previous=settings.appPath;
+            if(!retainInstance&&store.InstanceId!=null&&Instances.Key(path)!=store.InstanceId)throw new InvalidOperationException("此窗口绑定的桌宠不可更换，请连接另一个桌宠。");
             if(previous!=null&&Instances.Key(previous)!=Instances.Key(path)&&store.Exists("pending.json"))
                 throw new InvalidOperationException("请先核对当前桌宠的待确认操作，再切换程序。也可连接另一个桌宠。" );
-            RuntimeStore.AtomicWrite(Path.Combine(store.Root,"config.local.json"),new Settings {appPath=Path.GetFullPath(path)});
+            if(retainInstance&&previous!=null&&Instances.Key(previous)!=Instances.Key(path)&&settings.claimHistoryId==null)
+                settings.claimHistoryId=initialHistoryId??Instances.Key(previous);
+            if(previous==null)settings.claimHistoryId=settings.claimHistoryId??initialHistoryId;
+            settings.appPath=Path.GetFullPath(path);
+            RuntimeStore.AtomicWrite(Path.Combine(store.Root,"config.local.json"),settings);
         }
         public static string LoadPath(RuntimeStore store) {
             var path=Path.Combine(store.Root,"config.local.json");
@@ -135,9 +140,16 @@ namespace Tappo {
             if(endpoints.Length==0&&!allowMissing) throw new ConnectionFailureException("debug-unavailable","调试入口不存在");
             if(endpoints.Any(p=>!IPAddress.IsLoopback(p.Address))) throw new InvalidOperationException("调试端口并非仅限本机，已停止。");
         }
-        public static async Task EnsureDebugSession(RuntimeStore store,string app) {
+        public static async Task EnsureDebugSession(RuntimeStore store,string app,bool allowRestart=false) {
             var running=CheckRunningApp(app);
-            if(running) { Instances.PortFor(app); return; }
+            if(running) {
+                try {Instances.PortFor(app);return;}
+                catch(ConnectionFailureException error) {
+                    if(!allowRestart||store.Exists("pending.json")||error.Reason!="port-listeners-unverified")throw;
+                }
+                if(!Administrator)throw new InvalidOperationException("重新启动桌宠连接需要管理员权限。");
+                await CloseOwnedWindow(app).ConfigureAwait(false);
+            }
             if(!Administrator) throw new InvalidOperationException("启动桌宠连接需要管理员权限。");
             var port=Instances.AvailablePort();
             var record=new Dictionary<string,object>{{"startedAt",DateTimeOffset.UtcNow.ToString("o")},{"argumentSource","host-command-line"},{"port",port}};
@@ -158,6 +170,21 @@ namespace Tappo {
                 record["finishedAt"]=DateTimeOffset.UtcNow.ToString("o");
                 SaveStartupRecord(()=>store.Write("debug-startup-session.json",record));
             }
+        }
+        static async Task CloseOwnedWindow(string app) {
+            var processes=Process.GetProcessesByName("WuwaTappo");
+            try {
+                var matches=processes.Where(process=>string.Equals(ProcessPath(process.Id),app,StringComparison.OrdinalIgnoreCase)).ToArray();
+                if(matches.Length!=1||!CheckRunningApp(app))
+                    throw new ConnectionFailureException("app-mismatch","无法确认唯一的所选桌宠进程，未发送退出请求。");
+                using(var identity=ProcessIdentity.Open(matches[0].Id)) {
+                    if(identity==null||!string.Equals(identity.Path,app,StringComparison.OrdinalIgnoreCase)||!identity.Alive||!matches[0].CloseMainWindow())
+                        throw new ConnectionFailureException("debug-unavailable","无法正常关闭所选桌宠，未强制结束进程。");
+                    for(int index=0;index<30&&identity.Alive;index++)await Task.Delay(400).ConfigureAwait(false);
+                    if(identity.Alive||CheckRunningApp(app))
+                        throw new ConnectionFailureException("debug-unavailable","所选桌宠未正常退出，未重新启动。");
+                }
+            } finally {foreach(var process in processes)process.Dispose();}
         }
         public static async Task ClosePet(IAppClient client,string app) {
             if(client==null) throw new InvalidOperationException("无法连接桌宠，请手动退出。");

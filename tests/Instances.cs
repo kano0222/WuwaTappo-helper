@@ -21,6 +21,17 @@ namespace Tappo {
                 original.Write("control.json",new Command {action="pause"});store.Write("control.json",new Command {action="resume"});
                 Check(original.Read<Command>("control.json").action=="pause"&&store.Read<Command>("control.json").action=="resume","controls overlap");
                 Check(original.Read<Journal>("pending.json").id=="first"&&store.Read<Journal>("pending.json").id=="second","pending journals overlap");
+                RuntimeStore.AtomicWrite(Path.Combine(store.Root,"config.local.json"),new Settings {appPath=second});
+                original.Write("instance-regions.json",new Dictionary<string,string>{{"cn-cn-prod",""},{"global-global-prod",id}});
+                var entries=Instances.Managed(new RuntimeStore(root));
+                Check(entries.Length==2&&entries[0].id==""&&entries[1].id==id,"legacy mapping did not retain existing instance ids");
+                Instances.VerifyConnectionPath(original,first);
+                foreach(var candidate in new[]{second,Path.Combine(root,"unknown","WuwaTappo.exe")}) {
+                    bool rejected=false;
+                    try {Instances.VerifyConnectionPath(original,candidate);}catch(ConnectionFailureException error){rejected=error.Kind=="app-mismatch";}
+                    Check(rejected,"wrong-path connection was accepted");
+                }
+                Check(original.Read<Journal>("pending.json").id=="first"&&store.Read<Journal>("pending.json").id=="second","region binding changed existing journals");
                 foreach(var invalid in new[]{"..","../escape",new string('z',64)}) {
                     bool rejected=false;try {Instances.Open(root,invalid);}catch(InvalidOperationException){rejected=true;}
                     Check(rejected,"unsafe instance id accepted");
@@ -40,15 +51,12 @@ namespace Tappo {
                 using(var primary=new Panel(original,preview:true))using(var extra=new Panel(store,preview:true)) {
                     Check(primary.ClaimInstance()&&extra.ClaimInstance()&&Child(store.Root,"--panel-lease-check")==2,"panel instance isolation failed");
                     extra.SetPath(second);
-                    Check(extra.Window.Title.Contains("global"),"instance title missing");
+                    Check(extra.Window.Title=="Wuwa Tappo Helper","window title exposes the instance directory");
                     extra.Render(Path.Combine(root,"panel.png"),820,660);
-                    var button=extra.E<System.Windows.Controls.Button>("AnotherAppButton");
-                    var caption=new System.Windows.Controls.TextBlock {Text=button.Content.ToString(),FontFamily=button.FontFamily,FontSize=button.FontSize,FontWeight=button.FontWeight};
-                    caption.Measure(new System.Windows.Size(double.PositiveInfinity,double.PositiveInfinity));
-                    Check(button.Content.ToString()=="+ 多开"&&button.ActualWidth>=caption.DesiredSize.Width+button.Padding.Left+button.Padding.Right&&button.ActualHeight>=28,"second instance button clipped");
+                    Check(extra.Window.FindName("AnotherAppButton")==null,"old multi-window entry is still present");
                     Check(!extra.E<System.Windows.Controls.Button>("BrowseAppButton").IsEnabled,"secondary profile can be rebound");
                 }
-                return 19+EndpointChecks.Run();
+                return 24+EndpointChecks.Run();
             } finally {Directory.Delete(root,true);}
         }
         static int Child(string app,string mode="--instance-lease-check") {

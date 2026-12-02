@@ -524,9 +524,9 @@ namespace Tappo {
                             }
                             var preference=store.Read<Preference>("preferences.json");
                             if(preference!=null) {
-                                preference.Validate();
-                                if(Status.mode!=preference.mode) { Status.mode=preference.mode; nextBoost=0;store.Log("mode-changed",new {mode=Status.mode}); }
-                                Status.reserveTarget=preference.mode=="brute"?preference.bruteReserveTarget:preference.reserveTarget;Status.clickerRate=preference.mode=="brute"?preference.bruteRate:preference.clickerRate;
+                                preference=preference.ForReplenishment();
+                                Status.mode=Preference.UnifiedMode;
+                                Status.reserveTarget=preference.reserveTarget;Status.clickerRate=preference.clickerRate;
                             }
                             if(retryCommand!=null)await ReadVersion().ConfigureAwait(false);
                             var previousAccount=Status.state==null?null:Status.state.accountKey;
@@ -565,7 +565,7 @@ namespace Tappo {
                                     decision=Json.Decode<Snapshot>(Json.Encode(Status.state));
                                     decision.left=clock.Value.left;decision.right=clock.Value.right;
                                 }
-                                var action=Policy.Choose(decision,Status.mode,now()>=nextBoost,random.NextDouble,Status.reserveTarget,Status.clickerRate);
+                                var action=Policy.Choose(decision,now()>=nextBoost,Status.reserveTarget,Status.clickerRate);
                                 if(action.kind=="wait") {
                                     if(action.delayMs>0) nextBoost=now()+action.delayMs;
                                     if(action.reason=="等待原有活跃计时及宝箱入口"||action.reason=="等待登录或更新完成"||action.reason=="等待当前宝箱领取完成")
@@ -602,7 +602,7 @@ namespace Tappo {
                                         }
                                         if(blocked!=null) {
                                             LogClaimBlock(blocked,action.side,server);
-                                            action=Policy.ChooseBoost(decision,Status.mode,now()>=nextBoost,random.NextDouble,Status.reserveTarget,Status.clickerRate);
+                                            action=Policy.ChooseBoost(decision,now()>=nextBoost,Status.reserveTarget,Status.clickerRate);
                                         }
                                         if(action.kind=="wait") {
                                             if(action.delayMs>0) nextBoost=now()+action.delayMs;

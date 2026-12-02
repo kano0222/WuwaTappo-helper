@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 
 namespace Tappo {
@@ -104,36 +105,39 @@ namespace Tappo {
                         long now=RuntimeStore.Now;
                         var status=new Status {running=true,pid=Process.GetCurrentProcess().Id,at=DateTimeOffset.UtcNow.ToString("o"),connected=true,state=new Snapshot()};
                         panel.ReadStatus=()=>status;panel.ReadClock=()=>now;panel.Refresh();
-                        panel.E<ListBox>("ModeSelector").SelectedIndex=0;panel.E<ListBox>("ModeSelector").SelectedIndex=1;
-                        if(panel.E<TextBlock>("DetailMessage").Text!="模式与参数已保存。")throw new Exception("mode success fixture missing");count++;
+                        panel.E<ComboBox>("ReserveTarget").SelectedIndex=1;
+                        if(notices.Read<Preference>("preferences.json").reserveTarget!=5000||panel.E<Border>("NoticeSurface").Visibility!=Visibility.Collapsed)
+                            throw new Exception("parameter change was not saved immediately or displayed a redundant toast");count++;
                         string expected;
                         switch(scenario) {
                             case "disconnect":status.connected=false;status.disconnectedSince=now-61000;status.connectionFailure="debug-unavailable";expected="请先停止运行";break;
                             case "update":status.state.locked=true;expected="更新完成后自动继续";break;
                             case "incompatible":status.connectionFailure="incompatible";expected="请检查助手是否有新版本";break;
-                            case "pending":notices.Write("pending.json",new {historical=true});status.paused=true;expected="请查看上次领取或补充是否成功";break;
+                            case "pending":notices.Write("pending.json",new {historical=true});status.paused=true;expected="核对完成后会自动继续";break;
                             case "recovering":notices.Write("pending.json",new {historical=true});status.recovering=true;expected="无需重复操作";break;
-                            case "manual-pause":status.paused=true;status.manuallyPaused=true;expected="桌宠不受影响";break;
+                            case "manual-pause":status.paused=true;status.manuallyPaused=true;expected="";break;
                             case "retry":status.readRetryAt=now+5000;status.readRetryError="test query retry";expected="test query retry";break;
                             case "fault":status.fault="test operation fault";expected=status.fault;break;
                             default:status.at=DateTimeOffset.UtcNow.AddMinutes(-2).ToString("o");expected="当前显示的是上次记录";break;
                         }
                         panel.Refresh();
-                        if(!panel.E<TextBlock>("DetailMessage").Text.Contains(expected))throw new Exception("success notice hid status: "+scenario);count++;
-                        // Saving another mode while attention is required must not hide it either.
-                        panel.E<ListBox>("ModeSelector").SelectedIndex=2;
+                        if(expected.Length==0?panel.E<StackPanel>("RunDetails").Visibility!=Visibility.Collapsed:
+                            !panel.E<TextBlock>("DetailMessage").Text.Contains(expected))throw new Exception("parameter save changed status: "+scenario);count++;
+                        // Saving another target while attention is required must not hide it.
+                        panel.E<ComboBox>("ReserveTarget").SelectedIndex=2;
                         if(!panel.E<TextBlock>("DetailMessage").Text.Contains(expected))throw new Exception("new success notice hid status: "+scenario);count++;
                         if(scenario=="disconnect") {
-                            panel.E<ListBox>("ModeSelector").SelectedIndex=-1;
-                            if(!panel.E<TextBlock>("DetailMessage").Text.StartsWith("设置保存失败："))throw new Exception("current operation error was discarded");count++;
-                            panel.E<ListBox>("ModeSelector").SelectedIndex=1;
+                            panel.E<ComboBox>("ReserveTarget").Text="invalid";panel.SaveParameters();
+                            if(!AutomationProperties.GetHelpText(panel.E<ComboBox>("ReserveTarget")).Contains("请输入")||
+                                !panel.E<TextBlock>("DetailMessage").Text.Contains(expected))throw new Exception("parameter validation displaced the connection error");count++;
+                            panel.E<ComboBox>("ReserveTarget").SelectedIndex=1;
                             if(!panel.E<TextBlock>("DetailMessage").Text.Contains(expected))throw new Exception("success did not clear previous operation error");count++;
                         }
                         if(notices.Exists("pending.json"))File.Delete(notices.FilePath("pending.json"));
                         status.connected=true;status.disconnectedSince=null;status.connectionFailure=null;status.state.locked=false;
                         status.paused=false;status.manuallyPaused=false;status.recovering=false;status.readRetryAt=null;status.fault=null;status.at=DateTimeOffset.UtcNow.ToString("o");
                         panel.Refresh();
-                        if(panel.E<TextBlock>("DetailMessage").Text.Contains("模式与参数已保存"))throw new Exception("old success notice resurfaced after recovery: "+scenario);count++;
+                        if(panel.E<TextBlock>("DetailMessage").Text.Contains("补充参数已保存"))throw new Exception("old success notice resurfaced after recovery: "+scenario);count++;
                     }
                 }
                 return count;

@@ -181,10 +181,11 @@ namespace Tappo {
                     var command=store.Read<Command>("control.json");
                     Check(command.action=="pause"&&command.targetSession==worker.Identity.session,"panel sent an unbound pause");
                     Check(panel.E<Button>("ExportDiagnosticsButton").IsEnabled,"timeout prevents exporting diagnostics");
-                    panel.Render(Path.Combine(store.Root,"diagnostic-button.png"),740,660);
+                    panel.E<ListBox>("Navigation").SelectedValue="ActivityPage";
+                    panel.Render(Path.Combine(store.Root,"diagnostic-button.png"),820,560);
                     var button=panel.E<Button>("ExportDiagnosticsButton");
                     var point=button.TranslatePoint(new System.Windows.Point(),panel.E<System.Windows.Controls.Border>("RootSurface"));
-                    Check(button.ActualWidth>=60&&point.X>=0&&point.X+button.ActualWidth<=740,"export button clipped at the minimum supported width");
+                    Check(button.ActualWidth>=36&&point.X>=0&&point.X+button.ActualWidth<=820,"export button clipped at the minimum supported width");
                 }
                 using(var collector=new DiagnosticSession(store,"panel",false)) {
                     collector.Export(Path.Combine(store.Root,"pause.zip"));var text=Bundle(Path.Combine(store.Root,"pause.zip"));

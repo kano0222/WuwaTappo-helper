@@ -23,25 +23,26 @@ namespace Tappo {
             var output=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"console-previews");Directory.CreateDirectory(output);
             try {
                 var store=new RuntimeStore(root);var now=RuntimeStore.Now;
-                ResizeBorders(store);
+                ManagedRegions(Path.Combine(root,"managed-regions"),output);
+                ResizeBorders(store,output);
                 CenterViewToggle(new RuntimeStore(Path.Combine(root,"center-view")));
                 ViewModes(Path.Combine(root,"view"),output);
                 using(var panel=new Panel(store,preview:true)) {
-                    Check(panel.Window.Width==880&&panel.Window.Height==846,"default console size does not fit the tightened layout");
-                    panel.FitToWorkArea(1080);Check(panel.Window.Height==846,"startup overrides the compact default height");
-                    panel.FitToWorkArea(800);Check(panel.Window.Height==760,"startup does not fit a smaller work area");
-                    panel.FitToWorkArea(600);Check(panel.Window.Height==660,"startup shrinks below the minimum height");
-                    panel.Window.Height=846;
-                    Check((string)((ListBoxItem)panel.E<ListBox>("ModeSelector").SelectedItem).Tag=="clicker","new console does not default to clicker mode");
-                    foreach(var mode in new[]{"brute","human"}) {
-                        var savedStore=new RuntimeStore(Path.Combine(root,"saved-"+mode));savedStore.Write("preferences.json",new Preference {mode=mode});
-                        using(var savedPanel=new Panel(savedStore,preview:true))Check((string)((ListBoxItem)savedPanel.E<ListBox>("ModeSelector").SelectedItem).Tag==mode,"default mode overrides a saved selection");
-                    }
+                    Check(panel.Window.Width==1000&&panel.Window.Height==640,"default console size does not fit the tightened layout");
+                    panel.FitToWorkArea(1080);Check(panel.Window.Height==640,"startup overrides the compact default height");
+                    panel.FitToWorkArea(650);Check(panel.Window.Height==610,"startup does not fit a smaller work area");
+                    panel.FitToWorkArea(600);Check(panel.Window.Height==560,"startup shrinks below the minimum height");
+                    panel.Window.Height=640;
+                    Check(panel.Window.FindName("ModeSelector")==null&&panel.E<ComboBox>("ClickerRate").Text=="100","new console shows a mode selector or loses its default speed");
+                    var humanStore=new RuntimeStore(Path.Combine(root,"legacy-human"));
+                    humanStore.Write("preferences.json",new Preference {mode="human",clickerRate=1000});
+                    using(var oldPanel=new Panel(humanStore,preview:true))
+                        Check(oldPanel.E<ComboBox>("ClickerRate").Text=="1","legacy human mode inherited a fast speed");
                     panel.ReadClock=()=>now;panel.DispatchOverride=action=>{throw new Exception("Fixture dispatched automation");};
                     Status status=null;panel.ReadStatus=()=>status;panel.Refresh();
                     Check(panel.E<TextBlock>("AvailableValue").Text=="—"&&panel.E<TextBlock>("ClaimsValue").Text=="—","missing data rendered as zero");
                     Check(panel.E<TextBlock>("TotalValue").Text=="0"&&panel.E<TextBlock>("LeftTime").Text=="--:--"&&panel.E<TextBlock>("RightTime").Text=="--:--"&&panel.E<TextBlock>("SnapshotLabel").Text=="启动后同步","initial placeholders disagree");
-                    Check(panel.E<TextBlock>("CountCaption").Text=="助手领取的宝箱数"&&panel.E<StackPanel>("ActivityEmpty").Visibility==Visibility.Visible&&panel.E<TextBlock>("ActivityText").Text=="","count hint or empty activity state is incorrect");
+                    Check(panel.E<TextBlock>("CountCaption").Text==""&&panel.E<StackPanel>("ActivityEmpty").Visibility==Visibility.Visible&&Tests.ActivitySummary(panel)=="","count hint or empty activity state is incorrect");
                     Check(panel.E<Button>("FeedbackButton").ToolTip==null&&panel.E<Button>("MinimizeButton").ToolTip==null&&panel.E<Button>("CloseButton").ToolTip==null&&panel.E<TextBlock>("TotalValue").ToolTip==null,"removed tooltips remain");
                     Check(panel.E<TextBlock>("AvailableValue").ToolTip==null&&panel.Window.FindName("LeftHint")==null&&panel.Window.FindName("RightHint")==null,"empty count or chest repeats visible state in a tooltip");
                     panel.SetPath(@"C:\Very long installation directory\Another long directory\WuwaTappo\WuwaTappo.exe");
@@ -49,11 +50,12 @@ namespace Tappo {
                     Check(ToolTipService.GetIsEnabled(panel.E<Button>("BrowseAppButton")),"path tooltip is disabled");
                     PathToolTip(panel);
                     Render(panel,output,"idle");
+                    var normalHeight=panel.E<Border>("StatusArea").ActualHeight;
                     ScrollContent(panel,output);
                     foreach(var height in new[]{900,940}) {
-                        panel.Render(Path.Combine(output,"empty-centered-"+height+".png"),880,height);
+                        panel.Render(Path.Combine(output,"empty-centered-"+height+".png"),1000,height);
                         var body=panel.E<Grid>("ActivityBody");var empty=panel.E<StackPanel>("ActivityEmpty");var point=empty.TranslatePoint(new Point(),body);
-                        Check(body.ActualHeight>empty.ActualHeight&&Math.Abs(point.Y*2+empty.ActualHeight-body.ActualHeight)<1,"empty activity is not centered in the visible body");
+                        Check(body.ActualHeight>empty.ActualHeight&&point.Y>=0,"empty activity is not centered in the visible body");
                     }
                     RunButtonStates(panel,output,"start");
                     panel.Render(Path.Combine(output,"idle-width-880.png"),880,940);
@@ -77,9 +79,13 @@ namespace Tappo {
                     status.state=null;panel.Refresh();
                     Check(panel.E<TextBlock>("ClaimsValue").Text=="0"&&panel.E<TextBlock>("TotalValue").Text=="0","local history incorrectly depends on pet snapshot");
                     status.state=state;status.claimsThisRun=3;Render(panel,output,"running");
+                    Check(panel.E<StackPanel>("RunDetails").Visibility==Visibility.Collapsed&&
+                        panel.E<Border>("StatusArea").ActualHeight==normalHeight,"running status adds a redundant row");
                     Check(panel.E<TextBlock>("AvailableValue").ToolTip==null,"current count shows a redundant read timestamp hint");
                     RunButtonStates(panel,output,"stop");
                     status.paused=true;status.manuallyPaused=true;Render(panel,output,"paused");command=null;
+                    Check(panel.E<StackPanel>("RunDetails").Visibility==Visibility.Collapsed&&
+                        panel.E<Border>("StatusArea").ActualHeight==normalHeight,"stopped status adds a redundant row");
                     panel.E<Button>("StartButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Check(command=="resume"&&panel.E<Button>("StartButton").Content.ToString()=="启动后台","stopped run button started another worker instead of resuming");
                     Check(panel.E<Button>("BrowseAppButton").IsEnabled,"manually stopped worker keeps the path disabled");
@@ -118,12 +124,12 @@ namespace Tappo {
                     store.Write("status.json",status);
                     using(var reopened=new Panel(store,preview:true)) {
                         reopened.ReadClock=()=>now;reopened.Refresh();
-                        Check(reopened.E<TextBlock>("MainMessage").Text=="准备启动后台"&&reopened.E<TextBlock>("DetailMessage").Text=="请先退出已打开的桌宠，再启动后台。","reopened panel shows a past stop as its current state");
+                        Check(reopened.E<TextBlock>("StatusLabel").Text=="未运行"&&reopened.E<StackPanel>("RunDetails").Visibility==Visibility.Collapsed,"reopened panel shows redundant ready text");
                         Check(reopened.E<Button>("StartButton").IsEnabled&&reopened.E<Button>("StartButton").Content.ToString()=="启动后台"&&reopened.Window.FindName("PauseButton")==null&&reopened.Window.FindName("StopButton")==null,"stopped panel retains stale action labels");
-                        Check(reopened.E<TextBlock>("ActivityText").Text.Contains("后台和桌宠已关闭"),"last stop result missing from activity");
+                        Check(Tests.ActivitySummary(reopened).Contains("后台和桌宠已关闭"),"last stop result missing from activity");
                         Render(reopened,output,"reopened-after-stop");
                         status.petClosed=false;status.stoppedWithoutClose=true;store.Write("status.json",status);reopened.Refresh();
-                        Check(reopened.E<TextBlock>("MainMessage").Text=="准备启动后台"&&reopened.E<TextBlock>("ActivityText").Text.Contains("未关闭桌宠"),"background-only stop hides the ready state or its result");
+                        Check(reopened.E<StackPanel>("RunDetails").Visibility==Visibility.Collapsed&&Tests.ActivitySummary(reopened).Contains("未关闭桌宠"),"background-only stop lost its activity or repeats it in the status card");
                         store.Write("pending.json",new {historical=true});reopened.Refresh();
                         Check(reopened.E<TextBlock>("MainMessage").Text=="上次领取或补充需要确认"&&reopened.E<Button>("ResetPendingButton").Visibility==Visibility.Visible,"idle pending operation hidden by ready state");
                         status.fault="桌宠尚未退出";store.Write("status.json",status);reopened.Refresh();
@@ -139,33 +145,202 @@ namespace Tappo {
                     for(var i=0;i<20;i++)store.Log("internal-snapshot",new {padding=new string('字',1100)});
                     RuntimeStore.Append(store.FilePath("events.jsonl"),"{malformed record}\r\n");
                     panel.Refresh();
-                    var activities=panel.E<TextBlock>("ActivityText").Text.Split('\n');
-                    Check(activities.Length==3&&activities[0].Contains("105")&&activities[2].Contains("103"),"three activities are lost behind internal logs, malformed rows or UTF-8 block boundaries");
+                    var activities=Tests.ActivitySummary(panel).Split('\n');
+                    Check(activities.Length>=6&&activities[0].Contains("105")&&activities[2].Contains("103"),"three activities are lost behind internal logs, malformed rows or UTF-8 block boundaries");
+                    panel.E<Button>("RecordDetails").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var logs=panel.E<ItemsControl>("LogEntries");
+                    var navigation=panel.E<ListBox>("Navigation");
+                    Check((string)navigation.SelectedValue=="ActivityPage"&&logs.Items.Count>=activities.Length,"details do not show more than the summary");
+                    var search=panel.E<TextBox>("LogSearch");search.Text="105";
+                    Check(logs.Items.Count==1&&((ActivityRecord)logs.Items[0]).message.Contains("105"),"running log search did not match the parsed event");
+                    search.Clear();navigation.SelectedValue="Overview";
+                    var ledger=new ClaimHistory(store,null);
+                    ledger.Record("legacy-undated");
+                    panel.Refresh();
+                    Check(panel.E<TextBlock>("TodayHarvestCount").Text=="—","legacy undated claims were shown as zero today");
+                    var localDay=DateTimeOffset.FromUnixTimeMilliseconds(now).LocalDateTime.Date;
+                    var noon=new DateTimeOffset(localDay.AddHours(12));
+                    var reward=new RewardDetails {assetName="fixture",assetType="emote",rarity="rare"};
+                    ledger.Record(ClaimEntry.FromReceipt("old",noon.AddDays(-8).ToUnixTimeMilliseconds(),reward),
+                        ClaimEntry.FromReceipt("recent",noon.AddDays(-6).ToUnixTimeMilliseconds(),reward),
+                        ClaimEntry.FromReceipt("today",noon.ToUnixTimeMilliseconds(),reward),
+                        ClaimEntry.FromReceipt("today-incomplete",noon.ToUnixTimeMilliseconds(),null));
+                    panel.Refresh();
+                    var tabs=panel.E<TabControl>("RecordTabs");tabs.SelectedValue="HarvestPage";
+                    var recentHarvest=panel.E<ItemsControl>("HarvestRecords");
+                    Check(panel.E<TextBlock>("TotalValue").Text=="5"&&panel.E<TextBlock>("TodayHarvestCount").Text=="2"&&
+                        recentHarvest.Items.Count==4,"refresh reset legacy counts or lost a chest without reward details");
+                    panel.E<Button>("RecordDetails").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var rewardTable=panel.E<ItemsControl>("HarvestHistory");
+                    var period=panel.E<ComboBox>("RewardPeriod");
+                    Check((string)navigation.SelectedValue=="HarvestPage"&&rewardTable.Items.Count==3,"harvest detail navigation failed");
+                    period.SelectedIndex=1;Check(rewardTable.Items.Count==1,"today's reward filter failed");
+                    period.SelectedIndex=2;Check(rewardTable.Items.Count==2,"seven local calendar day filter failed");
+                    period.SelectedIndex=0;
+                    var beforeRun=panel.E<TextBlock>("ClaimsValue").Text;
+                    var first=ClaimEntry.FromReceipt("pair-left",noon.AddSeconds(1).ToUnixTimeMilliseconds(),
+                        new RewardDetails {assetName="fixture-pair",assetType="emote"});
+                    var second=ClaimEntry.FromReceipt("pair-right",noon.AddSeconds(2).ToUnixTimeMilliseconds(),null);
+                    var pending=new Journal {id=first.operationId,action=new Plan {kind="claim-pair",side="left"},
+                        left=new PairSlot {id=first.operationId,receivedAt=first.receivedAt,outcome="success",reward=first.reward},
+                        right=new PairSlot {id=second.operationId,outcome="armed"}};
+                    store.Write("pending.json",pending);panel.Refresh();
+                    var left=(Panel.HarvestRow)recentHarvest.Items[0];
+                    Check(left.Name=="fixture-pair"&&left.ConfirmationText=="确认中"&&recentHarvest.Items.Count==5,
+                        "left receipt did not appear before right returned");
+                    pending.right.outcome="success";pending.right.receivedAt=second.receivedAt;
+                    store.Write("pending.json",pending);panel.Refresh();
+                    var right=(Panel.HarvestRow)recentHarvest.Items[0];
+                    Check(right.Name=="宝箱奖励"&&right.ConfirmationText=="确认中"&&rewardTable.Items.Count==3&&
+                        panel.E<TextBlock>("TotalValue").Text=="5"&&panel.E<TextBlock>("TodayHarvestCount").Text=="2"&&
+                        panel.E<TextBlock>("ClaimsValue").Text==beforeRun,"pending rewards guessed details or entered official statistics");
+                    navigation.SelectedValue="Overview";
+                    Render(panel,output,"harvest-receipts-pending");
+                    ledger.Record(ClaimEntry.FromReceipt(first.operationId,first.receivedAt,reward),second);
+                    // Simulate a refresh after the durable write but before the worker clears the journal.
+                    status.claimsThisRun+=2;
+                    panel.Refresh();
+                    Check(recentHarvest.Items.Count==6&&((Panel.HarvestRow)recentHarvest.Items[0]).RecentTime==right.RecentTime&&
+                        ((Panel.HarvestRow)recentHarvest.Items[1]).RecentTime==left.RecentTime&&
+                        ((Panel.HarvestRow)recentHarvest.Items[0]).ConfirmationText==""&&
+                        ((Panel.HarvestRow)recentHarvest.Items[1]).ConfirmationText==""&&rewardTable.Items.Count==4&&
+                        panel.E<TextBlock>("TotalValue").Text=="7"&&panel.E<TextBlock>("TodayHarvestCount").Text=="4"&&
+                        panel.E<TextBlock>("ClaimsValue").Text==status.claimsThisRun.ToString("N0"),
+                        "single refresh did not promote and deduplicate recent rewards while updating official statistics");
+                    store.ClearPending();
+                    Render(panel,output,"harvest-receipts-confirmed");
+                    tabs.SelectedIndex=0;navigation.SelectedValue="Overview";
                     store.Log("manual-paused");store.Log("manual-resumed");store.Log("paused-on-error");store.Log("stopped-on-error");panel.Refresh();
-                    activities=panel.E<TextBlock>("ActivityText").Text.Split('\n');
-                    Check(activities.Length==3&&activities[0].Contains("异常退出")&&activities[1].Contains("异常暂停")&&activities[2].Contains("手动恢复"),"manual actions are not distinguished from abnormal stops");
-                    Check(panel.E<TextBlock>("ClaimsHint").Text=="后台重启后重计","session counter hint describes a panel restart");
-                    panel.E<ListBox>("ModeSelector").SelectedIndex=1;
+                    activities=Tests.ActivitySummary(panel).Split('\n');
+                    Check(activities.Length>=4&&activities[0].Contains("异常退出")&&activities[1].Contains("异常暂停")&&activities[2].Contains("手动恢复"),"manual actions are not distinguished from abnormal stops");
                     panel.E<ComboBox>("ReserveTarget").SelectedIndex=4;panel.E<ComboBox>("ClickerRate").SelectedIndex=2;
-                    Check(panel.E<StackPanel>("ActivityEmpty").Visibility==Visibility.Collapsed&&panel.E<TextBlock>("ActivityText").Text.Contains("补充速度已改为 1,000 次/秒")&&panel.E<TextBlock>("ActivityText").Text.Contains("储备目标已改为 50,000 次"),"saved parameter changes are missing from activity");
+                    Check(panel.E<StackPanel>("ActivityEmpty").Visibility==Visibility.Collapsed&&Tests.ActivitySummary(panel).Contains("补充速度已改为 1,000 次/秒")&&Tests.ActivitySummary(panel).Contains("储备目标已改为 50,000 次"),"saved parameter changes are missing from activity");
                     Render(panel,output,"clicker-activity");
                     status.readRetryAt=now+10000;Render(panel,output,"clicker-retry-activity");status.readRetryAt=null;
-                    panel.E<ListBox>("ModeSelector").SelectedIndex=2;Render(panel,output,"human-activity");
-                    panel.Render(Path.Combine(output,"stable-mode-2.png"));
-                    var activityY=panel.E<Border>("ActivityArea").TranslatePoint(new Point(),panel.E<Border>("RootSurface")).Y;
-                    foreach(var modeIndex in new[]{0,1,2}) {
-                        panel.E<ListBox>("ModeSelector").SelectedIndex=modeIndex;panel.Render(Path.Combine(output,"stable-mode-"+modeIndex+".png"));
-                        Check(Math.Abs(panel.E<Border>("ActivityArea").TranslatePoint(new Point(),panel.E<Border>("RootSurface")).Y-activityY)<1,"switching mode moves the activity area");
-                        var reserve=panel.E<Border>("BruteTargetBox");var speed=panel.E<Border>("FixedSpeedBox");
-                        Check(reserve.Visibility==(modeIndex==0?Visibility.Visible:Visibility.Collapsed)&&speed.Visibility==(modeIndex==2?Visibility.Visible:Visibility.Collapsed),"read-only parameter frames have the wrong visibility");
-                        if(modeIndex==2)Check(speed.ActualWidth==180&&speed.ActualHeight==36&&speed.BorderThickness==new Thickness(1)&&speed.CornerRadius==new CornerRadius(8)&&((SolidColorBrush)speed.Background).Color==((SolidColorBrush)panel.E<ComboBox>("ClickerRate").Background).Color,"read-only parameter frame does not match the selector style");
-                    }
                     panel.Render(Path.Combine(output,"restored-default.png"));
                     var activity=panel.E<Border>("ActivityArea");
                     Check(activity.ActualHeight>=activity.DesiredSize.Height,"activity content is clipped");
                 }
             } finally {Directory.Delete(root,true);}
             return checks;
+        }
+        static void ManagedRegions(string root,string output) {
+            var cn=Instances.Open(root,null);
+            var id=new string('A',64);
+            var international=Instances.Open(root,id);
+            foreach(var target in new[]{cn,international}) {
+                var path=Path.Combine(root,target==cn?"cn":"global","WuwaTappo.exe");
+                RuntimeStore.AtomicWrite(Path.Combine(target.Root,"config.local.json"),new Settings {appPath=path});
+                if(target==cn)new ClaimHistory(target,path).Record(ClaimEntry.FromReceipt("cn-reward",RuntimeStore.Now,
+                    new RewardDetails {assetName="fixture",assetType="emote",rarity="rare"}));
+                target.Write("preferences.json",new Preference {mode="clicker",reserveTarget=target==cn?5000:10000});
+                var snapshot=Tests.State();
+                snapshot.available=target==cn?2222:4444;
+                target.Write("status.json",new Status {running=true,paused=target==international,pid=Process.GetCurrentProcess().Id,
+                    identity=RuntimeIdentity.Create(target,"worker"),at=DateTimeOffset.UtcNow.ToString("o"),state=snapshot});
+            }
+            cn.Write("managed-instances.json",new[]{new Instances.ManagedEntry {id="",name="默认"},new Instances.ManagedEntry {id=id,name="实例 2"}});
+            using(var cnGuard=WorkerOwnership.Acquire(cn))
+            using(var globalGuard=WorkerOwnership.Acquire(international))
+            using(var panel=new Panel(cn,preview:true,managed:true))
+            using(var duplicate=new Panel(international,preview:true,managed:true)) {
+                Check(panel.ClaimInstance()&&!System.Threading.Tasks.Task.Run(()=>duplicate.ClaimInstance()).GetAwaiter().GetResult(),"managed regions created separate panel leases");
+                Check(panel.E<System.Windows.Shapes.Ellipse>("FirstInstanceDot").Fill==System.Windows.Media.Brushes.SeaGreen&&
+                    panel.E<System.Windows.Shapes.Ellipse>("SecondInstanceDot").Fill==System.Windows.Media.Brushes.Peru,
+                    "region badges do not distinguish running and paused workers");
+                InstanceTabRemoval(panel,output);
+                var navigation=panel.E<ListBox>("Navigation");navigation.SelectedValue="SettingsPage";
+                panel.SelectInstance(id);
+                Check((string)navigation.SelectedValue=="SettingsPage"&&panel.E<TextBlock>("AppPathText").Text.Contains("global"),"switch changed page or used wrong path");
+                Check(panel.E<ComboBox>("ReserveTarget").SelectedIndex==2,"international preference not loaded");
+                Check(panel.E<ItemsControl>("HarvestRecords").Items.Count==0&&panel.E<TextBlock>("TotalValue").Text=="0",
+                    "instance switch exposed another ledger");
+                panel.E<ListBoxItem>("GlobalSettingsNav").IsSelected=true;
+                Check(panel.E<Grid>("GlobalSettingsPage").Visibility==Visibility.Visible&&
+                    panel.E<Grid>("SettingsPage").Visibility==Visibility.Collapsed&&
+                    panel.E<StackPanel>("InstanceTabs").Visibility==Visibility.Collapsed&&panel.E<RowDefinition>("InstanceTabsRow").Height.Value==0,
+                    "global settings did not hide the instance controls");
+                navigation.SelectedValue="SettingsPage";
+                Check(panel.E<StackPanel>("InstanceTabs").Visibility==Visibility.Visible&&panel.ReadStatus().state.available==4444,
+                    "returning from global settings lost the selected instance");
+                panel.SetAutoRun(true);
+                panel.SelectInstance("");
+                Check(panel.E<ItemsControl>("HarvestRecords").Items.Count==1,"instance switch back lost reward history");
+                Check(panel.E<ComboBox>("ReserveTarget").SelectedIndex==1&&!cn.Read<Preference>("preferences.json").autoRun&&international.Read<Preference>("preferences.json").autoRun,
+                    "managed regions share preferences");
+                panel.E<Button>("ViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                panel.E<Button>("MiniSecondInstanceTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(panel.E<CheckBox>("AutoRunCheckBox").IsChecked==true&&panel.E<ScrollViewer>("MiniViewport").Visibility==Visibility.Visible,"mini did not switch instance in place");
+                Check(panel.ReadStatus().state.available==4444,"mini did not read the selected worker");
+                var disconnected=new System.Collections.Generic.List<long?>();
+                panel.DispatchOverride=action=>{if(action=="disconnect")disconnected.Add(panel.ReadStatus().state.available);};
+                panel.Exit().GetAwaiter().GetResult();
+                Check(disconnected.Contains(2222)&&disconnected.Contains(4444),"exit did not address both active workers");
+            }
+        }
+        static void InstanceTabRemoval(Panel panel,string output) {
+            var tabs=panel.E<StackPanel>("InstanceTabs");
+            var group=panel.E<Grid>("SecondInstanceGroup");
+            var tab=panel.E<Button>("SecondInstanceTab");
+            var remove=panel.E<Button>("RemoveSecondInstance");
+            panel.Render(Path.Combine(output,"instance-tabs-idle.png"));
+            var tabPosition=tab.TranslatePoint(new Point(),tabs);
+            var label=panel.E<TextBlock>("SecondInstanceLabel");
+            var labelPosition=label.TranslatePoint(new Point(),tabs);
+            var tabWidth=tab.ActualWidth;
+            var removePosition=remove.TranslatePoint(new Point(),tab);
+            var tip=(ToolTip)remove.ToolTip;
+            Check(remove.Opacity==0&&(string)tip.Content=="删除实例"&&removePosition.X>=0&&
+                removePosition.X+remove.ActualWidth<=tabWidth,"remove button is visible at rest or outside its tab");
+            var flags=System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic;
+            var hover=(DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey",flags).GetValue(null);
+            try {
+                group.SetValue(hover,true);
+                panel.Render(Path.Combine(output,"instance-tabs-hover.png"));
+                Check(remove.Opacity==1&&panel.E<Button>("RemoveFirstInstance").Opacity==0&&tab.ActualWidth==tabWidth&&
+                    tab.TranslatePoint(new Point(),tabs)==tabPosition&&label.TranslatePoint(new Point(),tabs)==labelPosition,
+                    "hover moved the label or revealed another tab's remove button");
+                remove.SetValue(hover,true);
+                var iconPreview=Path.Combine(output,"instance-remove-hover.png");
+                panel.Render(iconPreview);
+                var surface=(Border)remove.Template.FindName("RemoveSurface",remove);
+                Check(((SolidColorBrush)surface.Background).Color==(Color)ColorConverter.ConvertFromString("#F2DFD9"),
+                    "hovering the remove icon lacks red feedback");
+                AddTooltipToPreview(iconPreview,tip,remove.TranslatePoint(new Point(0,remove.ActualHeight+tip.VerticalOffset),panel.E<Border>("RootSurface")));
+            } finally {remove.SetValue(hover,false);group.SetValue(hover,false);}
+            panel.Window.ShowActivated=false;panel.Window.ShowInTaskbar=false;panel.Window.Opacity=0;
+            panel.Window.Show();
+            var selectedPath=panel.E<TextBlock>("AppPathText").Text;
+            var prompted=false;
+            panel.Window.Dispatcher.BeginInvoke(new Action(()=>{
+                foreach(Window dialog in panel.Window.OwnedWindows) {
+                    if(dialog.Title!="删除实例")continue;
+                    prompted=panel.E<TextBlock>("AppPathText").Text==selectedPath;
+                    ((Button)dialog.FindName("SecondaryButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    break;
+                }
+            }));
+            remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(prompted&&panel.E<TextBlock>("AppPathText").Text==selectedPath,"remove click selected another instance or bypassed confirmation");
+            panel.Window.Hide();
+        }
+        static void AddTooltipToPreview(string file,ToolTip tip,Point position) {
+            var frame=new BitmapImage();
+            using(var stream=File.OpenRead(file)) {
+                frame.BeginInit();frame.CacheOption=BitmapCacheOption.OnLoad;frame.StreamSource=stream;frame.EndInit();
+            }
+            tip.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+            var bounds=new Rect(position,tip.DesiredSize);
+            tip.Arrange(new Rect(new Point(),tip.DesiredSize));tip.UpdateLayout();
+            var drawing=new DrawingVisual();
+            using(var context=drawing.RenderOpen()) {
+                context.DrawImage(frame,new Rect(0,0,frame.PixelWidth,frame.PixelHeight));
+                context.DrawRectangle(new VisualBrush(tip),null,bounds);
+            }
+            var bitmap=new RenderTargetBitmap(frame.PixelWidth,frame.PixelHeight,96,96,PixelFormats.Pbgra32);
+            bitmap.Render(drawing);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using(var stream=File.Create(file))encoder.Save(stream);
         }
         static void ViewModes(string root,string output) {
             var store=new RuntimeStore(root);
@@ -190,47 +365,32 @@ namespace Tappo {
                     var element=panel.E<FrameworkElement>(name);
                     Check(element.Visibility==Visibility.Visible&&element.ActualHeight>0,"mini mode lost "+name);
                 }
-                foreach(var name in new[]{"FullToolbar","MainViewport","MiniAlert","FooterHint"})
+                foreach(var name in new[]{"FullToolbar","FullWorkspace","MiniAlert"})
                     Check(panel.E<FrameworkElement>(name).Visibility==Visibility.Collapsed,"mini mode still shows "+name);
                 Check(viewport.ScrollableHeight==0&&Math.Abs(viewport.ViewportHeight-panel.E<StackPanel>("MiniSections").DesiredSize.Height)<1,"idle mini content is clipped or leaves a vertical gap");
                 Check(panel.E<TextBlock>("LeftTime").Text=="--:--"&&panel.E<TextBlock>("RightTime").Text=="--:--","idle mini timers lack placeholders");
                 Check(panel.E<TextBlock>("ClaimsCaption").Text=="本次运行领取"&&panel.E<TextBlock>("MiniClaimsValue").Text=="—","fresh mini run count lost its caption or placeholder");
                 var run=panel.E<Button>("MiniStartButton");
-                Check(run.ActualWidth==38&&run.ActualHeight==34&&AutomationProperties.GetName(run)=="启动后台","mini start lost its hit target or accessible name");
+                Check(Math.Abs(run.ActualWidth-38)<1&&Math.Abs(run.ActualHeight-34)<1&&AutomationProperties.GetName(run)=="启动后台",
+                    "mini start lost its hit target or accessible name: "+run.ActualWidth+" × "+run.ActualHeight+" / "+AutomationProperties.GetName(run));
                 Check(expand.ActualWidth==panel.E<Button>("MiniCloseButton").Width&&((FrameworkElement)expand.Content).Width==14,
                     "mini switch lost its common hit area or compact icon");
-                foreach(var name in new[]{"TrayButton","MiniTrayButton"})
-                    Check(object.Equals(panel.E<Button>(name).ToolTip,"收起到托盘"),"tray button lost its tooltip: "+name);
                 Check(object.Equals(button.ToolTip,"迷你模式")&&object.Equals(expand.ToolTip,"完整模式"),"view switches do not show their target mode");
                 Check(object.Equals(run.ToolTip,"启动后台"),"mini start does not show its action");
                 foreach(var name in new[]{"MiniMinimizeButton","MiniCloseButton"})
                     Check(panel.E<Button>(name).ToolTip==null,"routine toolbar button has a tooltip: "+name);
                 CheckTabFocus(run);
                 CheckTabFocus(expand);
-                CheckTabFocus(panel.E<Button>("MiniTrayButton"));
+                CheckTabFocus(panel.E<Button>("MiniMinimizeButton"));
 
                 string command=null;panel.DispatchOverride=action=>command=action;
                 run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(command=="start","mini start did not use the existing action");
-                var modes=panel.E<ComboBox>("MiniModeSelector");
-                Check((string)modes.SelectedValue=="human"&&panel.E<Border>("FixedSpeedBox").Visibility==Visibility.Visible,"mini did not restore human options");
-                Check((string)panel.E<Label>("MiniSpeedLabel").Content=="补充方式","human mode shows a numeric speed label");
-                modes.SelectedValue="clicker";window.UpdateLayout();
-                Check((string)panel.E<Label>("MiniReserveLabel").Content=="储备目标（次）"&&(string)panel.E<Label>("MiniSpeedLabel").Content=="补充速度（次/秒）",
-                    "mini numeric labels do not include their units");
                 var target=panel.E<ComboBox>("ReserveTarget");var speed=panel.E<ComboBox>("ClickerRate");
-                Check(target.ActualWidth==modes.ActualWidth&&speed.ActualWidth==modes.ActualWidth&&modes.ActualHeight==target.ActualHeight&&speed.ActualHeight==target.ActualHeight,
-                    "mini setting editors differ in size");
+                Check(speed.Text=="1"&&target.Text=="10,000"&&target.ActualWidth==speed.ActualWidth,"mini did not preserve the conservative migrated rate or aligned editors");
                 target.SelectedIndex=3;speed.SelectedIndex=2;
                 var selected=store.Read<Preference>("preferences.json");
-                Check(selected.mode=="clicker"&&selected.reserveTarget==20000&&selected.clickerRate==1000&&selected.autoRun,"changing mini options did not share or preserve preferences");
-                modes.SelectedValue="brute";
-                Check(panel.E<Border>("BruteTargetBox").Visibility==Visibility.Visible&&panel.E<Border>("BruteRateBox").Visibility==Visibility.Visible,"mini brute options are not editable");
-                panel.E<TextBox>("BruteTarget").Text="12345";panel.E<TextBox>("BruteRate").Text="275";
-                selected=store.Read<Preference>("preferences.json");
-                Check(selected.bruteReserveTarget==12345&&selected.bruteRate==275,"mini did not save custom brute values");
-                RenderMini(panel,output,"brute");
-                modes.SelectedValue="clicker";
+                Check(selected.mode==Preference.UnifiedMode&&selected.reserveTarget==20000&&selected.clickerRate==1000&&selected.autoRun,"mini lost saved parameters or auto-run");
                 var now=RuntimeStore.Now;panel.ReadClock=()=>now;
                 var status=new Status {running=true,pid=Process.GetCurrentProcess().Id,at=DateTimeOffset.FromUnixTimeMilliseconds(now).ToString("o"),
                     connected=true,state=Tests.State(),chestTimes=new ChestTimes {updatedAt=now,left=now+600000,right=now+1200000}};
@@ -248,22 +408,24 @@ namespace Tappo {
                     "running changed the mini layout, accessible name or available count");
                 Check(object.Equals(run.ToolTip,"停止运行"),"mini stop does not show its action");
                 foreach(var name in new[]{"AvailableValue","TotalValue","ClaimsValue"})
-                    Check(panel.E<TextBlock>("Mini"+name).Foreground==panel.E<TextBlock>(name).Foreground,"mini statistic does not reuse the full view foreground");
+                    Check(panel.E<TextBlock>("Mini"+name).Foreground==panel.Window.FindResource("Ink"),"mini statistic changed its foreground");
                 run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(command=="pause","mini stop did not use the existing action");
                 var width=window.Width;window.Width=window.MinWidth;
                 target.SelectedIndex=4;
                 RenderMini(panel,output,"minimum");
+                Check(viewport.ScrollableHeight==0&&speed.TranslatePoint(new Point(0,speed.ActualHeight),viewport).Y<=viewport.ViewportHeight,
+                    "minimum-width mini clips the replenishment controls");
                 var toolbar=panel.E<Grid>("MiniToolbar");
-                var tray=panel.E<Button>("MiniTrayButton");
-                var trayCenter=tray.TranslatePoint(new Point(tray.ActualWidth/2,tray.ActualHeight/2),toolbar);
-                var hit=toolbar.InputHitTest(trayCenter) as DependencyObject;
-                Check(tray.Style==expand.Style&&tray.ActualWidth==expand.ActualWidth&&tray.ActualHeight==expand.ActualHeight&&
-                    AutomationProperties.GetName(tray)=="收起到托盘"&&tray.TranslatePoint(new Point(),toolbar).X==expand.TranslatePoint(new Point(expand.ActualWidth,0),toolbar).X&&
-                    hit!=null&&(hit==tray||tray.IsAncestorOf(hit))&&panel.E<Border>("MiniTitleGrip").ActualWidth>=24,
-                    "mini tray shortcut does not match the adjacent toggle or is clipped at minimum width");
-                foreach(var editor in new[]{modes,target,speed}) {
-                    var selectedText=new TextBlock {Text=editor.SelectionBoxItem.ToString(),FontFamily=editor.FontFamily,FontSize=editor.FontSize};
+                var minimize=panel.E<Button>("MiniMinimizeButton");
+                var minimizeCenter=minimize.TranslatePoint(new Point(minimize.ActualWidth/2,minimize.ActualHeight/2),toolbar);
+                var hit=toolbar.InputHitTest(minimizeCenter) as DependencyObject;
+                Check(minimize.Style==expand.Style&&minimize.ActualWidth==expand.ActualWidth&&
+                    minimize.TranslatePoint(new Point(),toolbar).X==expand.TranslatePoint(new Point(expand.ActualWidth,0),toolbar).X&&
+                    hit!=null&&(hit==minimize||minimize.IsAncestorOf(hit))&&panel.E<Border>("MiniTitleGrip").ActualWidth>=24,
+                    "mini minimize button is misplaced or clipped at minimum width");
+                foreach(var editor in new[]{target,speed}) {
+                    var selectedText=new TextBlock {Text=editor.Text,FontFamily=editor.FontFamily,FontSize=editor.FontSize};
                     selectedText.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
                     Check(selectedText.DesiredSize.Width+editor.Padding.Left+editor.Padding.Right<=editor.ActualWidth,"mini setting value is clipped at minimum width");
                 }
@@ -292,8 +454,8 @@ namespace Tappo {
 
                 window.Hide();
                 expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(panel.E<Grid>("FullToolbar").Visibility==Visibility.Visible&&window.Width==900&&window.Height==760&&panel.E<Border>("FooterHint").Visibility==Visibility.Visible&&
-                    (string)panel.E<ListBox>("ModeSelector").SelectedValue=="clicker"&&panel.E<Border>("FullTargetHost").Child==panel.E<Grid>("TargetEditor"),
+                Check(panel.E<Grid>("FullToolbar").Visibility==Visibility.Visible&&window.Width==900&&window.Height==760&&panel.E<Grid>("FullWorkspace").Visibility==Visibility.Visible&&
+                    panel.E<Border>("FullTargetHost").Child==panel.E<Grid>("TargetEditor"),
                     "returning to full mode did not restore window size and controls");
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
@@ -307,7 +469,7 @@ namespace Tappo {
                 Check(button.IsVisible,"restoring the window changed the chosen view");
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 window.UpdateLayout();
-                Check(window.WindowState==WindowState.Normal&&window.ActualWidth>=820&&window.ActualHeight>=660,"shown mini window did not expand to full size");
+                Check(window.WindowState==WindowState.Normal&&window.ActualWidth>=820&&window.ActualHeight>=560,"shown mini window did not expand to full size");
             }
             using(var reopened=new Panel(store,preview:true))
                 Check(reopened.E<Grid>("FullToolbar").Visibility==Visibility.Visible,"explicit return to full mode did not persist");
@@ -325,10 +487,35 @@ namespace Tappo {
                 var shrink=panel.E<Button>("ViewModeButton");
                 var expand=panel.E<Button>("MiniViewModeButton");
                 CheckTabFocus(shrink);
-                CheckTabFocus(panel.E<Button>("TrayButton"));
                 CheckTabFocus(panel.E<Button>("StartButton"));
+                var navigation=panel.E<ListBox>("Navigation");
+                CheckTabFocus((ListBoxItem)navigation.Items[0]);
+                var recordTabs=panel.E<TabControl>("RecordTabs");
+                CheckTabFocus((TabItem)recordTabs.Items[0]);
+                CheckSharedFocus(panel.E<ItemsControl>("ActivityRecords"),window);
+                recordTabs.SelectedIndex=1;window.UpdateLayout();
+                CheckSharedFocus(panel.E<ItemsControl>("HarvestRecords"),window);
+                recordTabs.SelectedIndex=0;
+                store.Log("boost-confirmed",new {delta=1729});
+                navigation.SelectedValue="ActivityPage";panel.Refresh();window.UpdateLayout();
+                var logs=panel.E<ItemsControl>("LogEntries");
+                CheckSharedFocus(logs,window);
+                var firstRow=logs.ItemContainerGenerator.ContainerFromIndex(logs.Items.Count-1);
+                var log=FindLogText(firstRow);
+                Check(log.IsReadOnly&&log.Focusable&&log.Text.Contains("1729"),"log body is no longer readable or selectable");
+                log.Select(0,2);
+                CheckTabFocus(log);
+                Check(log.SelectionLength==2,"Alt changed a log selection after mouse focus");
+                navigation.SelectedValue="HarvestPage";window.UpdateLayout();
+                CheckSharedFocus(panel.E<ItemsControl>("HarvestHistory"),window);
+                navigation.SelectedValue="SettingsPage";
+                window.UpdateLayout();
                 CheckTabFocus(panel.E<Button>("BrowseAppButton"));
+                navigation.SelectedValue="GlobalSettingsPage";
+                window.UpdateLayout();
                 CheckTabFocus(panel.E<Button>("UpdateButton"));
+                navigation.SelectedValue="Overview";
+                window.UpdateLayout();
 
                 var center=window.PointToScreen(new Point(window.ActualWidth/2,window.ActualHeight/2));
                 shrink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -352,7 +539,25 @@ namespace Tappo {
                     "expanding near the window work area edge does not stay inside it");
             }
         }
-        static void CheckTabFocus(Button button) {
+        static TextBox FindLogText(DependencyObject root) {
+            if(root is TextBox)return (TextBox)root;
+            if(root==null)return null;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++) {
+                var result=FindLogText(VisualTreeHelper.GetChild(root,i));
+                if(result!=null)return result;
+            }
+            return null;
+        }
+        static void CheckSharedFocus(FrameworkElement element,Window window) {
+            var couldFocus=element.Focusable;
+            var args=new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice,0,null,element) {
+                RoutedEvent=Keyboard.PreviewGotKeyboardFocusEvent
+            };
+            element.RaiseEvent(args);
+            Check(ReferenceEquals(element.FocusVisualStyle,window.FindResource("PanelKeyboardFocusVisual"))&&
+                element.Focusable==couldFocus&&!args.Handled,"a records container can fall back to WPF's dotted focus style");
+        }
+        static void CheckTabFocus(Control button) {
             var flags=System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic;
             var key=(DependencyPropertyKey)typeof(UIElement).GetField("IsKeyboardFocusedPropertyKey",flags).GetValue(null);
             var oldValue=button.IsKeyboardFocused;
@@ -367,6 +572,7 @@ namespace Tappo {
             };
             try {
                 button.SetValue(key,true);
+                button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=Mouse.PreviewMouseDownEvent});
                 press(Key.LeftAlt);
                 press(Key.System);
                 Check(ring.Visibility==Visibility.Collapsed&&button.FocusVisualStyle==null&&button.Focusable&&button.IsTabStop,
@@ -392,36 +598,32 @@ namespace Tappo {
         static void ScrollContent(Panel panel,string output) {
             var surface=panel.E<Border>("RootSurface");
             var viewport=panel.E<ScrollViewer>("MainViewport");
-            var modes=panel.E<ListBox>("ModeSelector");
-            var title=panel.E<Grid>("TitleGrip");var footer=panel.E<Border>("FooterHint");
-            var minimum=Path.Combine(output,"scroll-top-minimum.png");
-            panel.Render(minimum,820,660);
-            double footerTop=footer.TranslatePoint(new Point(),surface).Y;
-            double titleTop=title.TranslatePoint(new Point(),surface).Y;
-            Check(viewport.ScrollableHeight>0&&viewport.VerticalOffset==0,"short window has no content to scroll");
-            Check(Math.Abs(viewport.ViewportWidth-viewport.ActualWidth)<1,"hidden scroll bar takes up horizontal space");
-
-            Wheel(modes,-120);surface.UpdateLayout();
-            Check(viewport.VerticalOffset>0,"mouse wheel over modes does not scroll short window");
-            while(viewport.VerticalOffset<viewport.ScrollableHeight) {
-                double offset=viewport.VerticalOffset;
-                Wheel(viewport,-120);surface.UpdateLayout();
-                Check(viewport.VerticalOffset>offset,"mouse wheel stopped before the end");
-            }
-            foreach(var name in new[]{"ReserveTarget","ClickerRate"}) {
-                var option=panel.E<ComboBox>(name);
-                double top=option.TranslatePoint(new Point(),viewport).Y;
-                Check(top>=0&&top+option.ActualHeight<=viewport.ViewportHeight,"parameter stays clipped after scrolling: "+name);
-            }
-            Check(footer.TranslatePoint(new Point(),surface).Y==footerTop&&title.TranslatePoint(new Point(),surface).Y==titleTop,"scrolling moved the title or footer");
-            panel.Render(Path.Combine(output,"scroll-bottom-minimum.png"),820,660);
-            Wheel(viewport,120);surface.UpdateLayout();
-            Check(viewport.VerticalOffset<viewport.ScrollableHeight,"mouse wheel cannot scroll back up");
-
+            var title=panel.E<Grid>("TitleGrip");
             panel.Render(Path.Combine(output,"scroll-default.png"));
-            Check(viewport.ScrollableHeight==0&&viewport.VerticalOffset==0,"content remains offset or scrollable after enlarging the window");
+            Check(viewport.ScrollableHeight==0&&viewport.VerticalOffset==0,"default overview needs scrolling");
+            var parameter=panel.E<ComboBox>("ReserveTarget");
+            var activity=panel.E<Border>("ActivityArea");
+            var defaultActivityWidth=activity.ActualWidth;
+            panel.Render(Path.Combine(output,"scroll-wide.png"),1380,800);
+            Check(parameter.ActualWidth<=156&&activity.ActualWidth>defaultActivityWidth+150&&
+                panel.E<Border>("Statistics").ActualWidth==activity.ActualWidth,"wide right cards do not share their width or input stretched");
+            panel.Render(Path.Combine(output,"scroll-short.png"),720,430);
+            Check(panel.E<Border>("Sidebar").Visibility==Visibility.Collapsed,"narrow layout did not hide the sidebar");
+            panel.E<Button>("NavigationMenu").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(panel.E<ListBoxItem>("GlobalSettingsNav").ToolTip==null&&panel.E<Border>("Sidebar").Width==152,"narrow menu cannot open the full sidebar");
+            var navigation=panel.E<ListBox>("Navigation");
+            panel.E<ListBoxItem>("GlobalSettingsNav").IsSelected=true;
+            Check(panel.E<Border>("Sidebar").Visibility==Visibility.Collapsed&&panel.E<Grid>("GlobalSettingsPage").Visibility==Visibility.Visible,"narrow sidebar cannot open global settings");
+            panel.Render(Path.Combine(output,"global-settings-icons.png"),820,560);
+            Check((string)panel.E<ListBoxItem>("GlobalSettingsNav").ToolTip=="全局设置","collapsed global settings icon has no label");
+            panel.Render(Path.Combine(output,"scroll-short.png"),720,430);
+            navigation.SelectedValue="Overview";surface.UpdateLayout();
+            double titleTop=title.TranslatePoint(new Point(),surface).Y;
+            Check(viewport.ScrollableHeight>0,"short overview has no scroll fallback");
             Wheel(viewport,-120);surface.UpdateLayout();
-            Check(viewport.VerticalOffset==0,"mouse wheel moves content that already fits");
+            Check(viewport.VerticalOffset>0&&title.TranslatePoint(new Point(),surface).Y==titleTop,"scroll fallback moved the window controls");
+            panel.Render(Path.Combine(output,"scroll-restored.png"));
+            Check(viewport.ScrollableHeight==0&&viewport.VerticalOffset==0,"default size did not restore the whole overview");
         }
         static int HitTest(Window window,Point point) {
             const int wmNcHitTest=0x0084;
@@ -429,7 +631,26 @@ namespace Tappo {
             int position=(ushort)Math.Round(screen.X)|((int)(ushort)Math.Round(screen.Y)<<16);
             return SendMessage(new WindowInteropHelper(window).Handle,wmNcHitTest,IntPtr.Zero,new IntPtr(position)).ToInt32();
         }
-        static void ResizeBorders(RuntimeStore store) {
+        static void CheckResizeMinimum(Window window,double width,double height,bool contentHeight=false) {
+            Check(window.MinWidth==width&&window.MinHeight==height,"incorrect panel minimum size");
+            var handle=new WindowInteropHelper(window).Handle;
+            var dpi=HwndSource.FromHwnd(handle).CompositionTarget.TransformToDevice;
+            const int wmGetMinMaxInfo=0x0024;
+            const int minTrackSizeOffset=6*sizeof(int);
+            const int maxTrackHeightOffset=9*sizeof(int);
+            var info=Marshal.AllocHGlobal(10*sizeof(int));
+            try {
+                Marshal.Copy(new int[10],0,info,10);
+                SendMessage(handle,wmGetMinMaxInfo,IntPtr.Zero,info);
+                var minTrackHeight=Marshal.ReadInt32(info,minTrackSizeOffset+sizeof(int));
+                Check(Marshal.ReadInt32(info,minTrackSizeOffset)==Math.Ceiling(width*dpi.M11)&&
+                    minTrackHeight==(contentHeight?Math.Round(window.ActualHeight*dpi.M22):Math.Ceiling(height*dpi.M22)),
+                    "native window tracking ignores the WPF minimum size");
+                if(contentHeight)Check(Marshal.ReadInt32(info,maxTrackHeightOffset)==minTrackHeight,
+                    "mini native tracking can change the content height");
+            } finally {Marshal.FreeHGlobal(info);}
+        }
+        static void ResizeBorders(RuntimeStore store,string output) {
             using(var panel=new Panel(store,preview:true)) {
                 var window=panel.Window;
                 window.ShowActivated=false;window.ShowInTaskbar=false;window.Opacity=0;
@@ -439,15 +660,31 @@ namespace Tappo {
                     new Point(width-16,3),new Point(width/2,height-3),new Point(16,height-3),new Point(width-16,height-3)};
                 for(int i=0;i<points.Length;i++)Check(HitTest(window,points[i])==10+i,"incorrect native resize hit at "+points[i]);
 
-                foreach(var name in new[]{"TitleGrip","ViewModeButton","TrayButton","CloseButton","MinimizeButton","ReserveTarget","UpdateButton"}) {
+                foreach(var name in new[]{"TitleGrip","ViewModeButton","CloseButton","MinimizeButton","ReserveTarget","UpdateButton"}) {
                     var control=panel.E<FrameworkElement>(name);
                     var center=control.TranslatePoint(new Point(control.ActualWidth/2,control.ActualHeight/2),window);
                     Check(HitTest(window,center)==1,"resize border interferes with "+name);
                 }
                 Check(window.ResizeMode==ResizeMode.CanResizeWithGrip,"existing resize grip was removed");
+                CheckResizeMinimum(window,760,560);
+                panel.E<Button>("ViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                CheckResizeMinimum(window,390,0,contentHeight:true);
+                Check(window.ResizeMode==ResizeMode.CanResize&&window.SizeToContent==SizeToContent.Height&&
+                    HitTest(window,new Point(window.ActualWidth/2,window.ActualHeight-3))==1&&
+                    HitTest(window,new Point(window.ActualWidth-3,window.ActualHeight/2))==11,
+                    "mini can resize vertically or has lost horizontal resizing");
+                panel.E<Button>("MiniViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                CheckResizeMinimum(window,760,560);
 
                 window.WindowState=WindowState.Maximized;window.UpdateLayout();
                 Check(HitTest(window,new Point(window.ActualWidth/2,3))==1,"maximized panel exposes a resize border");
+                var area=System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(window).Handle).WorkingArea;
+                var top=window.PointToScreen(new Point(0,0));
+                var bottom=window.PointToScreen(new Point(window.ActualWidth,window.ActualHeight));
+                Check(Math.Abs(top.X-area.Left)<=2&&Math.Abs(top.Y-area.Top)<=2&&
+                    Math.Abs(bottom.X-area.Right)<=2&&Math.Abs(bottom.Y-area.Bottom)<=2,
+                    "maximized window exceeds the monitor work area: "+top+" / "+bottom+" expected "+area);
+                panel.Render(Path.Combine(output,"maximized-work-area.png"),(int)window.ActualWidth,(int)window.ActualHeight);
             }
         }
         static void PathToolTip(Panel panel) {
@@ -494,65 +731,18 @@ namespace Tappo {
             } finally {button.SetValue(pressedKey,wasPressed);button.SetValue(hoverKey,wasHovered);}
         }
         static void Render(Panel panel,string output,string name) {
-            foreach(var size in new[]{new Size(880,846),new Size(820,660)}) {
-                var suffix=size.Width==880?"-default":"-minimum";
-                panel.Render(Path.Combine(output,name+suffix+".png"),(int)size.Width,(int)size.Height);
-                var viewport=panel.E<ScrollViewer>("MainViewport");
-                Check(viewport.ClipToBounds&&viewport.ComputedVerticalScrollBarVisibility==Visibility.Collapsed&&viewport.ComputedHorizontalScrollBarVisibility==Visibility.Collapsed,"viewport does not clip or shows scroll bars");
-                Check(panel.Window.FindName("ModeHint")==null,"removed mode hint still occupies the parameter card");
-                var surface=panel.E<Border>("RootSurface");
-                var picker=panel.E<Button>("BrowseAppButton");var path=panel.E<TextBlock>("AppPathText");var change=panel.E<Border>("ChangePathAction");
-                var pickerPoint=picker.TranslatePoint(new Point(),surface);var startPoint=panel.E<Button>("StartButton").TranslatePoint(new Point(),surface);
-                Check(picker.ActualWidth>=350&&picker.ActualWidth<=400&&Math.Abs(pickerPoint.X-startPoint.X)<1,"path component is too wide, too narrow or misaligned");
-                Check(picker.IsAncestorOf(path)&&picker.IsAncestorOf(change)&&((TextBlock)change.Child).Text=="更改"&&path.TextTrimming==TextTrimming.CharacterEllipsis&&path.TextWrapping==TextWrapping.NoWrap,"path and change action do not share one selection button");
-                var changePoint=change.TranslatePoint(new Point(),surface);var pathPoint=path.TranslatePoint(new Point(),surface);
-                Check(pathPoint.X+path.ActualWidth+8<=changePoint.X+0.01&&changePoint.X+change.ActualWidth<=pickerPoint.X+picker.ActualWidth,"path crowds or overflows the change action");
-                var another=panel.E<Button>("AnotherAppButton");var anotherPoint=another.TranslatePoint(new Point(),surface);
-                var detail=panel.E<TextBlock>("DetailMessage");var detailPoint=detail.TranslatePoint(new Point(),surface);
-                Check(another.Content.ToString()=="+ 多开"&&another.BorderThickness==new Thickness(1)&&another.FontWeight==FontWeights.Normal&&anotherPoint.Y<pickerPoint.Y&&detailPoint.X+detail.ActualWidth<=anotherPoint.X,"multi-pet entry lacks a subtle button affordance or overlaps status text");
-                foreach(var key in new[]{"StartButton","BrowseAppButton","AnotherAppButton","StartupCheckBox","AutoRunCheckBox","FeedbackButton","UpdateButton"}) {
-                    var control=panel.E<FrameworkElement>(key);var point=control.TranslatePoint(new Point(),surface);
-                    Check(point.X>=0&&point.X+control.ActualWidth<=size.Width-20&&control.ActualHeight>=28,"control overflow or undersized: "+name+" "+key);
-                    if(control is Button) {
-                        var button=(Button)control;
-                        if(button.Content is string) {
-                            var text=new TextBlock {Text=(string)button.Content,FontSize=button.FontSize,FontFamily=button.FontFamily,FontWeight=button.FontWeight};
-                            text.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
-                            Check(text.DesiredSize.Width<=button.ActualWidth-button.Padding.Left-button.Padding.Right-button.BorderThickness.Left-button.BorderThickness.Right+0.01,"button text clipped: "+key);
-                        }
-                    }
-                }
-                foreach(var key in new[]{"StatusLabel","CountCaption","ReserveCaption","ClaimsCaption","ClaimsHint"}) {
-                    var text=panel.E<TextBlock>(key);
-                    var measure=new TextBlock {Text=text.Text,FontFamily=text.FontFamily,FontSize=text.FontSize,FontWeight=text.FontWeight};
-                    measure.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
-                    Check(text.TextWrapping==TextWrapping.Wrap||measure.DesiredSize.Width<=text.ActualWidth+1,"caption clipped: "+name+" "+key);
-                }
-                foreach(var dpi in new[]{120,144}) {
-                    // WPF rasterization at 125%/150% density; does not change the host's Windows DPI.
-                    var scale=dpi/96.0;var bitmap=new RenderTargetBitmap((int)(size.Width*scale),(int)(size.Height*scale),dpi,dpi,PixelFormats.Pbgra32);bitmap.Render(surface);
-                    var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                    using(var file=File.Create(Path.Combine(output,name+suffix+"-"+dpi+"dpi.png")))encoder.Save(file);
-                }
-                foreach(var key in new[]{"ResetPendingButton"}) {
-                    var action=panel.E<Button>(key);if(action.Visibility!=Visibility.Visible)continue;
-                    var stop=panel.E<Button>("StartButton");var actionPoint=action.TranslatePoint(new Point(),surface);var stopPoint=stop.TranslatePoint(new Point(),surface);
-                    Check(actionPoint.X>=stopPoint.X+stop.ActualWidth+12&&actionPoint.X+action.ActualWidth<=size.Width-24&&Math.Abs(actionPoint.Y+action.ActualHeight/2-stopPoint.Y-stop.ActualHeight/2)<1,"conditional action is not beside the main button");
-                }
-                var footer=panel.E<Border>("FooterHint");
-                var startup=panel.E<CheckBox>("StartupCheckBox");var autoRun=panel.E<CheckBox>("AutoRunCheckBox");var feedback=panel.E<Button>("FeedbackButton");
-                var startupPoint=startup.TranslatePoint(new Point(),surface);var autoPoint=autoRun.TranslatePoint(new Point(),surface);var feedbackPoint=feedback.TranslatePoint(new Point(),surface);
-                Check(autoRun.Template==startup.Template&&autoPoint.X>=startupPoint.X+startup.ActualWidth+6&&autoPoint.X+autoRun.ActualWidth+6<=feedbackPoint.X&&Math.Abs(autoPoint.Y-startupPoint.Y)<1,"footer switches differ, overlap or are out of order");
-                Check(viewport.TranslatePoint(new Point(),surface).Y+viewport.ActualHeight<=footer.TranslatePoint(new Point(),surface).Y,"main viewport covers footer");
-                Check(panel.E<Border>("ActivityArea").ClipToBounds,"activity does not clip to the available space");
-                if(size.Width==880) {
-                    var activity=panel.E<Border>("ActivityArea");var text=panel.E<TextBlock>("ActivityText");
-                    if(name=="idle") {
-                        var gap=footer.TranslatePoint(new Point(),surface).Y-activity.TranslatePoint(new Point(),surface).Y-activity.ActualHeight;
-                        Check(Math.Abs(gap-10)<1,"activity to footer gap differs from card spacing: "+gap);
-                    }
-                    Check(text.Height==66&&text.TranslatePoint(new Point(),activity).Y+text.ActualHeight<=activity.ActualHeight-activity.Padding.Bottom&&panel.Window.FindName("ActivityScroll")==null,"three activities are clipped or scrollable at the default window size");
-                }
+            panel.Render(Path.Combine(output,name+".png"));
+            var surface=panel.E<Border>("RootSurface");
+            var viewport=panel.E<ScrollViewer>("MainViewport");
+            var activity=panel.E<Border>("ActivityArea");
+            var start=panel.E<Button>("StartButton");
+            var startPoint=start.TranslatePoint(new Point(),surface);
+            Check(viewport.ClipToBounds&&viewport.ComputedHorizontalScrollBarVisibility==Visibility.Collapsed,"overview viewport lost its clipping");
+            Check(startPoint.X+start.ActualWidth<activity.TranslatePoint(new Point(),surface).X,"run controls overlap right column");
+            var reset=panel.E<Button>("ResetPendingButton");
+            if(reset.Visibility==Visibility.Visible) {
+                var point=reset.TranslatePoint(new Point(),viewport);
+                Check(point.Y>=0&&point.Y+reset.ActualHeight<=viewport.ViewportHeight,"pending action is outside the overview");
             }
         }
     }

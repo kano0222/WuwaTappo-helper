@@ -86,6 +86,7 @@ namespace Tappo {
     }
     internal sealed class Preference {
         public const string DefaultMode="clicker";
+        public const string UnifiedMode="fixed";
         public string mode;
         public bool autoRun;
         public int reserveTarget=2000,clickerRate=100;
@@ -95,11 +96,23 @@ namespace Tappo {
         public static bool ValidBruteRate(int value) {return value>=1&&value<=MaxBruteRate;}
         public static readonly int[] ReserveTargets={2000,5000,10000,20000,50000},ClickerRates={100,500,1000};
         public void Validate() {
+            if(mode==UnifiedMode) {
+                if(!ValidBruteTarget(reserveTarget)||!ValidBruteRate(clickerRate))
+                    throw new InvalidOperationException("储备目标或补充速度超出范围。");
+                return;
+            }
             if(!Policy.Modes.Contains(mode)||!ReserveTargets.Contains(reserveTarget)||!ClickerRates.Contains(clickerRate)||!ValidBruteTarget(bruteReserveTarget)||!ValidBruteRate(bruteRate))
                 throw new InvalidOperationException("增加模式或参数配置无效，请在面板重新选择。");
         }
+        public Preference ForReplenishment() {
+            Validate();
+            if(mode==UnifiedMode)return this;
+            return new Preference {mode=UnifiedMode,autoRun=autoRun,
+                reserveTarget=mode=="brute"?bruteReserveTarget:reserveTarget,
+                clickerRate=mode=="brute"?bruteRate:mode=="human"?1:clickerRate};
+        }
     }
-    internal sealed class Settings { public string appPath; }
+    internal sealed class Settings { public string appPath,claimHistoryId,retainedInstanceName; }
     internal sealed class Command { public string id, action, pendingHash, targetSession; }
     internal sealed class LauncherStatus { public string failedAt, error; }
     internal sealed class PairSlot {

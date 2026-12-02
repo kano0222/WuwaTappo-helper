@@ -56,7 +56,8 @@ namespace Tappo {
                 try {
                     await WaitFor(()=>primary.Exists("update-ready.json")&&secondary.Exists("update-ready.json"),"participants not ready").ConfigureAwait(false);
                     UpdateInstaller.Launch(stage);
-                    await WaitFor(()=>primary.Exists("update-restarted.json")&&secondary.Exists("update-restarted.json"),"updater did not reopen both instances").ConfigureAwait(false);
+                    await WaitFor(()=>primary.Exists("update-restarted.json"),"updater did not reopen the main window").ConfigureAwait(false);
+                    Check(!secondary.Exists("update-restarted.json"),"updater reopened a separate instance window");
                     Check(first.HasExited&&second.HasExited&&primary.Exists("update-stopped.json")&&secondary.Exists("update-stopped.json"),"files replaced before participants exited");
                     Check(File.Exists(Path.Combine(stage,"completed"))&&File.ReadAllText(Path.Combine(install,"README.md"))=="new README.md","cross-process installation incomplete");
                     Check(primary.Exists("pending.json")&&secondary.Exists("pending.json"),"cross-process update lost pending journals");

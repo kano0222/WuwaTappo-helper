@@ -40,6 +40,9 @@ namespace Tappo {
                 Check(rejected,"failed durable write accepted");Directory.Delete(file);
                 history.Record("confirmed-three");history.Record("confirmed-three");
                 Check(new ClaimHistory(store,first).Total==1,"failed save recovery counted twice");
+                var relocated=Path.Combine(root,"new-install","WuwaTappo.exe");
+                RuntimeStore.AtomicWrite(Path.Combine(store.Root,"config.local.json"),new Settings {appPath=relocated,claimHistoryId=Instances.Key(first)});
+                Check(new ClaimHistory(store,relocated).Total==1&&new ClaimHistory(store,second).Total==1,"relocation switched or merged existing ledgers");
                 return checks;
             } finally {Directory.Delete(root,true);}
         }

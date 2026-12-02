@@ -194,8 +194,8 @@ namespace Tappo {
                 return 0;
             } catch(Exception error) {MessageBox.Show(error.Message,"更新未完成",MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
             finally {
-                if(reopen)foreach(var store in restart)try {
-                    using(var process=Process.Start(new ProcessStartInfo(Path.Combine(plan.root,Files[0]),Instances.Arguments(store)) {UseShellExecute=true,WorkingDirectory=plan.root})) { }
+                if(reopen&&restart.Count!=0)try {
+                    using(var process=Process.Start(new ProcessStartInfo(Path.Combine(plan.root,Files[0])) {UseShellExecute=true,WorkingDirectory=plan.root})) { }
                 } catch(Exception error) {MessageBox.Show("请手动打开助手："+error.Message,"重新打开助手失败",MessageBoxButton.OK,MessageBoxImage.Error);}
             }
         }

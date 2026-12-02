@@ -24,20 +24,20 @@ namespace Tappo {
                 using(var panel=new Panel(store,preview:true)) {
                     Status status=null;panel.ReadStatus=()=>status;
                     var output=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"console-previews");Directory.CreateDirectory(output);
-                    foreach(var height in new[]{900,940}) {
-                        panel.Render(Path.Combine(output,"three-activities-"+height+".png"),880,height);
-                        var text=panel.E<TextBlock>("ActivityText");var area=panel.E<Border>("ActivityArea");
-                        Check(text.Text.Split('\n').Length==3&&text.ActualHeight==66&&text.TranslatePoint(new Point(),area).Y+text.ActualHeight<=area.ActualHeight-area.Padding.Bottom+0.1,"three activity rows are not fully visible");
+                    foreach(var size in new[]{new Size(1000,640),new Size(820,560)}) {
+                        panel.Render(Path.Combine(output,"three-activities-"+size.Height+".png"),(int)size.Width,(int)size.Height);
+                        var text=panel.E<ItemsControl>("ActivityRecords");var area=panel.E<Border>("ActivityArea");
+                        Check(text.Items.Count>=3&&text.TranslatePoint(new Point(),area).Y+text.DesiredSize.Height<=area.ActualHeight-area.Padding.Bottom+0.1,"three activity rows are not fully visible");
                     }
                     Check(panel.Window.FindName("LastErrorText")==null&&panel.Window.FindName("ViewLogsButton")==null&&panel.Window.FindName("ActivityScroll")==null,"duplicate error summary or removed log controls remain");
-                    Check(panel.E<TextBlock>("ActivityText").ToolTip==null&&panel.E<TextBlock>("ActivityText").Text.Contains("领取结果尚未确认"),"activity still has a developer tooltip or loses the useful reason");
+                    Check(panel.E<ItemsControl>("ActivityRecords").ToolTip==null&&Tests.ActivitySummary(panel).Contains("领取结果尚未确认"),"activity still has a developer tooltip or loses the useful reason");
                     status=new Status {running=true,pid=int.MaxValue,at=DateTimeOffset.UtcNow.ToString("o")};panel.Refresh();
-                    Check(panel.E<TextBlock>("ActivityText").Text.Contains("未记录原因"),"unexplained process exit is presented as a known failure");
+                    Check(Tests.ActivitySummary(panel).Contains("未记录原因"),"unexplained process exit is presented as a known failure");
                     status=null;
                     store.Log("stopped-on-error",new {message="query failed\nsecond line",errorType="IOException",httpStatus=502});panel.Refresh();
-                    Check(panel.E<TextBlock>("ActivityText").Text.Split('\n').Length==3&&panel.E<TextBlock>("ActivityText").Text.Contains("second line"),"multiline reasons break the three-row limit or lose information");
+                    Check(Tests.ActivitySummary(panel).Split('\n').Length>=3&&Tests.ActivitySummary(panel).Contains("second line"),"multiline reasons break the three-row limit or lose information");
                     for(int i=0;i<220;i++)store.Log("boost-confirmed",new {delta=100+i});panel.Refresh();
-                    Check(!panel.E<TextBlock>("ActivityText").Text.Contains("领取结果尚未确认"),"an old error is duplicated after it leaves the latest three activities");
+                    Check(!Tests.ActivitySummary(panel).Contains("领取结果尚未确认"),"an old error is duplicated after it leaves the latest three activities");
                 }
                 var operationRecord=ActivityLog.Parse(Json.Encode(new {at=DateTimeOffset.UtcNow.ToString("o"),@event="operation-state",stage="verify",errorType="ConnectionFailureException"}));
                 Check(operationRecord.error&&operationRecord.message=="领取结果查询失败，正在重试","operation-state exposes exception class names to users");

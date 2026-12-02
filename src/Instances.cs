@@ -14,12 +14,213 @@ using System.Text.RegularExpressions;
 
 namespace Tappo {
     internal static class Instances {
+        const string ManagedFile="managed-instances.json";
+
+        internal sealed class ManagedEntry {
+            public string id, name;
+            public RuntimeStore Open(RuntimeStore install) { return Instances.Open(install.Root,id.Length==0?null:id); }
+        }
+
+        internal static ManagedEntry[] Managed(RuntimeStore install) {
+            var entries=install.Read<ManagedEntry[]>(ManagedFile);
+            if(entries==null) {
+                if(install.Exists(ManagedFile))throw new InvalidOperationException("实例配置无法读取。");
+                var previous=install.Read<Dictionary<string,string>>("instance-regions.json");
+                var ids=previous==null?new List<string>():previous.Values.Where(ValidId)
+                    .Select(id=>id.ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToList();
+                if(ids.Count==0||ids.Count==1&&!ids.Contains("")&&SavedPath(install.Root)!=null)
+                    ids.Insert(0,"");
+                return ids.Take(2).Select((id,index)=>new ManagedEntry {id=id,name=DefaultName(index+1)}).ToArray();
+            }
+            if(entries.Length<1||entries.Length>2||entries.Any(entry=>entry==null||!ValidId(entry.id)||!ValidName(entry.name))||
+                entries.Select(entry=>entry.id).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=entries.Length)
+                throw new InvalidOperationException("实例配置格式无效。");
+            foreach(var entry in entries)entry.id=entry.id.ToUpperInvariant();
+            return entries;
+        }
+
+        static bool ValidId(string id) {return id!=null&&(id.Length==0||id.Length==64&&id.All(Uri.IsHexDigit));}
+        static bool ValidName(string name) {return !string.IsNullOrWhiteSpace(name)&&name.Length<=24&&!name.Any(char.IsControl);}
+        static string DefaultName(int index) {return "桌宠 "+index;}
+        internal static string NextName(string existingName) {return DefaultName(existingName==DefaultName(2)?1:2);}
+
+        internal static void Rename(RuntimeStore install,RuntimeStore target,string name) {
+            name=(name??"").Trim();
+            if(!ValidName(name))throw new InvalidOperationException("实例名称须为 1–24 个字符。");
+            using(LockBindings(install.Root)) {
+                var entries=Managed(install);
+                var entry=entries.Single(item=>string.Equals(item.id,target.InstanceId??"",StringComparison.OrdinalIgnoreCase));
+                if(entries.Any(item=>item!=entry&&string.Equals(item.name,name,StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("已有同名实例。");
+                entry.name=name;
+                install.Write(ManagedFile,entries);
+            }
+        }
+
+        internal static RuntimeStore Add(RuntimeStore install,string path,string name=null) {
+            if(!Platform.ValidPath(path))throw new InvalidOperationException("请选择已安装的 WuwaTappo.exe。");
+            if(name!=null) {
+                name=name.Trim();
+                if(!ValidName(name))throw new InvalidOperationException("实例名称须为 1–24 个字符。");
+            }
+            using(LockBindings(install.Root)) {
+                var entries=Managed(install);
+                if(entries.Length==2)throw new InvalidOperationException("最多支持两个实例。");
+                if(name!=null&&string.Equals(entries[0].name,name,StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("已有同名实例。");
+                var stores=UpdateInstaller.Stores(install.Root);
+                var owners=stores.Where(candidate=>SameSavedPath(candidate,path)).ToArray();
+                if(owners.Length>1||owners.Any(candidate=>entries.Any(entry=>string.Equals(entry.id,candidate.InstanceId??"",StringComparison.OrdinalIgnoreCase))))
+                    throw new InvalidOperationException("所选桌宠已由现有实例使用。");
+                var id=owners.Length==1?owners[0].InstanceId??"":Key(path);
+                if(owners.Length==0) {
+                    while(Directory.Exists(Path.Combine(install.Root,"runtime","instances",id))||entries.Any(entry=>entry.id==id))
+                        id=(Guid.NewGuid().ToString("N")+Guid.NewGuid().ToString("N")).ToUpperInvariant();
+                }
+                var target=Open(install.Root,id.Length==0?null:id);
+                var config=ReadSettings(target.Root);
+                var saved=config==null?null:config.appPath;
+                if(saved==null)SaveWithLedger(install,target,path);
+                if(name==null) {
+                    name=config==null?null:config.retainedInstanceName;
+                    if(!ValidName(name)||string.Equals(entries[0].name,name,StringComparison.OrdinalIgnoreCase))
+                        name=NextName(entries[0].name);
+                }
+                try {install.Write(ManagedFile,entries.Concat(new[]{new ManagedEntry {id=id,name=name}}).ToArray());}
+                catch {
+                    if(saved==null)File.Delete(Path.Combine(target.Root,"config.local.json"));
+                    throw;
+                }
+                return target;
+            }
+        }
+
+        internal static bool PathTaken(RuntimeStore install,RuntimeStore target,string path) {
+            var managed=new HashSet<string>(Managed(install).Select(entry=>entry.id),StringComparer.OrdinalIgnoreCase);
+            return UpdateInstaller.Stores(install.Root).Any(owner=>!string.Equals(owner.Root,target.Root,StringComparison.OrdinalIgnoreCase)&&
+                SameSavedPath(owner,path)&&(managed.Contains(owner.InstanceId??"")||!WorkerOwnership.CanStart(owner)));
+        }
+
+        internal static RuntimeStore Remove(RuntimeStore install,RuntimeStore target,out bool cleanupComplete) {
+            using(LockBindings(install.Root)) {
+                var entries=Managed(install);
+                if(entries.Length!=2)throw new InvalidOperationException("至少保留一个实例。");
+                var removed=entries.FirstOrDefault(entry=>entry.id==(target.InstanceId??""));
+                if(removed==null)
+                    throw new InvalidOperationException("该实例已不在管理列表中。");
+                var remaining=entries.Single(entry=>entry!=removed);
+                EnsureOrdinaryPath(target.FilePath("worker.guard"));
+                using(WorkerOwnership.Acquire(target)) {
+                    WorkerOwnership.CheckReservation(target);
+                    if(target.Exists("pending.json")||Directory.Exists(target.FilePath("pending.json")))
+                        throw new InvalidOperationException("请先核对待确认操作，再删除实例。");
+                    cleanupComplete=PurgeData(install,target,new[]{remaining});
+                }
+                return remaining.Open(install);
+            }
+        }
+
+        static bool PurgeData(RuntimeStore install,RuntimeStore target,ManagedEntry[] remaining) {
+            EnsureOrdinaryPath(install.Runtime);
+            EnsureOrdinaryPath(target.Runtime);
+            var files=new List<string>{Path.Combine(target.Root,"config.local.json")};
+            foreach(var name in new[]{"preferences.json","events.jsonl","status.json","control.json","lock.json","debug-startup-session.json",
+                "launcher-status.json","panel-launcher-error.log","panel-lifecycle.log"})files.Add(target.FilePath(name));
+
+            var history=target.FilePath("history");
+            EnsureOrdinaryPath(history);
+            if(Directory.Exists(history))files.AddRange(Directory.GetFiles(history,"pending-*.json").Where(file=>
+                Regex.IsMatch(Path.GetFileName(file),@"\Apending-[0-9]{8}T[0-9]{9}Z-[a-f0-9]{32}\.json(?:\.resolution\.json)?\z")));
+            var diagnostics=target.FilePath("diagnostics");
+            EnsureOrdinaryPath(diagnostics);
+            if(Directory.Exists(diagnostics))foreach(var session in Directory.GetDirectories(diagnostics)) {
+                Guid sessionId;
+                if(!Guid.TryParseExact(Path.GetFileName(session),"N",out sessionId))continue;
+                EnsureOrdinaryPath(session);
+                files.Add(Path.Combine(session,"health.json"));
+                files.AddRange(Directory.GetFiles(session,"fault-*.json").Where(file=>
+                    Regex.IsMatch(Path.GetFileName(file),@"\Afault-[a-f0-9]{32}\.json\z")));
+            }
+
+            var ledger=ClaimHistory.FileName(target,SavedPath(target.Root));
+            var shared=UpdateInstaller.Stores(install.Root).Any(owner=>!string.Equals(owner.Root,target.Root,StringComparison.OrdinalIgnoreCase)&&
+                string.Equals(ledger,ClaimHistory.FileName(owner,SavedPath(owner.Root)),StringComparison.OrdinalIgnoreCase));
+            if(!shared)files.Add(install.FilePath(ledger));
+            foreach(var file in files)EnsureOrdinaryPath(file);
+            var stage=install.FilePath(".deleted-instance-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(stage);
+            var moved=new List<string>();
+            Func<int,string> staged=index=>Path.Combine(stage,index.ToString(CultureInfo.InvariantCulture));
+            try {
+                foreach(var file in files.Where(File.Exists)) {
+                    File.Move(file,staged(moved.Count));
+                    moved.Add(file);
+                }
+                install.Write(ManagedFile,remaining);
+            } catch {
+                for(int index=moved.Count-1;index>=0;index--)File.Move(staged(index),moved[index]);
+                Directory.Delete(stage);
+                throw;
+            }
+            try {
+                for(int index=0;index<moved.Count;index++)File.Delete(staged(index));
+                Directory.Delete(stage);
+                return true;
+            } catch(IOException) {return false;}
+            catch(UnauthorizedAccessException) {return false;}
+        }
+
+        static void EnsureOrdinaryPath(string path) {
+            for(var current=Path.GetFullPath(path);current!=null;current=Path.GetDirectoryName(current)) {
+                try {
+                    var attributes=File.GetAttributes(current);
+                    if((attributes&FileAttributes.ReparsePoint)!=0)
+                        throw new InvalidOperationException("实例数据路径包含重解析点，已取消删除。");
+                } catch(FileNotFoundException) { }
+                catch(DirectoryNotFoundException) { }
+            }
+        }
+
+        internal static void ReplacePath(RuntimeStore install,RuntimeStore target,string path) {
+            using(LockBindings(install.Root)) {
+                if(!Managed(install).Any(entry=>string.Equals(entry.id,target.InstanceId??"",StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("实例配置已变更。");
+                if(PathTaken(install,target,path))throw new InvalidOperationException("所选桌宠已由现有实例使用。");
+                if(!SameSavedPath(target,path)&&target.Exists("pending.json"))throw new InvalidOperationException("请先核对待确认操作，再更换桌宠程序。");
+                if(!WorkerOwnership.CanStart(target))throw new InvalidOperationException("后台尚未退出，请稍后更换程序位置。");
+                SaveWithLedger(install,target,path);
+            }
+        }
+
+        static void SaveWithLedger(RuntimeStore install,RuntimeStore target,string path) {
+            var config=ReadSettings(target.Root);
+            var key=Key(config!=null&&config.appPath!=null?config.appPath:path);
+            var reserved=UpdateInstaller.Stores(install.Root).Any(owner=>{
+                if(string.Equals(owner.Root,target.Root,StringComparison.OrdinalIgnoreCase))return false;
+                var settings=ReadSettings(owner.Root);
+                return settings!=null&&settings.claimHistoryId==key;
+            });
+            Platform.SavePath(target,path,retainInstance:true,initialHistoryId:reserved?Key(target.Root):null);
+        }
+
+        internal static void VerifyConnectionPath(RuntimeStore store,string appPath) {
+            if(!SameSavedPath(store,appPath))
+                throw new ConnectionFailureException("app-mismatch","桌宠绑定已变更，请重新连接。");
+        }
+
         internal static string Key(string path) {
             using(var sha=SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(path).ToUpperInvariant()))).Replace("-","");
         }
         internal static string SavedPath(string root) {
+            var settings=ReadSettings(root);return settings==null?null:settings.appPath;
+        }
+        internal static Settings ReadSettings(string root) {
             var file=Path.Combine(root,"config.local.json");
-            return File.Exists(file)?Json.Decode<Settings>(RuntimeStore.ReadText(file)).appPath:null;
+            return File.Exists(file)?Json.Decode<Settings>(RuntimeStore.ReadText(file)):null;
+        }
+        internal static bool SameSavedPath(RuntimeStore store,string path) {
+            var saved=SavedPath(store.Root);
+            return saved!=null&&Key(saved)==Key(path);
         }
         internal static RuntimeStore Open(string baseRoot,string id) {
             if(id==null)return new RuntimeStore(baseRoot);

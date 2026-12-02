@@ -11,25 +11,29 @@ namespace Tappo {
         public static Plan Choose(Snapshot s,string mode,bool boostDue,Func<double> random,int reserveTarget=2000,int clickerRate=100) {
             if(mode=="brute") {
                 if(!Preference.ValidBruteTarget(reserveTarget)||!Preference.ValidBruteRate(clickerRate))throw new InvalidOperationException("暴力模式参数超出范围");
-            } else new Preference {mode=mode,reserveTarget=reserveTarget,clickerRate=clickerRate}.Validate();
+            } else {
+                var effective=new Preference {mode=mode,reserveTarget=reserveTarget,clickerRate=clickerRate}.ForReplenishment();
+                reserveTarget=effective.reserveTarget;clickerRate=effective.clickerRate;
+            }
+            return Choose(s,boostDue,reserveTarget,clickerRate);
+        }
+        internal static Plan Choose(Snapshot s,bool boostDue,int reserveTarget,int clickerRate) {
             if(!s.loggedIn||s.locked) return Wait("等待登录或更新完成");
             if(!new[]{s.available,s.cumulative,s.consumed}.All(v=>v.HasValue&&v>=0&&v<=9007199254740991L)) throw new InvalidOperationException("计数格式异常");
             if(!new[]{s.left,s.right}.All(v=>v.HasValue&&v>=0&&v<=9007199254740991L)) throw new InvalidOperationException("宝箱时间尚未就绪");
             if(s.claimBusy) return Wait("等待当前宝箱领取完成");
             var claimReady=ClaimSide(s.time,s.left,s.right);
             if(claimReady!=null&&s.available>=1000) return new Plan {kind="claim",side=claimReady};
-            return ChooseBoost(s,mode,boostDue,random,reserveTarget,clickerRate);
+            return ChooseBoost(s,boostDue,reserveTarget,clickerRate);
         }
         internal static string ClaimSide(long time,long? left,long? right) {
             if(left<=time-ClaimSafetyMarginMs)return "left";
             return right<=time-ClaimSafetyMarginMs?"right":null;
         }
-        internal static Plan ChooseBoost(Snapshot s,string mode,bool boostDue,Func<double> random,int reserveTarget,int clickerRate) {
+        internal static Plan ChooseBoost(Snapshot s,bool boostDue,int reserveTarget,int clickerRate) {
             if(s.available<reserveTarget) {
                 if(!boostDue) return Wait("按所选速率补充次数");
-                if(mode=="clicker"||mode=="brute") return new Plan {kind="boost",delta=clickerRate,delayMs=1000};
-                if(random()<0.15) return new Plan {kind="wait",reason="波动模式短暂间歇",delayMs=2000+(int)(random()*2000)};
-                return new Plan {kind="boost",delta=2+(int)(random()*6),delayMs=1000+(int)(random()*500)};
+                return new Plan {kind="boost",delta=clickerRate,delayMs=1000};
             }
             return Wait("等待原有活跃计时及宝箱入口");
         }

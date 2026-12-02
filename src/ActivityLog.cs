@@ -7,23 +7,34 @@ namespace Tappo {
     internal sealed class ActivityRecord {
         public DateTimeOffset at,loggedAt;
         public string message,operationId;
+        public string Module {get;set;}
         public bool confirming,resolvesPending;
         public bool error;
+        public string Level {get {return error?"WARN":"INFO";}}
+        internal static string FormatTime(DateTime local) {return local.ToString("MM-dd HH:mm:ss");}
+        public string Time {get {return FormatTime(at.LocalDateTime);}}
+        public string ModuleLabel {get {return "["+Module+"]";}}
+        public string Message {get {return message;}}
+        public System.Windows.Media.Brush Marker {get {return error?System.Windows.Media.Brushes.IndianRed:
+            confirming||Module=="次数补充"?System.Windows.Media.Brushes.Peru:
+            Module=="领取核验"?System.Windows.Media.Brushes.SeaGreen:System.Windows.Media.Brushes.DarkGray;}}
         public string Line { get {return at.ToLocalTime().ToString("MM-dd HH:mm:ss")+"    "+message.Replace('\r',' ').Replace('\n',' ');} }
     }
     // Keep the UI to user-facing messages; technical diagnostics remain in the log file.
     internal sealed class ActivityLog {
         readonly string path;
+        readonly int capacity;
         long length=-1;DateTime written;
         public List<ActivityRecord> Recent=new List<ActivityRecord>();
         public string ReadError;
-        public ActivityLog(string path) {this.path=path;}
+        public ActivityLog(string path,int capacity=3) {this.path=path;this.capacity=capacity;}
         public void Refresh() {
             try {
                 var info=new FileInfo(path);
                 if(!info.Exists) {
                     if(Directory.Exists(path)) {ReadError="日志暂时无法读取：日志路径是文件夹。";return;}
-                    Recent.Clear();length=-1;ReadError=null;return;
+                    if(Recent.Count!=0)Recent=new List<ActivityRecord>();
+                    length=-1;ReadError=null;return;
                 }
                 if(info.Length==length&&info.LastWriteTimeUtc==written&&ReadError==null)return;
                 var recent=new List<ActivityRecord>();
@@ -34,13 +45,13 @@ namespace Tappo {
                     try {record=Parse(row);}catch {continue;}
                     if(record==null)continue;
                     // Confirmation is appended later but the activity keeps the original claim time.
-                    if(recent.Count==3&&record.loggedAt<=recent[2].at)break;
+                    if(recent.Count==capacity&&record.loggedAt<=recent[capacity-1].at)break;
                     if(!string.IsNullOrEmpty(record.operationId)&&!seenClaims.Add(record.operationId))continue;
                     if(record.resolvesPending)pendingResolved=true;
                     if(record.confirming&&pendingResolved)record.message=record.message.Replace("确认中","结果未确认");
                     int index=recent.FindIndex(item=>item.at<record.at);
                     recent.Insert(index<0?recent.Count:index,record);
-                    if(recent.Count>3)recent.RemoveAt(3);
+                    if(recent.Count>capacity)recent.RemoveAt(capacity);
                 }
                 Recent=recent;ReadError=null;
                 length=info.Length;written=info.LastWriteTimeUtc;
@@ -93,7 +104,10 @@ namespace Tappo {
             long receivedAt;
             if(claim&&long.TryParse(Field(ev,"receivedAt"),out receivedAt)&&receivedAt>0&&receivedAt<=loggedAt.ToUnixTimeMilliseconds())
                 at=DateTimeOffset.FromUnixTimeMilliseconds(receivedAt);
-            return new ActivityRecord {at=at,loggedAt=loggedAt,message=text,error=error,operationId=operationId,
+            var module=claim||name=="pending-resolved"?"领取核验":
+                name.StartsWith("boost-",StringComparison.Ordinal)?"次数补充":
+                name.StartsWith("read-query-",StringComparison.Ordinal)||name=="connection-restored"?"桌宠连接":"运行控制";
+            return new ActivityRecord {at=at,loggedAt=loggedAt,message=text,Module=module,error=error,operationId=operationId,
                 confirming=confirming,resolvesPending=name=="pending-resolved"};
         }
         static IEnumerable<string> Rows(string path) {

@@ -1,14 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -21,26 +24,152 @@ using Forms=System.Windows.Forms;
 namespace Tappo {
     internal sealed class Panel : IDisposable {
         const string ViewModeFile="panel-mini.json";
-        static readonly Size MiniMinimum=new Size(390,220);
-        readonly RuntimeStore store; public readonly Window Window;
+        const double MiniMinimumWidth=390;
+        internal sealed class HarvestRow : INotifyPropertyChanged {
+            static readonly Brush Common=ColorBrush("#427349"), Uncommon=ColorBrush("#375F9C"),
+                Rare=ColorBrush("#724B99"), Epic=ColorBrush("#88602D"), Neutral=ColorBrush("#302C28");
+            static Brush ColorBrush(string color) {
+                var brush=(Brush)new BrushConverter().ConvertFromString(color);
+                brush.Freeze();
+                return brush;
+            }
+            internal readonly ClaimEntry Entry;
+            readonly RewardResources resources;
+            readonly RewardResources.Presentation presentation;
+            readonly Lazy<Task<BitmapSource>> thumbnailSource;
+            readonly bool confirming;
+            bool requested;
+            public HarvestRow(ClaimEntry entry,RewardResources resources,bool confirming) {
+                Entry=entry;this.resources=resources;this.confirming=confirming;
+                presentation=resources==null||entry.reward==null?null:resources.Resolve(entry.reward);
+                thumbnailSource=presentation==null?null:confirming?presentation.CachedThumbnail:presentation.Thumbnail;
+                var name=entry.reward==null?"宝箱奖励":entry.reward.assetName;
+                Name=presentation==null?name:
+                    presentation.Name.Status==TaskStatus.RanToCompletion?presentation.Name.Result:"—";
+                ThumbnailReady=thumbnailSource==null||thumbnailSource.IsValueCreated&&
+                    thumbnailSource.Value.Status==TaskStatus.RanToCompletion;
+                if(thumbnailSource!=null&&ThumbnailReady)Thumbnail=thumbnailSource.Value.Result;
+                if(!ThumbnailReady&&!confirming&&presentation.CachedThumbnail.IsValueCreated&&
+                    presentation.CachedThumbnail.Value.Status==TaskStatus.RanToCompletion)
+                    Thumbnail=presentation.CachedThumbnail.Value.Result;
+            }
+            public DateTime AcquiredAt {get{return ReceiptLocalTime(Entry);}}
+            public string RecentTime {get{return ActivityRecord.FormatTime(AcquiredAt);}}
+            public string ConfirmationText {get{return confirming?"确认中":"";}}
+            public string Name {get;private set;}
+            public BitmapSource Thumbnail {get;private set;}
+            public bool ThumbnailReady {get;private set;}
+            public event PropertyChangedEventHandler PropertyChanged;
+            internal async void Load() {
+                if(requested||presentation==null)return;
+                requested=true;
+                var thumbnail=thumbnailSource.Value;
+                Name=await presentation.Name;
+                if(PropertyChanged!=null)PropertyChanged(this,new PropertyChangedEventArgs("Name"));
+                Thumbnail=await thumbnail;
+                ThumbnailReady=true;
+                if(PropertyChanged!=null) {
+                    PropertyChanged(this,new PropertyChangedEventArgs("Thumbnail"));
+                    PropertyChanged(this,new PropertyChangedEventArgs("ThumbnailReady"));
+                }
+            }
+            public string Type {
+                get {
+                    switch(Entry.reward.assetType.ToLowerInvariant()) {
+                        case "character_skin":return "角色";
+                        case "accessory":return "装扮";
+                        case "emote":return "表情";
+                        default:return Entry.reward.assetType;
+                    }
+                }
+            }
+            public Brush NameColor {
+                get {
+                    switch(Entry.reward==null||Entry.reward.rarity==null?null:Entry.reward.rarity.ToLowerInvariant()) {
+                        case "common":return Common;
+                        case "uncommon":return Uncommon;
+                        case "rare":return Rare;
+                        case "epic":return Epic;
+                        default:return Neutral;
+                    }
+                }
+            }
+            internal bool Matches(ClaimEntry next,RewardResources source,bool pending) {
+                var previous=Entry.reward;var reward=next.reward;
+                return Entry.operationId==next.operationId&&Entry.receivedAt==next.receivedAt&&
+                    confirming==pending&&ReferenceEquals(resources,source)&&
+                    (previous==null||reward==null?previous==reward:
+                        previous.assetName==reward.assetName&&previous.assetType==reward.assetType&&previous.rarity==reward.rarity);
+            }
+        }
+        sealed class InstanceView {
+            internal RuntimeStore store;
+            internal ActivityLog activityLog;
+            internal List<ActivityRecord> displayedLogs;
+            internal bool followLog=true;
+            internal DiagnosticSession diagnostics;
+            internal string notice;
+            internal bool noticeIsSuccess;
+            internal string busyAction;
+            internal string busyCommandId;
+            internal string unconfirmedCommand;
+            internal string unconfirmedAction;
+            internal string unconfirmedSession;
+            internal string startupError;
+            internal bool startupElevation;
+            internal Status lastDisplayedStatus;
+            internal long noticeUntil;
+            internal bool noticeActionFailure;
+            internal string noticeStatusAt;
+            internal int savedTarget=2000;
+            internal int savedRate=100;
+            internal bool invalidReplenishment;
+            internal string runAction="start";
+            internal bool autoRun;
+            internal bool autoRunAttempted;
+        }
+        InstanceView active;
+        readonly Dictionary<string,InstanceView> views=new Dictionary<string,InstanceView>(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string,RewardResources> rewardResources=new Dictionary<string,RewardResources>(StringComparer.OrdinalIgnoreCase);
+        internal bool UseRewardResources;
+        readonly RuntimeStore install;
+        readonly bool managed;
+        bool choosingInstance,exiting,startingInstances,unconfigured;
+        int commandDepth;
+        RuntimeStore store {get{return active.store;}set{active.store=value;}}
+        ActivityLog activityLog {get{return active.activityLog;}set{active.activityLog=value;}}
+        List<ActivityRecord> displayedLogs {get{return active.displayedLogs;}set{active.displayedLogs=value;}}
+        bool followLog {get{return active.followLog;}set{active.followLog=value;}}
+        DiagnosticSession diagnostics {get{return active.diagnostics;}set{active.diagnostics=value;}}
+        string notice {get{return active.notice;}set{active.notice=value;}}
+        bool noticeIsSuccess {get{return active.noticeIsSuccess;}set{active.noticeIsSuccess=value;}}
+        string busyAction {get{return active.busyAction;}set{active.busyAction=value;}}
+        string busyCommandId {get{return active.busyCommandId;}set{active.busyCommandId=value;}}
+        string unconfirmedCommand {get{return active.unconfirmedCommand;}set{active.unconfirmedCommand=value;}}
+        string unconfirmedAction {get{return active.unconfirmedAction;}set{active.unconfirmedAction=value;}}
+        string unconfirmedSession {get{return active.unconfirmedSession;}set{active.unconfirmedSession=value;}}
+        string startupError {get{return active.startupError;}set{active.startupError=value;}}
+        bool startupElevation {get{return active.startupElevation;}set{active.startupElevation=value;}}
+        Status lastDisplayedStatus {get{return active.lastDisplayedStatus;}set{active.lastDisplayedStatus=value;}}
+        long noticeUntil {get{return active.noticeUntil;}set{active.noticeUntil=value;}}
+        bool noticeActionFailure {get{return active.noticeActionFailure;}set{active.noticeActionFailure=value;}}
+        string noticeStatusAt {get{return active.noticeStatusAt;}set{active.noticeStatusAt=value;}}
+        int savedTarget {get{return active.savedTarget;}set{active.savedTarget=value;}}
+        int savedRate {get{return active.savedRate;}set{active.savedRate=value;}}
+        string runAction {get{return active.runAction;}set{active.runAction=value;}}
+        bool autoRun {get{return active.autoRun;}set{active.autoRun=value;}}
+        bool autoRunAttempted {get{return active.autoRunAttempted;}set{active.autoRunAttempted=value;}}
+        public readonly Window Window;
         readonly Size fullMinimum;
         Size fullSize;
         double miniWidth=480;
         bool mini;
-        readonly ActivityLog activityLog;
-        readonly DiagnosticSession diagnostics;
         readonly bool verifyIdentity;
         public bool Busy {get;private set;} public bool AllowExit;
         internal bool TrayExitEnabled {get {return trayExit!=null&&trayExit.Enabled;}}
-        string notice,savedMode=Preference.DefaultMode; bool selecting,choosingClose,noticeIsSuccess;
-        string busyAction,busyCommandId,unconfirmedCommand,unconfirmedAction,unconfirmedSession,startupError; bool startupElevation;
-        Status lastDisplayedStatus; long noticeUntil;
-        bool noticeActionFailure; string noticeStatusAt;
+        bool selecting,exitOnClose;
         internal Func<RuntimeIdentity,string> InspectIdentity=RuntimeIdentity.Inspect;
-        int savedTarget=2000,savedRate=100,savedBruteTarget=2000,savedBruteRate=100;
-        string runAction="start";
         bool startupEnabled;
-        bool autoRun,autoRunAttempted;
         ReleaseNotes releaseNotes;
         ReleaseNotesDialog releaseNotesDialog;
         internal Window ReleaseNotesWindow {get {return releaseNotesDialog==null?null:releaseNotesDialog.Window;}}
@@ -52,7 +181,6 @@ namespace Tappo {
         DispatcherTimer timer; Mutex mutex; EventWaitHandle showEvent; bool ownsMutex; System.Drawing.Icon icon;
         public Func<Status> ReadStatus; public Action<string> DispatchOverride;
         internal Func<bool> ConfirmReset;
-        internal Func<CloseChoice> ClosePrompt;
         internal bool AutoCheckUpdates;
         internal bool AutoShowReleaseNotes;
         internal Func<CancellationToken,Task<UpdateInfo>> UpdateCheck=Updates.Check;
@@ -63,81 +191,96 @@ namespace Tappo {
         bool checkingUpdates,downloadingUpdate,launchingUpdate,disposed; long nextUpdateCheck; UpdateInfo update; string updateStage;
         internal Func<long> ReadClock=()=>RuntimeStore.Now;
         internal int ControlTimeoutMs=40000;
-        public Panel(RuntimeStore store,bool preview=false) {
-            this.store=store;activityLog=new ActivityLog(store.FilePath("events.jsonl")); Window=(Window)XamlReader.Parse(Resources.Text("Panel.xaml"));
+        public Panel(RuntimeStore initialStore,bool preview=false,bool managed=false) {
+            this.managed=managed;
+            UseRewardResources=!preview;
+            install=initialStore.InstanceId==null?initialStore:new RuntimeStore(initialStore.BaseRoot);
+            verifyIdentity=!preview;
+            active=GetView(initialStore);
+            Window=(Window)XamlReader.Parse(Resources.Text("Panel.xaml"));
             fullMinimum=new Size(Window.MinWidth,Window.MinHeight);
             fullSize=new Size(Window.Width,Window.Height);
+            E<Border>("RootSurface").SizeChanged+=(s,e)=>LayoutNavigation(e.NewSize.Width);
+            using(var image=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("helper.ico"))
+                E<Image>("AppIcon").Source=BitmapFrame.Create(image,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
+            BindCloseBehavior();
+            BindPages();
             Window.SourceInitialized+=(s,e)=>HwndSource.FromHwnd(new WindowInteropHelper(Window).Handle).AddHook(ResizeHitTest);
-            diagnostics=new DiagnosticSession(store,"panel",background:!preview);
-            verifyIdentity=!preview;
-            diagnostics.Sample=diagnostics.Observe;
-            if(!preview) {
-                var startup=new LogonStartup(System.Reflection.Assembly.GetExecutingAssembly().Location,store);
+            Window.DpiChanged+=(s,e)=>Window.Dispatcher.BeginInvoke(new Action(FitCurrentMonitor));
+             if(!preview) {
+                var startup=new LogonStartup(System.Reflection.Assembly.GetExecutingAssembly().Location,managed?install:store);
                 ReadStartup=()=>startup.Enabled;WriteStartup=startup.SetEnabled;
             }
             E<CheckBox>("StartupCheckBox").Click+=(s,e)=>SetStartup(E<CheckBox>("StartupCheckBox").IsChecked==true);
             E<CheckBox>("AutoRunCheckBox").Click+=(s,e)=>SetAutoRun(E<CheckBox>("AutoRunCheckBox").IsChecked==true);
             ReadStatus=()=>store.ReadWorkerStatus("status.json");
-            var preference=store.Read<Preference>("preferences.json");
-            autoRun=preference!=null&&preference.autoRun;E<CheckBox>("AutoRunCheckBox").IsChecked=autoRun;
-            if(preference!=null&&Policy.Modes.Contains(preference.mode)) savedMode=preference.mode;
-            if(preference!=null&&Preference.ReserveTargets.Contains(preference.reserveTarget)) savedTarget=preference.reserveTarget;
-            if(preference!=null&&Preference.ClickerRates.Contains(preference.clickerRate)) savedRate=preference.clickerRate;
-            if(preference!=null&&Preference.ValidBruteTarget(preference.bruteReserveTarget))savedBruteTarget=preference.bruteReserveTarget;
-            if(preference!=null&&Preference.ValidBruteRate(preference.bruteRate))savedBruteRate=preference.bruteRate;
+            E<CheckBox>("AutoRunCheckBox").IsChecked=autoRun;
             E<ComboBox>("ReserveTarget").ItemsSource=Preference.ReserveTargets.Select(v=>new ComboBoxItem {Content=v.ToString("N0"),Tag=v}).ToArray();
             E<ComboBox>("ClickerRate").ItemsSource=Preference.ClickerRates.Select(v=>new ComboBoxItem {Content=v.ToString("N0"),Tag=v}).ToArray();
             RestoreSelection();
-            foreach(var name in new[]{"BruteTarget","BruteRate"}) {
-                E<TextBox>(name).TextChanged+=(s,e)=>SaveBrute();
-                E<TextBox>(name).LostKeyboardFocus+=(s,e)=>RestoreBruteInput();
-                E<TextBox>(name).PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter) {FinishBruteEditing();e.Handled=true;}};
-            }
-            // The button templates read Window.Tag to show focus only after Tab navigation.
+            BindParameters("ReserveTarget");
+            BindParameters("ClickerRate");
+            var focusVisual=(Style)Window.FindResource("PanelKeyboardFocusVisual");
+            Window.AddHandler(Keyboard.PreviewGotKeyboardFocusEvent,new KeyboardFocusChangedEventHandler((s,e)=>{
+                var element=e.NewFocus as FrameworkElement;
+                if(element==null||element.FocusVisualStyle==null)return;
+                // Framework WPF can resolve its default style from theme resources before consulting this window.
+                var source=DependencyPropertyHelper.GetValueSource(element,FrameworkElement.FocusVisualStyleProperty).BaseValueSource;
+                if(source==BaseValueSource.Default||source==BaseValueSource.DefaultStyle||source==BaseValueSource.DefaultStyleTrigger)
+                    element.SetCurrentValue(FrameworkElement.FocusVisualStyleProperty,focusVisual);
+            }),true);
+            // Both the window's default focus visual and custom templates use the same Tab cue.
             Window.PreviewKeyDown+=(s,e)=>{
                 if(e.Key==Key.Tab&&(Keyboard.Modifiers&~ModifierKeys.Shift)==ModifierKeys.None) Window.Tag="Tab";
             };
             Window.PreviewMouseDown+=(s,e)=>{
                 Window.Tag=null;
-                var input=Keyboard.FocusedElement as TextBox;
-                if((input==E<TextBox>("BruteTarget")||input==E<TextBox>("BruteRate"))&&input!=null&&!input.IsMouseOver)FinishBruteEditing();
             };
-            E<ListBox>("ModeSelector").SelectionChanged+=(s,e)=>SaveMode();
-            E<ComboBox>("MiniModeSelector").SelectionChanged+=(s,e)=>{
-                if(!selecting&&E<ComboBox>("MiniModeSelector").SelectedValue is string)
-                    E<ListBox>("ModeSelector").SelectedValue=E<ComboBox>("MiniModeSelector").SelectedValue;
-            };
-            E<ComboBox>("ReserveTarget").SelectionChanged+=(s,e)=>SaveMode();
-            E<ComboBox>("ClickerRate").SelectionChanged+=(s,e)=>SaveMode();
             foreach(var name in new[]{"StartButton","MiniStartButton"})
-                E<Button>(name).Click+=async(s,e)=>{if(E<Button>("StartButton").IsEnabled)await UserAction(runAction);};
+                E<Button>(name).Click+=async(s,e)=>{if(E<Button>("StartButton").IsEnabled) {if(runAction=="choose")await ChooseProgram();else await UserAction(runAction);}};
             foreach(var name in new[]{"ResetPendingButton","MiniResetPendingButton"})
                 E<Button>(name).Click+=async(s,e)=>await ResetPending();
-            E<Button>("BrowseAppButton").Click+=async(s,e)=>await ChoosePath(true);
+            E<Button>("BrowseAppButton").Click+=async(s,e)=>await ChooseProgram();
+            E<Button>("AddInstanceButton").Click+=async(s,e)=>await ChooseProgram(additional:true);
+            foreach(var name in new[]{"RemoveFirstInstance","RemoveSecondInstance"})
+                E<Button>(name).Click+=async(s,e)=>{
+                    var id=(string)((Button)s).Tag;
+                    if(id!=null)await RemoveSelectedInstance(current=>
+                        ConfirmationDialog.ForRemoval(Window,current).Show()==ConfirmationChoice.Primary,id);
+                };
+            E<Button>("NavigationMenu").Click+=(s,e)=>{
+                navigationOpen=!navigationOpen;LayoutNavigation(E<Border>("RootSurface").ActualWidth);
+            };
             E<Button>("BrowseAppButton").ToolTipOpening+=(s,e)=>{if(!E<Button>("BrowseAppButton").IsMouseOver)e.Handled=true;};
             foreach(var name in new[]{"MiniAvailableValue","MiniTotalValue","MiniClaimsValue"})
                 E<TextBlock>(name).ToolTipOpening+=ShowClippedNumberToolTip;
-            E<Button>("AnotherAppButton").Click+=(s,e)=>OpenAnother();
+            if(managed) {
+                foreach(var name in new[]{"FirstInstanceTab","SecondInstanceTab","MiniFirstInstanceTab","MiniSecondInstanceTab"}) {
+                    var tab=E<Button>(name);
+                    tab.Click+=(s,e)=>SelectInstance((string)tab.Tag);
+                    var rename=new MenuItem {Header="重命名"};
+                    rename.Click+=(s,e)=>RenameInstance((string)tab.Tag);
+                    tab.ContextMenu=new ContextMenu {Items={rename}};
+                }
+            }
             foreach(var name in new[]{"ViewModeButton","MiniViewModeButton"})
                 E<Button>(name).Click+=(s,e)=>ToggleView();
-            foreach(var name in new[]{"TrayButton","MiniTrayButton"})
-                E<Button>(name).Click+=(s,e)=>HideToTray();
             foreach(var name in new[]{"MinimizeButton","MiniMinimizeButton"})
                 E<Button>(name).Click+=(s,e)=>Window.WindowState=WindowState.Minimized;
             foreach(var name in new[]{"CloseButton","MiniCloseButton"})
                 E<Button>(name).Click+=async(s,e)=>await RequestClose();
+            Text("VersionLabel","v"+Updates.DisplayVersion);
             UpdateCaption("检查更新");
             E<Button>("UpdateButton").Click+=async(s,e)=>await UpdateAction();
             E<Button>("MiniUpdateButton").Click+=async(s,e)=>await UpdateAction();
-            E<Button>("FeedbackButton").Click+=(s,e)=>{
-                try {OpenUpdatePage(Updates.IssuesUrl);}
-                catch {SetNotice("无法打开浏览器，请手动访问 "+Updates.IssuesUrl);Refresh();}
-            };
+            E<Button>("ProjectHomeButton").Click+=(s,e)=>OpenProjectLink(Updates.ProjectUrl);
+            E<Button>("FeedbackButton").Click+=(s,e)=>OpenProjectLink(Updates.IssuesUrl);
             E<Button>("ExportDiagnosticsButton").Click+=async(s,e)=>{
                 var dialog=new Microsoft.Win32.SaveFileDialog {Filter="日志文件 (*.zip)|*.zip",FileName="Tappo-logs-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".zip",OverwritePrompt=false};
                 if(dialog.ShowDialog(Window)!=true)return;
                 var button=E<Button>("ExportDiagnosticsButton");button.IsEnabled=false;
-                try {await Task.Run(()=>diagnostics.Export(dialog.FileName));SetNotice("日志已保存。",true);}
+                var collector=diagnostics;
+                try {await Task.Run(()=>collector.Export(dialog.FileName));if(collector==diagnostics)SetNotice("日志已保存。",true);}
                 catch(Exception error) {SetNotice("日志保存失败："+error.Message);}
                 finally {button.IsEnabled=true;Refresh();}
             };
@@ -151,23 +294,284 @@ namespace Tappo {
             Window.ContentRendered+=async(s,e)=>{
                 if(disposed)return;
                 Life("visible");
+                var warmRewards=PreloadRewardMetadata();
                 var startupUpdate=AutoCheckUpdates&&RuntimeStore.Now>=nextUpdateCheck?CheckForUpdates():Task.CompletedTask;
                 if(!preview) {
+                    FitCurrentMonitor();
                     if(AutoShowReleaseNotes)ShowReleaseNotes();
-                    await AutoRunOnOpen();
+                    if(managed) {await DiscoverManagedOnOpen();if(!disposed)await AutoRunInstances();}
+                    else await AutoRunOnOpen();
                 }
-                await startupUpdate;
+                await Task.WhenAll(startupUpdate,warmRewards);
             };
-            var path=preview?null:Platform.Discover(store);SetPath(path);
+            if(managed) {
+                var entries=Instances.Managed(install);
+                var entry=entries.FirstOrDefault(item=>item.id==(initialStore.InstanceId??""))??entries[0];
+                Activate(entry.Open(install));
+            }
+            var path=managed?Instances.SavedPath(active.store.Root):preview?null:Platform.Discover(store);SetPath(path);
             if(ReadMiniView())ApplyView(true);
             Refresh();
         }
+        InstanceView GetView(RuntimeStore target) {
+            InstanceView view;
+            if(views.TryGetValue(target.Root,out view))return view;
+            view=new InstanceView {store=target,activityLog=new ActivityLog(target.FilePath("events.jsonl"),120),
+                diagnostics=new DiagnosticSession(target,"panel",background:verifyIdentity)};
+            view.diagnostics.Sample=view.diagnostics.Observe;
+            var preference=target.Read<Preference>("preferences.json");
+            if(preference!=null) {
+                view.autoRun=preference.autoRun;
+                try {
+                    var effective=preference.ForReplenishment();
+                    view.savedTarget=effective.reserveTarget;view.savedRate=effective.clickerRate;
+                } catch(InvalidOperationException) {
+                    view.invalidReplenishment=true;
+                    view.notice="储备目标或补充速度配置无效，请重新保存。";
+                }
+            }
+            views.Add(target.Root,view);
+            return view;
+        }
+        IEnumerable<RuntimeStore> ManagedStores() {
+            return Instances.Managed(install).Select(entry=>entry.Open(install));
+        }
+        void Activate(RuntimeStore target) {
+            active=GetView(target);
+            unconfigured=managed&&Instances.SavedPath(target.Root)==null&&!target.Exists("pending.json");
+            ReadStatus=()=>target.ReadWorkerStatus("status.json");
+            displayedLogs=null;
+            E<CheckBox>("AutoRunCheckBox").IsChecked=autoRun;
+            if(TrayAutoRun!=null)TrayAutoRun.Checked=autoRun;
+            RestoreSelection();
+            SetPath(Instances.SavedPath(target.Root));
+            var follow=E<Button>("FollowLog");
+            follow.Tag=followLog?null:"paused";
+            follow.ToolTip=followLog?"暂停日志滚动":"恢复日志滚动";
+            ShowPageNotice();
+            PaintInstances();
+            Refresh();
+        }
+        internal void SelectInstance(string id) {
+            if(Busy||commandDepth!=0||choosingInstance||startingInstances||exiting||id==(store.InstanceId??""))return;
+            var entry=Instances.Managed(install).FirstOrDefault(item=>item.id==id);
+            if(entry==null)return;
+            CommitParameterEditing();
+            Activate(entry.Open(install));
+        }
+        void PaintInstances() {
+            if(!managed)return;
+            var entries=Instances.Managed(install);
+            var both=entries.Length==2;
+            UpdateInstanceTabsVisibility();
+            E<Button>("AddInstanceButton").Visibility=both?Visibility.Collapsed:Visibility.Visible;
+            E<Grid>("SecondInstanceGroup").Visibility=both?Visibility.Visible:Visibility.Collapsed;
+            for(int index=0;index<2;index++) {
+                var entry=index<entries.Length?entries[index]:null;
+                var button=E<Button>(index==0?"FirstInstanceTab":"SecondInstanceTab");
+                var miniButton=E<Button>(index==0?"MiniFirstInstanceTab":"MiniSecondInstanceTab");
+                var name=entry==null?"":entry.name;
+                var remove=E<Button>(index==0?"RemoveFirstInstance":"RemoveSecondInstance");
+                remove.Visibility=both?Visibility.Visible:Visibility.Collapsed;
+                remove.Tag=entry==null?null:entry.id;
+                AutomationProperties.SetName(remove,"删除实例 "+name);
+                E<TextBlock>(index==0?"FirstInstanceLabel":"SecondInstanceLabel").Text=name;
+                ((TextBlock)miniButton.Content).Text=name;
+                foreach(var tab in new[]{button,miniButton}) {
+                    bool visible=entry!=null&&(tab==button||both);
+                    tab.IsEnabled=visible;
+                    tab.Tag=entry==null?null:entry.id;
+                    tab.ToolTip=entry==null?null:name;
+                    AutomationProperties.SetName(tab,name);
+                    tab.Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+                    bool selected=entry!=null&&entry.id==(store.InstanceId??"");
+                    tab.Background=tab==button&&!selected?Brushes.Transparent:
+                        (Brush)new BrushConverter().ConvertFromString(selected?(tab==button?"#F4E9D8":"#F6E8D2"):"#FFFEFC");
+                    if(tab==miniButton)tab.BorderBrush=(Brush)new BrushConverter().ConvertFromString(selected?"#E4C797":"#EAE5DE");
+                }
+            }
+            UpdateInstanceDots();
+        }
+        void UpdateInstanceTabsVisibility() {
+            var show=managed&&!E<ListBoxItem>("GlobalSettingsNav").IsSelected;
+            E<StackPanel>("InstanceTabs").Visibility=E<Border>("InstanceDivider").Visibility=
+                show?Visibility.Visible:Visibility.Collapsed;
+            E<RowDefinition>("InstanceTabsRow").Height=new GridLength(show?38:0);
+        }
+        void UpdateInstanceDots() {
+            if(!managed)return;
+            var entries=Instances.Managed(install);
+            for(int index=0;index<entries.Length;index++) {
+                var dot=E<System.Windows.Shapes.Ellipse>(index==0?"FirstInstanceDot":"SecondInstanceDot");
+                dot.Fill=Brushes.Gray;
+                try {
+                    var target=entries[index].Open(install);
+                    var status=string.Equals(target.Root,store.Root,StringComparison.OrdinalIgnoreCase)
+                        ?ReadStatus():target.ReadWorkerStatus("status.json");
+                    if(status==null||!WorkerOwnership.MayBeRunning(target,status,InspectIdentity))continue;
+                    DateTimeOffset at;
+                    var current=DateTimeOffset.TryParse(status.at,out at)&&Math.Abs(ReadClock()-at.ToUnixTimeMilliseconds())<=45000;
+                    dot.Fill=current&&!status.paused&&status.connected!=false&&!status.recovering&&status.fault==null?Brushes.SeaGreen:Brushes.Peru;
+                } catch(IOException) { }
+                catch(UnauthorizedAccessException) { }
+                catch(InvalidOperationException) { }
+            }
+        }
+        void RefreshUnconfigured() {
+            foreach(var name in new[]{"AvailableValue","ClaimsValue","TotalValue","LeftTime","RightTime"})Text(name,"—");
+            Text("AvailableCaption","可用次数");Text("ClaimsCaption","本次运行领取");
+            foreach(var name in new[]{"ReserveCaption","CountCaption","ClaimsHint"})Text(name,"");
+            ShowHarvest(null);
+            E<ItemsControl>("ActivityRecords").ItemsSource=null;
+            Text("SnapshotLabel","等待配置");Text("StatusLabel","未配置");
+            ShowRunDetails("尚未找到桌宠程序","请选择已安装的 WuwaTappo.exe。");
+            Text("AppPathText","选择桌宠程序");
+            Text("InstanceTitle","Wuwa Tappo Helper");
+            E<Button>("BrowseAppButton").ToolTip=null;
+            E<Button>("BrowseAppButton").IsEnabled=true;
+            runAction="choose";E<Button>("StartButton").Content="选择程序";E<Button>("StartButton").Tag=runAction;E<Button>("StartButton").IsEnabled=!startingInstances;
+            E<Button>("ResetPendingButton").Visibility=Visibility.Collapsed;
+            E<Border>("StatusPill").Background=(Brush)new BrushConverter().ConvertFromString("#EAE7E1");
+            E<Border>("LeftFill").Width=E<Border>("RightFill").Width=0;
+            E<ItemsControl>("LogEntries").ItemsSource=null;
+            E<TextBox>("LogSearch").IsEnabled=false;
+            E<FrameworkElement>("ActivityEmpty").Visibility=Visibility.Visible;
+            E<CheckBox>("AutoRunCheckBox").IsChecked=false;
+            E<CheckBox>("AutoRunCheckBox").IsEnabled=false;
+            E<FrameworkElement>("FullParameters").Visibility=Visibility.Collapsed;
+            E<FrameworkElement>("MiniSettingsCard").Visibility=Visibility.Collapsed;
+            E<Button>("ExportDiagnosticsButton").IsEnabled=false;
+            if(trayRun!=null) {trayRun.Enabled=false;TrayAutoRun.Enabled=false;trayStatus.Text="后台：未配置";}
+            PresentMiniStatus("未配置","尚未选择桌宠程序","",false,false,false,false);
+        }
+        internal async Task RemoveSelectedInstance(Func<string,bool> confirm,string id=null) {
+            if(!managed||Busy||commandDepth!=0||choosingInstance||startingInstances||exiting)return;
+            choosingInstance=true;
+            try {
+                var entries=Instances.Managed(install);
+                if(entries.Length!=2)throw new InvalidOperationException("至少保留一个实例。");
+                var entry=entries.Single(item=>item.id==(id??store.InstanceId??""));
+                var target=entry.Open(install);
+                if(target.Exists("pending.json"))throw new InvalidOperationException("请先核对待确认操作，再删除实例。");
+                if(!confirm(entry.name))return;
+                if(entry.id!=(store.InstanceId??"")) {
+                    CommitParameterEditing();
+                    Activate(target);
+                }
+                if(Alive(ReadStatus()))await Act("stop-background");
+                if(Alive(ReadStatus()))throw new InvalidOperationException("后台尚未退出，实例仍保留。");
+                var removed=active;
+                removed.diagnostics.Dispose();
+                RuntimeStore remaining;
+                bool cleanupComplete;
+                try {
+                    if(!removed.diagnostics.Finished)throw new InvalidOperationException("实例日志尚未停止写入，请稍后重试。");
+                    remaining=Instances.Remove(install,target,out cleanupComplete);
+                } catch {
+                    removed.diagnostics=new DiagnosticSession(target,"panel",background:verifyIdentity);
+                    removed.diagnostics.Sample=removed.diagnostics.Observe;
+                    throw;
+                }
+                Activate(remaining);
+                views.Remove(target.Root);
+                if(!cleanupComplete)SetNotice("实例已移除，部分历史文件尚未清理。");
+                if(verifyIdentity) try {
+                    var startup=new LogonStartup(Platform.Executable,install);
+                    startup.MigrateLegacy(new[]{new LogonStartup(Platform.Executable,target)},allowEnable:false);
+                } catch(Exception error) {SetNotice("实例已移除，但旧开机启动项未能清理："+error.Message);}
+            } catch(Exception error) {if(!noticeActionFailure||notice!=error.Message)SetNotice(error.Message);}
+            finally {choosingInstance=false;Refresh();}
+        }
+        string PickProgram(Window owner=null) {
+            var dialog=new Microsoft.Win32.OpenFileDialog {Title="选择已安装的 WuwaTappo.exe",
+                Filter="Wuwa Tappo (WuwaTappo.exe)|WuwaTappo.exe",CheckFileExists=true};
+            return dialog.ShowDialog(owner??Window)==true?dialog.FileName:null;
+        }
+        async Task ChooseProgram(bool additional=false) {
+            if(choosingInstance||Busy||startingInstances||exiting)return;
+            choosingInstance=true;
+            try {
+                if(!additional) {await ChoosePath(true);return;}
+                var entries=Instances.Managed(install);
+                if(entries.Length!=1)return;
+                var used=new HashSet<string>(entries.Select(entry=>Instances.SavedPath(entry.Open(install).Root))
+                    .Where(path=>path!=null).Select(Instances.Key),StringComparer.OrdinalIgnoreCase);
+                string discovered=null;
+                try {discovered=await Task.Run(()=>Platform.Discover(install,path=>!used.Contains(Instances.Key(path))));}
+                catch(IOException) { }
+                catch(UnauthorizedAccessException) { }
+                catch(System.Security.SecurityException) { }
+                if(disposed)return;
+                RuntimeStore added=null;
+                var form=ConfirmationDialog.ForAddition(Window,Instances.NextName(entries[0].name),discovered,PickProgram,
+                    (name,path)=>added=Instances.Add(install,path,name));
+                if(form.Show()==ConfirmationChoice.Primary)ActivateAddedInstance(added);
+            } catch(Exception error) {SetNotice(error.Message);Refresh();}
+            finally {choosingInstance=false;}
+        }
+        internal void AddInstance(string path) {
+            ActivateAddedInstance(Instances.Add(install,path));
+        }
+        void ActivateAddedInstance(RuntimeStore added) {
+            Activate(added);
+            if(verifyIdentity)MigrateStartup();
+        }
+        internal async Task DiscoverManagedOnOpen() {
+            if(!managed||Platform.ValidPath(Instances.SavedPath(store.Root))||store.Exists("pending.json")||
+                !WorkerOwnership.CanStart(store))return;
+            startingInstances=true;
+            try {
+                var target=store;
+                var path=await Task.Run(()=>Platform.Discover(target,candidate=>!Instances.PathTaken(install,target,candidate)));
+                if(!disposed&&path!=null) {
+                    Instances.ReplacePath(install,target,path);
+                    Activate(target);
+                }
+            } catch(Exception error) {SetNotice(error.Message);}
+            finally {startingInstances=false;if(!disposed)Refresh();}
+        }
+        void RenameInstance(string id) {
+            if(!managed||id==null||Busy||commandDepth!=0||choosingInstance||startingInstances||exiting)return;
+            choosingInstance=true;
+            try {
+                var entry=Instances.Managed(install).FirstOrDefault(item=>item.id==id);
+                if(entry==null)return;
+                var name=ConfirmationDialog.RenameInstance(Window,entry.name);
+                if(name==null)return;
+                Instances.Rename(install,entry.Open(install),name);
+                PaintInstances();
+            } catch(Exception error) {SetNotice(error.Message);}
+            finally {choosingInstance=false;}
+        }
+        async Task AutoRunInstances() {
+            startingInstances=true;
+            var previous=store;
+            try {
+                foreach(var target in ManagedStores().ToArray()) {
+                    if(Instances.SavedPath(target.Root)==null)continue;
+                    Activate(target);
+                    await AutoRunOnOpen();
+                }
+            } finally {
+                Activate(previous);
+                startingInstances=false;
+                Refresh();
+            }
+        }
+        internal void MigrateStartup() {
+            if(!managed)return;
+            var executable=System.Reflection.Assembly.GetExecutingAssembly().Location;
+            var global=new LogonStartup(executable,install);
+            try {global.MigrateLegacy(ManagedStores().Select(target=>new LogonStartup(executable,target)),
+                allowEnable:install.Read<bool?>("global-startup-choice.json")!=false);}
+            catch(Exception error){SetNotice("旧开机启动项未能迁移："+error.Message);}
+        }
         bool ReadMiniView() {
-            try {return store.Read<bool>(ViewModeFile);}
+            try {return (managed?install:store).Read<bool>(ViewModeFile);}
             catch(Exception) {return false;}
         }
         void ToggleView() {
-            try {store.Write(ViewModeFile,!mini);}
+            try {(managed?install:store).Write(ViewModeFile,!mini);}
             catch(Exception) {SetNotice("未能保存窗口模式，请重试。");Refresh();return;}
 
             var previousButton=E<Button>(mini?"MiniViewModeButton":"ViewModeButton");
@@ -183,7 +587,9 @@ namespace Tappo {
         }
         void ApplyView(bool compact) {
             mini=compact;
-            foreach(var name in new[]{"FullToolbar","MainViewport","FooterHint"})
+            E<RowDefinition>("ToolbarRow").Height=new GridLength(mini?46:51);
+            E<Border>("RootSurface").CornerRadius=new CornerRadius(mini?20:18);
+            foreach(var name in new[]{"FullToolbar","FullWorkspace"})
                 E<FrameworkElement>(name).Visibility=mini?Visibility.Collapsed:Visibility.Visible;
             foreach(var name in new[]{"MiniToolbar","MiniViewport"})
                 E<FrameworkElement>(name).Visibility=mini?Visibility.Visible:Visibility.Collapsed;
@@ -193,13 +599,22 @@ namespace Tappo {
             MoveViewContent("FullTargetHost","MiniTargetHost");
             MoveViewContent("FullSpeedHost","MiniSpeedHost");
             var chest=E<Border>("ChestArea");
-            chest.Margin=new Thickness(0,0,0,mini?0:10);
-            chest.Padding=mini?new Thickness(11,8,11,8):new Thickness(16,12,16,12);
+            chest.Padding=mini?new Thickness(11,8,11,8):new Thickness(17,14,17,14);
             E<Grid>("ChestHeader").Margin=new Thickness(0,0,0,mini?6:10);
             foreach(var name in new[]{"LeftChestLabel","RightChestLabel"})
                 E<Grid>(name).Margin=new Thickness(0,0,0,mini?4:8);
-            E<Grid>("TargetEditor").Width=mini?double.NaN:160;
-            E<Grid>("SpeedEditor").Width=mini?double.NaN:180;
+            var leftSlot=E<StackPanel>("LeftChestSlot");var rightSlot=E<StackPanel>("RightChestSlot");
+            Grid.SetColumnSpan(leftSlot,mini?1:2);Grid.SetColumnSpan(rightSlot,mini?1:2);
+            Grid.SetColumn(rightSlot,mini?1:0);Grid.SetRow(rightSlot,mini?0:1);
+            leftSlot.Margin=mini?new Thickness(0,0,16,0):new Thickness(0);
+            rightSlot.Margin=mini?new Thickness(16,0,0,0):new Thickness(0,15,0,0);
+            E<TextBlock>("ChestHeading").FontSize=mini?13:16;
+            foreach(var name in new[]{"LeftTime","RightTime"}) {
+                var time=E<TextBlock>(name);
+                time.FontSize=mini?13:19;
+                time.FontFamily=mini?Window.FontFamily:new FontFamily("Bahnschrift");
+            }
+            E<TextBlock>("ChestCostCaption").Visibility=mini?Visibility.Collapsed:Visibility.Visible;
             E<Grid>("TargetEditor").Height=E<Grid>("SpeedEditor").Height=mini?32:36;
             foreach(var name in new[]{"ReserveTarget","ClickerRate"}) {
                 var editor=E<ComboBox>(name);
@@ -208,9 +623,10 @@ namespace Tappo {
             }
 
             Window.SizeToContent=mini?SizeToContent.Height:SizeToContent.Manual;
+            Window.ResizeMode=mini?ResizeMode.CanResize:ResizeMode.CanResizeWithGrip;
             Window.MaxHeight=double.PositiveInfinity;
-            var minimum=mini?MiniMinimum:fullMinimum;
-            Window.MinWidth=minimum.Width;Window.MinHeight=minimum.Height;
+            Window.MinWidth=mini?MiniMinimumWidth:fullMinimum.Width;
+            Window.MinHeight=mini?0:fullMinimum.Height;
             Window.Width=mini?miniWidth:fullSize.Width;
             if(!mini)Window.Height=fullSize.Height;
             E<ScrollViewer>(mini?"MiniViewport":"MainViewport").ScrollToHome();
@@ -221,9 +637,17 @@ namespace Tappo {
             var child=from.Child;
             from.Child=null;to.Child=child;
         }
+        void FitCurrentMonitor() {
+            var handle=new WindowInteropHelper(Window).Handle;
+            if(disposed||handle==IntPtr.Zero||!Window.IsVisible||Window.WindowState!=WindowState.Normal)return;
+            var screen=Forms.Screen.FromHandle(handle);
+            FitViewOnScreen(screen.WorkingArea,Window.PointToScreen(new Point(Window.ActualWidth/2,Window.ActualHeight/2)));
+        }
         void FitViewOnScreen(System.Drawing.Rectangle area,Point screenCenter) {
             var topLeft=Window.PointFromScreen(new Point(area.Left,area.Top));
             var bottomRight=Window.PointFromScreen(new Point(area.Right,area.Bottom));
+            Window.MinWidth=Math.Min(mini?MiniMinimumWidth:fullMinimum.Width,bottomRight.X-topLeft.X);
+            Window.MinHeight=mini?0:Math.Min(fullMinimum.Height,bottomRight.Y-topLeft.Y);
             if(mini)Window.MaxHeight=Math.Max(Window.MinHeight,bottomRight.Y-topLeft.Y);
             else Window.Height=Math.Max(Window.MinHeight,Math.Min(Window.Height,bottomRight.Y-topLeft.Y));
             Window.Width=Math.Max(Window.MinWidth,Math.Min(Window.Width,bottomRight.X-topLeft.X));
@@ -256,7 +680,45 @@ namespace Tappo {
             Text("MiniDetailMessage",detail);
             E<Button>("MiniResetPendingButton").Visibility=canConfirm?Visibility.Visible:Visibility.Collapsed;
         }
+        [StructLayout(LayoutKind.Sequential)]
+        struct NativePoint {
+            internal int x,y;
+            internal NativePoint(int x,int y) {this.x=x;this.y=y;}
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct MinMaxInfo {
+            internal NativePoint reserved,maxSize,maxPosition,minTrackSize,maxTrackSize;
+        }
         IntPtr ResizeHitTest(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled) {
+            const int wmGetMinMaxInfo=0x0024;
+            if(message==wmGetMinMaxInfo) {
+                var screen=Forms.Screen.FromHandle(hwnd);
+                var area=screen.WorkingArea;
+                var info=(MinMaxInfo)Marshal.PtrToStructure(lParam,typeof(MinMaxInfo));
+                info.maxPosition=new NativePoint(area.Left-screen.Bounds.Left,area.Top-screen.Bounds.Top);
+                info.maxSize=new NativePoint(area.Width,area.Height);
+                // Native resize tracking uses device pixels, while WPF window limits use DIPs.
+                var source=HwndSource.FromHwnd(hwnd);
+                var target=source==null?null:source.CompositionTarget;
+                if(target!=null) {
+                    var minimum=target.TransformToDevice.Transform(new Vector(Window.MinWidth,Window.MinHeight));
+                    info.minTrackSize=new NativePoint((int)Math.Ceiling(minimum.X),(int)Math.Ceiling(minimum.Y));
+                    if(mini&&Window.ActualHeight>0) {
+                        var height=target.TransformToDevice.Transform(new Vector(0,Window.ActualHeight)).Y;
+                        info.minTrackSize.y=info.maxTrackSize.y=(int)Math.Round(height);
+                    }
+                }
+                Marshal.StructureToPtr(info,lParam,false);
+                handled=true;
+                return IntPtr.Zero;
+            }
+            const int wmExitSizeMove=0x0232;
+            if(message==wmExitSizeMove&&mini) {
+                // WPF switches SizeToContent to Manual during native resizing, including side drags.
+                Window.Dispatcher.BeginInvoke(new Action(()=>{
+                    if(!disposed&&mini)Window.SizeToContent=SizeToContent.Height;
+                }));
+            }
             const int wmNcHitTest=0x0084;
             if(message!=wmNcHitTest||Window.WindowState!=WindowState.Normal||Window.ActualWidth==0||Window.ActualHeight==0)return IntPtr.Zero;
 
@@ -269,7 +731,12 @@ namespace Tappo {
             const double border=7,corner=22;
             const int htLeft=10,htRight=11,htTop=12,htTopLeft=13,htTopRight=14,htBottom=15,htBottomLeft=16,htBottomRight=17;
             int hit;
-            if(point.Y<border) hit=point.X<corner?htTopLeft:right<corner?htTopRight:htTop;
+            if(mini) {
+                if(point.X<border)hit=htLeft;
+                else if(right<border)hit=htRight;
+                else return IntPtr.Zero;
+            }
+            else if(point.Y<border) hit=point.X<corner?htTopLeft:right<corner?htTopRight:htTop;
             else if(bottom<border) hit=point.X<corner?htBottomLeft:right<corner?htBottomRight:htBottom;
             else if(point.X<border) hit=point.Y<corner?htTopLeft:bottom<corner?htBottomLeft:htLeft;
             else if(right<border) hit=point.Y<corner?htTopRight:bottom<corner?htBottomRight:htRight;
@@ -280,9 +747,94 @@ namespace Tappo {
         }
         public T E<T>(string name) where T:class { var value=Window.FindName(name) as T; if(value==null) throw new InvalidOperationException("界面元素缺失："+name);return value; }
         void Text(string name,string text) { E<TextBlock>(name).Text=text; }
+        bool navigationOpen;
+        void LayoutNavigation(double width) {
+            bool full=width>=940, icons=width>=775;
+            if(full)navigationOpen=false;
+            var sidebar=E<Border>("Sidebar");
+            var expanded=full||navigationOpen;
+            E<ColumnDefinition>("NavigationColumn").Width=new GridLength(full?152:icons?56:0);
+            E<ColumnDefinition>("ParameterLabelColumn").Width=new GridLength(width<775?108:120);
+            E<Button>("NavigationMenu").Visibility=full?Visibility.Collapsed:Visibility.Visible;
+            Grid.SetColumnSpan(sidebar,navigationOpen?2:1);
+            sidebar.Width=expanded?152:56;
+            sidebar.Visibility=expanded||icons?Visibility.Visible:Visibility.Collapsed;
+            E<Grid>("SidebarContent").Margin=new Thickness(expanded?12:7,16,expanded?12:7,15);
+            foreach(ListBoxItem item in E<ListBox>("Navigation").Items) {
+                var children=((StackPanel)item.Content).Children;
+                var label=children.OfType<TextBlock>().First();
+                label.Visibility=expanded?Visibility.Visible:Visibility.Collapsed;
+                ((FrameworkElement)children[0]).Margin=new Thickness(0,0,expanded?9:0,0);
+                item.Padding=expanded?new Thickness(10,0,10,0):new Thickness(9,0,0,0);
+                AutomationProperties.SetName(item,label.Text);
+                item.ToolTip=expanded?null:label.Text;
+            }
+        }
+        void BindPages() {
+            var navigation=E<ListBox>("Navigation");
+            var tabs=E<TabControl>("RecordTabs");
+            var logViewport=E<ScrollViewer>("LogViewport");
+            var follow=E<Button>("FollowLog");
+            navigation.SelectionChanged+=(s,e)=>{
+                if(e.Source!=navigation)return;
+                foreach(ListBoxItem item in navigation.Items)
+                    E<FrameworkElement>((string)item.Tag).Visibility=item.IsSelected?Visibility.Visible:Visibility.Collapsed;
+                UpdateInstanceTabsVisibility();
+                if(navigationOpen) {
+                    navigationOpen=false;
+                    LayoutNavigation(E<Border>("RootSurface").ActualWidth);
+                    E<Button>("NavigationMenu").Focus();
+                }
+            };
+            E<Button>("RecordDetails").Click+=(s,e)=>{
+                navigation.SelectedValue=tabs.SelectedValue;
+                ((ListBoxItem)navigation.SelectedItem).Focus();
+            };
+            tabs.SelectionChanged+=(s,e)=>{
+                var viewport=tabs.Template.FindName("RecordViewport",tabs) as ScrollViewer;
+                if(viewport!=null)viewport.ScrollToTop();
+            };
+            E<ComboBox>("RewardPeriod").SelectionChanged+=(s,e)=>{
+                E<ScrollViewer>("HarvestHistoryViewport").ScrollToTop();
+                if(managed&&unconfigured)ShowHarvest(null);
+                else RefreshTotal();
+            };
+            var recentRewards=E<ItemsControl>("HarvestRecords");
+            var rewardHistory=E<ItemsControl>("HarvestHistory");
+            recentRewards.IsVisibleChanged+=(s,e)=>LoadHarvestRows(recentRewards);
+            rewardHistory.IsVisibleChanged+=(s,e)=>LoadHarvestRows(rewardHistory);
+            E<ScrollViewer>("HarvestHistoryViewport").ScrollChanged+=(s,e)=>LoadHarvestRows(rewardHistory);
+            E<TextBox>("LogSearch").TextChanged+=(s,e)=>ShowLogEntries(resetScroll:true);
+            follow.Click+=(s,e)=>{
+                followLog=!followLog;follow.Tag=followLog?null:"paused";
+                follow.ToolTip=followLog?"暂停日志滚动":"恢复日志滚动";
+                if(followLog)logViewport.ScrollToEnd();
+            };
+            E<Button>("LatestLog").Click+=(s,e)=>logViewport.ScrollToEnd();
+        }
+        void ShowLogEntries(bool resetScroll=false) {
+            if(managed&&unconfigured)return;
+            var viewport=E<ScrollViewer>("LogViewport");
+            var offset=viewport.VerticalOffset;
+            var query=E<TextBox>("LogSearch").Text.Trim();
+            var items=activityLog.Recent.AsEnumerable().Reverse();
+            if(query.Length!=0)items=items.Where(row=>
+                (row.Level+" "+row.Time+" "+row.ModuleLabel+" "+row.Message).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0);
+            E<ItemsControl>("LogEntries").ItemsSource=items.ToArray();
+            displayedLogs=activityLog.Recent;
+            if(resetScroll)viewport.ScrollToTop();
+            else if(followLog&&query.Length==0&&E<Border>("ActivityPage").IsVisible)viewport.ScrollToEnd();
+            else viewport.ScrollToVerticalOffset(offset);
+        }
+        void ShowPageNotice() {
+            var text=E<TextBlock>("PageNotice");
+            text.Text=notice;
+            E<Border>("NoticeSurface").Visibility=notice!=null&&!noticeActionFailure?Visibility.Visible:Visibility.Collapsed;
+        }
         void SetNotice(string message,bool success=false,bool operationFailure=false) {
-            notice=message;noticeIsSuccess=success;noticeUntil=ReadClock()+12000;
+            notice=message;noticeIsSuccess=success;noticeUntil=ReadClock()+(operationFailure?12000:4500);
             noticeActionFailure=operationFailure;noticeStatusAt=lastDisplayedStatus==null?null:lastDisplayedStatus.at;
+            ShowPageNotice();
         }
         internal static string TimeoutMessage(string action,bool elevation) {
             switch(action) {
@@ -313,21 +865,124 @@ namespace Tappo {
             var oldBalance=balanceHistory??history;
             Text("AvailableCaption",oldBalance?"可用次数 · 上次记录":"可用次数");
             Text("ClaimsCaption",status!=null&&history?status.running?"领取数 · 上次记录":"上次运行领取":"本次运行领取");
-            Text("ClaimsHint",history?"记录于 "+RecordTime(status==null?null:status.at):"后台重启后重计");
+            Text("ClaimsHint",history?"记录于 "+RecordTime(status==null?null:status.at):"");
             var sampleAt=status==null?null:status.at;
             if(status!=null&&status.state!=null&&status.state.time>0) {
                 try {sampleAt=DateTimeOffset.FromUnixTimeMilliseconds(status.state.time).ToString("o");}catch(ArgumentOutOfRangeException) {sampleAt=null;}
             }
-            Text("ReserveCaption",oldBalance?"记录于 "+RecordTime(sampleAt):"每箱消耗 1,000 · 储备目标 "+(savedMode=="brute"?savedBruteTarget:savedTarget).ToString("N0"));
+            Text("ReserveCaption",oldBalance?"记录于 "+RecordTime(sampleAt):"");
         }
         void RefreshTotal() {
-            try {Text("TotalValue",new ClaimHistory(store,Instances.SavedPath(store.Root)).Total.ToString("N0"));Text("CountCaption","助手领取的宝箱数");}
-            catch {Text("TotalValue","—");Text("CountCaption","统计读取失败");}
+            // Finalization saves the ledger before clearing the journal.
+            var pending=ReadPendingHarvest();
+            ClaimHistory.Ledger ledger;
+            string path;
+            try {path=Instances.SavedPath(store.Root);ledger=new ClaimHistory(store,path).Read();}
+            catch {Text("TotalValue","—");Text("CountCaption","统计读取失败");ShowHarvest(null,readError:true);return;}
+            Text("TotalValue",ledger.operations.Length.ToString("N0"));Text("CountCaption","");
+            ShowHarvest(ledger,appPath:path,pending:pending);
+        }
+        ClaimEntry[] ReadPendingHarvest() {
+            try {
+                var journal=store.Read<Journal>("pending.json");
+                if(journal!=null&&journal.action!=null) {
+                    if(journal.action.kind=="claim") {
+                        if(journal.claimReceipt!=null&&journal.claimReceipt.operationId==journal.id)
+                            return new[]{ClaimEntry.FromReceipt(journal.id,journal.claimReceipt.receivedAt,journal.claimReceipt.reward)};
+                        activityLog.Refresh();
+                        var receipt=activityLog.Recent.FirstOrDefault(record=>record.confirming&&record.operationId==journal.id);
+                        if(receipt!=null)return new[]{ClaimEntry.FromReceipt(journal.id,receipt.at.ToUnixTimeMilliseconds(),null)};
+                    }
+                    if(journal.action.kind=="claim-pair")
+                        return new[]{journal.left,journal.right}.Where(slot=>slot!=null&&slot.outcome=="success")
+                            .Select(slot=>ClaimEntry.FromReceipt(slot.id,slot.receivedAt,slot.reward)).ToArray();
+                }
+            } catch(Exception) {
+                // Optional receipt display can retry on the next regular refresh.
+            }
+            return new ClaimEntry[0];
+        }
+        static DateTime ReceiptLocalTime(ClaimEntry entry) {
+            return DateTimeOffset.FromUnixTimeMilliseconds(entry.receivedAt).LocalDateTime;
+        }
+        void ShowHarvest(ClaimHistory.Ledger ledger,bool readError=false,string appPath=null,ClaimEntry[] pending=null) {
+            var today=DateTimeOffset.FromUnixTimeMilliseconds(ReadClock()).LocalDateTime.Date;
+            var receipts=ledger==null?new ClaimEntry[0]:ledger.receipts??new ClaimEntry[0];
+            var todayCount=receipts.Count(entry=>ReceiptLocalTime(entry).Date==today);
+            var undated=ledger!=null&&receipts.Length<ledger.operations.Length;
+            bool partialToday=false;
+            if(undated) {
+                // Once recording continues past the last undated operation, later calendar days have full coverage.
+                var dated=receipts.ToDictionary(entry=>entry.operationId);
+                var lastUndated=Array.FindLastIndex(ledger.operations,id=>!dated.ContainsKey(id));
+                partialToday=lastUndated==ledger.operations.Length-1||
+                    ReceiptLocalTime(dated[ledger.operations[lastUndated+1]]).Date>=today;
+            }
+            Text("TodayHarvestCount",ledger==null||partialToday&&todayCount==0?"—":(partialToday?"≥":"")+todayCount.ToString("N0"));
+            E<TextBlock>("HarvestHeading").ToolTip=readError?"暂时无法读取收获统计。":ledger==null?null:
+                partialToday?"今日领取仅统计有回执时间的宝箱。旧台账继续计入累计领取。":
+                "奖励明细仅展示详情完整的已到账记录。旧台账继续计入累计领取。";
+            var rewards=receipts.Where(entry=>entry.reward!=null&&entry.reward.Complete)
+                .OrderByDescending(entry=>entry.receivedAt).ToArray();
+            var period=E<ComboBox>("RewardPeriod").SelectedIndex;
+            var from=today.AddDays(period==2?-6:0);
+            var filtered=period<=0?rewards:rewards.Where(entry=>{
+                var date=ReceiptLocalTime(entry).Date;
+                return date>=from&&date<=today;
+            }).ToArray();
+            var confirmed=new HashSet<string>(ledger==null?new string[0]:ledger.operations);
+            var confirming=new HashSet<ClaimEntry>((pending??new ClaimEntry[0]).Where(entry=>
+                entry.receivedAt>0&&!string.IsNullOrEmpty(entry.operationId)&&confirmed.Add(entry.operationId)));
+            var recent=receipts.Concat(confirming).OrderByDescending(entry=>entry.receivedAt)
+                .ThenBy(entry=>entry.operationId,StringComparer.Ordinal).Take(10).ToArray();
+            var source=recent.Length==0&&rewards.Length==0?null:RewardSource(appPath);
+            BindHarvest("HarvestRecords","RecentHarvestEmpty",recent,source,readError?"暂时无法读取收获记录":"暂无收获记录",confirming);
+            BindHarvest("HarvestHistory","HarvestHistoryEmpty",filtered,source,readError?"暂时无法读取收获记录":
+                period>0?"该时段暂无收获记录":"暂无收获记录");
+        }
+        RewardResources RewardSource(string appPath) {
+            if(!UseRewardResources||string.IsNullOrEmpty(appPath))return null;
+            RewardResources source;
+            if(!rewardResources.TryGetValue(appPath,out source))
+                rewardResources[appPath]=source=new RewardResources(appPath,install.FilePath("reward-resources"));
+            return source;
+        }
+        async Task PreloadRewardMetadata() {
+            if(!UseRewardResources)return;
+            try {
+                var targets=managed?ManagedStores():new[]{store};
+                await Task.WhenAll(targets.Select(target=>RewardSource(Instances.SavedPath(target.Root)))
+                    .Where(source=>source!=null).Distinct().Select(source=>source.PreloadMetadata()));
+            } catch(Exception) {
+                // A stale instance or unavailable catalog must not interrupt panel startup.
+            }
+        }
+        void BindHarvest(string listName,string emptyName,ClaimEntry[] entries,RewardResources source,string emptyMessage,HashSet<ClaimEntry> confirming=null) {
+            var list=E<ItemsControl>(listName);
+            var shown=list.ItemsSource as HarvestRow[];
+            if(shown==null||shown.Length!=entries.Length||shown.Where((row,index)=>!row.Matches(entries[index],source,
+                confirming!=null&&confirming.Contains(entries[index]))).Any()) {
+                list.ItemsSource=entries.Select(entry=>new HarvestRow(entry,source,confirming!=null&&confirming.Contains(entry))).ToArray();
+                LoadHarvestRows(list);
+            }
+            Text(emptyName,emptyMessage);
+            E<TextBlock>(emptyName).Visibility=entries.Length==0?Visibility.Visible:Visibility.Collapsed;
+        }
+        void LoadHarvestRows(ItemsControl list) {
+            var rows=list.ItemsSource as HarvestRow[];
+            if(!list.IsVisible||rows==null)return;
+            if(list.Name=="HarvestHistory") {
+                var viewport=E<ScrollViewer>("HarvestHistoryViewport");
+                const double rowHeight=34;
+                int first=(int)(viewport.VerticalOffset/rowHeight);
+                int count=(int)Math.Ceiling(viewport.ViewportHeight/rowHeight)+2;
+                foreach(var row in rows.Skip(first).Take(count))row.Load();
+            } else foreach(var row in rows)row.Load();
         }
         public void SetPath(string path) {Text("AppPathText",path??"选择桌宠程序");E<Button>("BrowseAppButton").ToolTip=path;
             var label=path==null?null:new DirectoryInfo(Path.GetDirectoryName(path)).Name;
-            Window.Title="Wuwa Tappo · 后台助手"+(label==null?"":" · "+label);
-            Text("InstanceTitle","WUWA TAPPO  /  后台助手"+(label==null?"":"  /  "+label));
+            Window.Title="Wuwa Tappo Helper";
+            Text("InstanceTitle","Wuwa Tappo Helper");
             if(tray!=null)tray.Text=("Wuwa Tappo · "+(label??"助手")).Substring(0,Math.Min(63,("Wuwa Tappo · "+(label??"助手")).Length));
         }
         void Life(string phase) { RuntimeStore.Append(store.FilePath("panel-lifecycle.log"),DateTimeOffset.Now.ToString("o")+" pid="+Process.GetCurrentProcess().Id+" "+phase+"\n"); }
@@ -336,7 +991,7 @@ namespace Tappo {
                 return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(root.ToUpperInvariant()+"|"+user.User.Value))).Replace("-","").Substring(0,16);
         }
         public bool ClaimInstance() {
-            var key=InstanceKey(store.Root);mutex=new Mutex(false,"Local\\TappoPanel-"+key);showEvent=new EventWaitHandle(false,EventResetMode.AutoReset,"Local\\TappoPanelShow-"+key);
+            var key=InstanceKey(managed?install.Root:store.Root);mutex=new Mutex(false,"Local\\TappoPanel-"+key);showEvent=new EventWaitHandle(false,EventResetMode.AutoReset,"Local\\TappoPanelShow-"+key);
             try {ownsMutex=mutex.WaitOne(0);} catch(AbandonedMutexException){ownsMutex=true;}
             if(!ownsMutex) showEvent.Set(); return ownsMutex;
         }
@@ -356,15 +1011,28 @@ namespace Tappo {
             if(releaseNotesDialog!=null)releaseNotesDialog.Window.Hide();
             Window.Hide();Window.ShowInTaskbar=false;Life("hidden-to-tray");
         }
-        internal async Task RequestClose() {
-            if(choosingClose) return;
-            if(Busy) {SetNotice("正在处理操作，请等待完成后关闭。");Refresh();return;}
-            choosingClose=true;
-            try {
-                var choice=ClosePrompt==null?new CloseDialog(Window).Show():ClosePrompt();
-                if(choice==CloseChoice.Tray) {if(releaseNotesDialog!=null)releaseNotesDialog.Window.Activate();else HideToTray();}
-                else if(choice==CloseChoice.Exit) await Exit();
-            } finally {choosingClose=false;}
+        void BindCloseBehavior() {
+            const string file="exit-on-close.json";
+            try {exitOnClose=install.Read<bool>(file);}catch(Exception) {exitOnClose=false;}
+            var choice=E<ComboBox>("CloseBehavior");
+            choice.SelectedIndex=exitOnClose?1:0;
+            choice.SelectionChanged+=(s,e)=>{
+                if(e.Source!=choice||choice.SelectedIndex<0)return;
+                var proposed=choice.SelectedIndex==1;
+                if(proposed==exitOnClose)return;
+                try {
+                    install.Write(file,proposed);
+                    exitOnClose=proposed;
+                } catch(Exception) {
+                    choice.SelectedIndex=exitOnClose?1:0;
+                    SetNotice("关闭行为未能保存，请重试。");
+                }
+            };
+        }
+        internal Task RequestClose() {
+            if(exitOnClose)return Exit();
+            HideToTray();
+            return Task.CompletedTask;
         }
         public void InitializeTray() {
             menu=new Forms.ContextMenuStrip();trayStatus=(Forms.ToolStripMenuItem)menu.Items.Add("后台：未运行");trayStatus.Enabled=false;
@@ -376,28 +1044,36 @@ namespace Tappo {
             menu.Opening+=(s,e)=>Refresh();RefreshStartup();
             menu.Items.Add(new Forms.ToolStripSeparator());trayExit=(Forms.ToolStripMenuItem)menu.Items.Add("退出助手",null,async(s,e)=>await Exit());
             using(var stream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("helper.ico")) icon=new System.Drawing.Icon(stream);
-            tray=new Forms.NotifyIcon {Icon=icon,ContextMenuStrip=menu,Text="Wuwa Tappo 助手",Visible=true};tray.DoubleClick+=(s,e)=>Show();SetPath(Platform.Discover(store));Refresh();
+            tray=new Forms.NotifyIcon {Icon=icon,ContextMenuStrip=menu,Text="Wuwa Tappo 助手",Visible=true};tray.DoubleClick+=(s,e)=>Show();if(!managed)SetPath(Platform.Discover(store));Refresh();
         }
         public void StartTimer() {
             timer=new DispatcherTimer {Interval=TimeSpan.FromSeconds(1)};
             timer.Tick+=async(s,e)=>{
                 if(UpdateInstaller.Requested(AppDomain.CurrentDomain.BaseDirectory)) {
-                    if(!Busy&&!Alive(ReadStatus())) {AllowExit=true;Window.Close();if(Application.Current!=null)Application.Current.Shutdown();}
+                    if(!Busy&&commandDepth==0&&!startingInstances&&!exiting&&!choosingInstance&&!(managed?ManagedStores().Any(target=>WorkerOwnership.MayBeRunning(target,target.ReadWorkerStatus("status.json"),InspectIdentity)):Alive(ReadStatus()))) {AllowExit=true;Window.Close();if(Application.Current!=null)Application.Current.Shutdown();}
                     else {SetNotice("正在等待当前操作结束并退出，以安装更新…");Refresh();}
                     return;
                 }
-                if(showEvent!=null&&showEvent.WaitOne(0)) Show();Refresh();if(AutoCheckUpdates&&RuntimeStore.Now>=nextUpdateCheck)await CheckForUpdates();
+                if(showEvent!=null&&showEvent.WaitOne(0)) Show();
+                Refresh();UpdateInstanceDots();if(AutoCheckUpdates&&RuntimeStore.Now>=nextUpdateCheck)await CheckForUpdates();
             };timer.Start();
         }
         internal void SetStartup(bool enabled) {
             var previous=startupEnabled;
-            try {WriteStartup(enabled);var actual=ReadStartup();if(actual!=enabled)throw new InvalidOperationException("设置未能保存，请重试。");startupEnabled=actual;}
+            try {
+                WriteStartup(enabled);var actual=ReadStartup();
+                if(actual!=enabled)throw new InvalidOperationException("设置未能保存，请重试。");
+                startupEnabled=actual;
+                if(managed)install.Write("global-startup-choice.json",enabled);
+            }
             catch {startupEnabled=previous;SetNotice("未能保存开机自启设置，请重试。");}
             Refresh();
         }
         internal void SetAutoRun(bool enabled) {
             try {
-                store.Write("preferences.json",new Preference {mode=savedMode,reserveTarget=savedTarget,clickerRate=savedRate,bruteReserveTarget=savedBruteTarget,bruteRate=savedBruteRate,autoRun=enabled});
+                var preference=store.Read<Preference>("preferences.json")??new Preference {mode=Preference.UnifiedMode};
+                preference.autoRun=enabled;
+                store.Write("preferences.json",preference);
                 autoRun=enabled;
             } catch {SetNotice("未能保存自动运行设置，请重试。");}
             E<CheckBox>("AutoRunCheckBox").IsChecked=autoRun;if(TrayAutoRun!=null)TrayAutoRun.Checked=autoRun;Refresh();
@@ -407,8 +1083,8 @@ namespace Tappo {
             if(!autoRun||Busy||disposed)return;
             try {
                 Refresh();
-                if(store.Exists("pending.json")||!E<Button>("StartButton").IsEnabled||runAction=="pause")return;
-                if(runAction=="start"&&Platform.Discover(store)==null) {
+                if(store.Exists("pending.json")||!E<Button>("StartButton").IsEnabled||runAction=="pause"||runAction=="choose")return;
+                if(runAction=="start"&&(managed?Instances.SavedPath(store.Root):Platform.Discover(store))==null) {
                     SetNotice("请先选择桌宠程序，再点击“启动后台”。");Refresh();return;
                 }
                 await UserAction(runAction);
@@ -437,9 +1113,14 @@ namespace Tappo {
             var toggle=E<CheckBox>("StartupCheckBox");toggle.IsChecked=startupEnabled;toggle.IsEnabled=error==null;
             if(TrayStartup!=null) {TrayStartup.Checked=startupEnabled;TrayStartup.Enabled=error==null;}
         }
-        void UpdateCaption(string text) {
-            var button=E<Button>("UpdateButton");button.Content="v"+Updates.DisplayVersion+" · "+text;
-            button.ToolTip=updateStage==null?null:"更新会重启当前助手及其多开窗口，桌宠保留；后台按“自动运行”设置启动。";
+        void UpdateCaption(string text,string miniText=null) {
+            var button=E<Button>("UpdateButton");button.Content=text;
+            E<Button>("MiniUpdateButton").Content=E<TextBlock>("VersionLabel").Text+" · "+(miniText??text);
+            button.ToolTip=updateStage==null?null:"更新会重启助手主窗口，桌宠保留。双服后台按“自动运行”设置启动。";
+        }
+        void OpenProjectLink(string url) {
+            try {OpenUpdatePage(url);}
+            catch {SetNotice("无法打开浏览器，请手动访问 "+url);Refresh();}
         }
         internal async Task UpdateAction() {
             if(checkingUpdates||downloadingUpdate||launchingUpdate||disposed)return;
@@ -479,55 +1160,40 @@ namespace Tappo {
                 var result=await UpdateCheck(updateCancellation.Token);
                 if(disposed)return;
                 update=result;button.Tag=result.available?"update":null;
-                UpdateCaption(result.available?"下载新版":"已是最新");
+                UpdateCaption(result.available?"下载新版":"检查更新",result.available?null:"已是最新");
             } catch {
                 if(disposed)return;
                 if(update!=null&&update.available)update=null;
                 button.Tag=null;
                 nextUpdateCheck=RuntimeStore.Now+15*60*1000L;
-                UpdateCaption(update==null?"检查更新":"已是最新");
+                UpdateCaption("检查更新",update==null?null:"已是最新");
             } finally {
                 checkingUpdates=false;
                 if(!disposed)button.IsEnabled=true;
             }
         }
-        void OpenAnother() {
-            try {
-                var dialog=new Microsoft.Win32.OpenFileDialog {Title="连接另一个桌宠：选择 WuwaTappo.exe",Filter="Wuwa Tappo (WuwaTappo.exe)|WuwaTappo.exe",CheckFileExists=true};
-                if(dialog.ShowDialog(Window)!=true)return;
-                var path=dialog.FileName;
-                if(!Platform.ValidPath(path))throw new InvalidOperationException("请选择 Wuwa Tappo 安装目录中的 WuwaTappo.exe。");
-                var baseRoot=AppDomain.CurrentDomain.BaseDirectory;
-                RuntimeStore target;
-                using(Instances.LockBindings(baseRoot)) {
-                    var primary=new RuntimeStore(baseRoot);
-                    if(Instances.SavedPath(baseRoot)==null) {
-                        var discovered=Platform.Discover(primary);
-                        if(discovered!=null)Platform.SavePath(primary,discovered);
-                    }
-                    target=Instances.Open(baseRoot,Instances.ForPath(baseRoot,path));
-                    if(Instances.SavedPath(target.Root)==null)Platform.SavePath(target,path);
-                }
-                using(var process=Process.Start(new ProcessStartInfo(Platform.Executable,Instances.Arguments(target)) {UseShellExecute=true,WorkingDirectory=baseRoot})) { }
-            } catch(Exception error) {SetNotice(error.Message);Refresh();}
-        }
         async Task<bool> ChoosePath(bool force) {
             try {
-                var path=force?null:Platform.Discover(store);
-                if(path==null) {
-                    var dialog=new Microsoft.Win32.OpenFileDialog {Title="选择已安装的 WuwaTappo.exe",Filter="Wuwa Tappo (WuwaTappo.exe)|WuwaTappo.exe",CheckFileExists=true};
-                    if(dialog.ShowDialog(Window)!=true) return false;path=dialog.FileName;
+                var path=force?null:managed?Instances.SavedPath(store.Root):Platform.Discover(store);
+                if(!Platform.ValidPath(path)) {
+                    path=PickProgram();
+                    if(path==null)return false;
                 }
                 if(!Platform.ValidPath(path))throw new InvalidOperationException("请选择 Wuwa Tappo 安装目录中的 WuwaTappo.exe。");
                 var previous=Instances.SavedPath(store.Root);
+                var changed=previous==null||Instances.Key(previous)!=Instances.Key(path);
+                if(managed&&changed&&Instances.PathTaken(install,store,path))
+                    throw new InvalidOperationException("所选桌宠已由现有实例使用。");
                 await PreparePathChange(path);
-                var baseRoot=AppDomain.CurrentDomain.BaseDirectory;
-                using(Instances.LockBindings(baseRoot)) {
+                var baseRoot=managed?install.Root:AppDomain.CurrentDomain.BaseDirectory;
+                if(managed) {
+                    if(changed)Instances.ReplacePath(install,store,path);
+                } else using(Instances.LockBindings(baseRoot)) {
                     var other=Path.Combine(baseRoot,"runtime","instances",Instances.Key(path),"config.local.json");
-                    if(store.InstanceId==null&&File.Exists(other))throw new InvalidOperationException("此桌宠已有独立窗口，请通过“多开桌宠”打开。");
+                    if(store.InstanceId==null&&File.Exists(other))throw new InvalidOperationException("此桌宠已有独立实例。");
                     Platform.SavePath(store,path);
                 }
-                SetPath(path);
+                if(managed)Activate(store);else SetPath(path);
                 if(previous==null||Instances.Key(previous)!=Instances.Key(path))startupError=null;
                 if(force&&(previous==null||Instances.Key(previous)!=Instances.Key(path))) {
                     try {store.Log("program-selected");}
@@ -539,7 +1205,7 @@ namespace Tappo {
         internal async Task PreparePathChange(string path) {
             var previous=Instances.SavedPath(store.Root);
             if(previous!=null&&Instances.Key(previous)==Instances.Key(path))return;
-            if(Busy||store.InstanceId!=null||store.Exists("pending.json"))throw new InvalidOperationException("请先停止运行并核对待确认操作，再更换程序位置。");
+            if(Busy||(!managed&&store.InstanceId!=null)||store.Exists("pending.json"))throw new InvalidOperationException("请先停止运行并核对待确认操作，再更换程序位置。");
             var status=ReadStatus();
             if(Alive(status)) {
                 DateTimeOffset at;
@@ -551,68 +1217,64 @@ namespace Tappo {
         void RestoreSelection() {
             selecting=true;
             try {
-                foreach(ListBoxItem item in E<ListBox>("ModeSelector").Items) if((string)item.Tag==savedMode) E<ListBox>("ModeSelector").SelectedItem=item;
-                E<ComboBox>("MiniModeSelector").SelectedValue=savedMode;
-                foreach(ComboBoxItem item in E<ComboBox>("ReserveTarget").Items) if((int)item.Tag==savedTarget) E<ComboBox>("ReserveTarget").SelectedItem=item;
-                foreach(ComboBoxItem item in E<ComboBox>("ClickerRate").Items) if((int)item.Tag==savedRate) E<ComboBox>("ClickerRate").SelectedItem=item;
-                E<TextBox>("BruteTarget").Text=savedBruteTarget.ToString();
-                E<TextBox>("BruteRate").Text=savedBruteRate.ToString();
-                Text("BruteError","");
+                SetParameter("ReserveTarget",savedTarget);
+                SetParameter("ClickerRate",savedRate);
             } finally {selecting=false;}
         }
-        void FinishBruteEditing() {
-            Keyboard.ClearFocus();
-            FocusManager.SetFocusedElement(Window,null);
+        void SetParameter(string name,int value) {
+            var editor=E<ComboBox>(name);
+            editor.SelectedItem=editor.Items.Cast<ComboBoxItem>().FirstOrDefault(item=>(int)item.Tag==value);
+            editor.Text=value.ToString("N0",System.Globalization.CultureInfo.InvariantCulture);
         }
-        void RestoreBruteInput() {
-            int target,rate;
-            if(!ReadBrute(out target,out rate))RestoreSelection();
+        void CommitParameterEditing() {
+            var focused=Keyboard.FocusedElement as DependencyObject;
+            if(focused!=null&&(E<ComboBox>("ReserveTarget").IsAncestorOf(focused)||E<ComboBox>("ClickerRate").IsAncestorOf(focused)))
+                SaveParameters();
         }
-        bool ReadBrute(out int target,out int rate) {
-            var targetParsed=ParseWhole(E<TextBox>("BruteTarget").Text,out target);
-            var rateParsed=ParseWhole(E<TextBox>("BruteRate").Text,out rate);
-            return targetParsed&&rateParsed&&Preference.ValidBruteTarget(target)&&Preference.ValidBruteRate(rate);
+        void BindParameters(string name) {
+            var editor=E<ComboBox>(name);
+            editor.SelectionChanged+=(s,e)=>{if(e.Source==editor&&editor.SelectedItem!=null)SaveParameters(editor);};
+            editor.IsKeyboardFocusWithinChanged+=(s,e)=>{if(!editor.IsKeyboardFocusWithin&&!editor.IsDropDownOpen)SaveParameters();};
+            editor.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Enter&&!editor.IsDropDownOpen) {SaveParameters();e.Handled=true;}};
         }
-        static bool ParseWhole(string text,out int value) {
-            value=0;return text.Length>0&&text.All(c=>c>='0'&&c<='9')&&int.TryParse(text,out value);
-        }
-        void SaveBrute() {
-            if(selecting||savedMode!="brute")return;
-            int target,rate;
-            if(!ReadBrute(out target,out rate)) {
-                Text("BruteError","请输入整数：目标 1,000～99,999,999；速度 1～2,000。当前仍使用上次有效值。");return;
+        static bool ReadParameter(ComboBox editor,ComboBox selected,out int value) {
+            if(editor==selected&&editor.SelectedItem is ComboBoxItem) {
+                value=(int)((ComboBoxItem)editor.SelectedItem).Tag;
+                return true;
             }
-            Text("BruteError","");
-            if(target==savedBruteTarget&&rate==savedBruteRate)return;
+            return int.TryParse(editor.Text,System.Globalization.NumberStyles.AllowThousands,
+                System.Globalization.CultureInfo.InvariantCulture,out value);
+        }
+        internal void SaveParameters(ComboBox selected=null) {
+            if(selecting||unconfigured)return;
+            int target,rate;
+            var targetEditor=E<ComboBox>("ReserveTarget");var rateEditor=E<ComboBox>("ClickerRate");
+            bool targetValid=ReadParameter(targetEditor,selected,out target)&&Preference.ValidBruteTarget(target);
+            bool rateValid=ReadParameter(rateEditor,selected,out rate)&&Preference.ValidBruteRate(rate);
+            if(!targetValid||!rateValid) {
+                RestoreSelection();
+                ShowParameterError(targetValid?rateEditor:targetEditor,targetValid?"请输入 1–2,000 的整数。":"请输入 1,000–99,999,999 的整数。");
+                return;
+            }
+            if(target==savedTarget&&rate==savedRate&&!active.invalidReplenishment)return;
             bool saved=false;
             try {
-                var preference=new Preference {mode=savedMode,reserveTarget=savedTarget,clickerRate=savedRate,bruteReserveTarget=target,bruteRate=rate,autoRun=autoRun};
-                preference.Validate();store.Write("preferences.json",preference);
-                var targetChanged=target!=savedBruteTarget;var rateChanged=rate!=savedBruteRate;
-                savedBruteTarget=target;savedBruteRate=rate;saved=true;
-                if(targetChanged)store.Log("reserve-target-selected",new {target=target});
-                if(rateChanged)store.Log("clicker-rate-selected",new {rate=rate});
-                SetNotice("自定义参数已保存，后台下一轮操作生效。",true);
-            } catch(Exception error) {SetNotice(saved?"设置已保存，但活动记录写入失败。":"自定义参数保存失败："+error.Message);RestoreSelection();}
-            Refresh();
+                store.Write("preferences.json",new Preference {mode=Preference.UnifiedMode,reserveTarget=target,clickerRate=rate,autoRun=autoRun});
+                var oldTarget=savedTarget;var oldRate=savedRate;
+                savedTarget=target;savedRate=rate;active.invalidReplenishment=false;saved=true;
+                if(oldTarget!=target)store.Log("reserve-target-selected",new {target=target});
+                if(oldRate!=rate)store.Log("clicker-rate-selected",new {rate=rate});
+            } catch(Exception error) {SetNotice(saved?"参数已保存，但活动记录写入失败。":"参数保存失败："+error.Message);}
+            RestoreSelection();Refresh();
         }
-        void SaveMode() {
-            if(selecting) return;
-            bool saved=false;
-            try {
-                var item=E<ListBox>("ModeSelector").SelectedItem as ListBoxItem;var mode=item==null?null:item.Tag as string;
-                var preference=new Preference {mode=mode,reserveTarget=(int)((ComboBoxItem)E<ComboBox>("ReserveTarget").SelectedItem).Tag,clickerRate=(int)((ComboBoxItem)E<ComboBox>("ClickerRate").SelectedItem).Tag,bruteReserveTarget=savedBruteTarget,bruteRate=savedBruteRate,autoRun=autoRun};
-                preference.Validate();
-                var modeChanged=savedMode!=mode;var targetChanged=savedTarget!=preference.reserveTarget;var rateChanged=savedRate!=preference.clickerRate;
-                store.Write("preferences.json",preference);savedMode=mode;savedTarget=preference.reserveTarget;savedRate=preference.clickerRate;saved=true;
-                if(modeChanged) {RestoreSelection();store.Log("mode-selected",new {mode=mode});}
-                if(targetChanged)store.Log("reserve-target-selected",new {target=savedTarget});
-                if(rateChanged)store.Log("clicker-rate-selected",new {rate=savedRate});
-                SetNotice("模式与参数已保存。",true);
-            } catch(Exception error) {
-                SetNotice(saved?"设置已保存，但活动记录写入失败。":"设置保存失败："+error.Message);RestoreSelection();
-            }
-            Refresh();
+        void ShowParameterError(ComboBox editor,string message) {
+            AutomationProperties.SetHelpText(editor,message);
+            if(!editor.IsVisible)return;
+            var tip=new ToolTip {Content=message,PlacementTarget=editor,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom,StaysOpen=true};
+            tip.IsOpen=true;
+            var dismiss=new DispatcherTimer {Interval=TimeSpan.FromSeconds(4)};
+            dismiss.Tick+=(s,e)=>{dismiss.Stop();tip.IsOpen=false;AutomationProperties.SetHelpText(editor,"");};
+            dismiss.Start();
         }
         bool Alive(Status status) {return WorkerOwnership.MayBeRunning(store,status,InspectIdentity);}
         static string PauseAction(Status status,bool pending) {return status!=null&&(pending||status.recovering?status.manuallyPaused:status.paused)?"resume":"pause";}
@@ -620,6 +1282,12 @@ namespace Tappo {
             using(WorkerOwnership.Acquire(store)) WorkerOwnership.CheckReservation(store);
         }
         public async Task Act(string action,string pendingHash=null) {
+            commandDepth++;
+            try {await ActCore(action,pendingHash);}
+            finally {commandDepth--;}
+        }
+        async Task ActCore(string action,string pendingHash) {
+            if(managed&&unconfigured)throw new InvalidOperationException("请先选择桌宠程序。");
             if(UpdateInstaller.Requested(AppDomain.CurrentDomain.BaseDirectory))throw new InvalidOperationException("助手正在退出以安装更新，请稍候。");
             if(Busy) return;
             if(DispatchOverride!=null) {DispatchOverride(action);return;}
@@ -672,7 +1340,7 @@ namespace Tappo {
                     }
                     if(action=="reset"&&status.resetCommandId==commandId) {
                         if(status.resetError!=null) throw new InvalidOperationException(status.resetError);
-                        SetNotice("已继续运行，上次操作不会重发。",true);return;
+                        return;
                     }
                     if(action=="start"&&Alive(status)||action=="pause"&&Alive(status)&&status.manuallyPaused||action=="resume"&&Alive(status)&&!status.paused&&!status.retrying) return;
                     if((action=="stop"||action=="stop-background"||action=="disconnect")&&!status.running) {
@@ -715,22 +1383,37 @@ namespace Tappo {
                 if(!store.Exists("pending.json")) {SetNotice("当前没有待确认操作。",true);return;}
                 if(Alive(status)&&(!status.paused||status.fault==null)) throw new InvalidOperationException("操作仍在确认中，请等待完成后再处理。");
                 var hash=store.PendingHash();
-                var confirmed=ConfirmReset!=null?ConfirmReset():MessageBox.Show(Window,
-                    "已核对桌宠，要继续运行吗？\n\n上次操作不会重发，记录会保留。\n后台未运行时，请再点击启动后台。",
-                    "确认并继续",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+                var confirmed=ConfirmReset!=null?ConfirmReset():ConfirmationDialog.ForPending(Window).Show()==ConfirmationChoice.Primary;
                 if(confirmed) await Act("reset",hash);
             } catch(Exception error) {SetNotice(error.Message);}
             finally {Refresh();}
         }
         public async Task Exit() {
-            if(Busy) {SetNotice("正在处理操作，请等待完成后退出。");Show();return;}
+            if(Busy||commandDepth!=0||choosingInstance||startingInstances||exiting) {SetNotice("正在处理操作，请等待完成后退出。");Show();return;}
+            var previous=store;
+            exiting=true;
             try {
-                if(Alive(ReadStatus())) await Act("disconnect");
+                if(managed) {
+                    foreach(var target in ManagedStores().ToArray()) {
+                        Activate(target);
+                        if(Alive(ReadStatus()))await Act("disconnect");
+                    }
+                } else if(Alive(ReadStatus())) await Act("disconnect");
                 AllowExit=true;Window.Close();if(Application.Current!=null) Application.Current.Shutdown();
-            } catch(Exception error) {SetNotice("退出未完成："+error.Message,operationFailure:true);Refresh();Show();}
+            } catch(Exception error) {
+                if(managed)Activate(previous);
+                SetNotice("退出未完成："+error.Message,operationFailure:true);Refresh();Show();
+            } finally {exiting=false;}
         }
         public void Refresh() {
             RefreshStartup();
+            if(notice!=null&&noticeUntil>0&&ReadClock()>=noticeUntil)SetNotice(null);
+            if(managed&&unconfigured) { RefreshUnconfigured();return; }
+            E<CheckBox>("AutoRunCheckBox").IsEnabled=true;
+            E<TextBox>("LogSearch").IsEnabled=true;
+            E<FrameworkElement>("FullParameters").Visibility=Visibility.Visible;
+            E<FrameworkElement>("MiniSettingsCard").Visibility=Visibility.Visible;
+            if(TrayAutoRun!=null)TrayAutoRun.Enabled=true;
             RefreshTotal();
             try {
                 var s=ReadStatus();var identity=PresentationIdentity(s);DateTimeOffset at;
@@ -751,29 +1434,29 @@ namespace Tappo {
                         unconfirmedCommand=null;unconfirmedAction=null;unconfirmedSession=null;SetNotice(null);
                     }
                 }
-                if(notice!=null&&ReadClock()>=noticeUntil)SetNotice(null);
                 var pending=store.Exists("pending.json");
+                var pathUnavailable=managed&&verifyIdentity&&!alive&&!Platform.ValidPath(Instances.SavedPath(store.Root));
                 if(noticeActionFailure&&unconfirmedCommand==null&&!history&&s!=null&&s.at!=noticeStatusAt&&!pending&&s.fault==null&&!s.readRetryAt.HasValue&&!s.paused)SetNotice(null);
-                string label="未运行",color="#EAE7E1",message="准备启动后台",detail="请先退出已打开的桌宠，再启动后台。";
+                string label="未运行",color="#EAE7E1",message="",detail="";
                 bool connectionNeedsUserAction=false;
                 var connectionHint=alive?Connection.Hint(s,ReadClock(),out connectionNeedsUserAction):null;
                 if(alive) {
-                    label="运行中";color="#E2EFDD";message="后台运行中";detail="自动补充次数，领取到期宝箱。";
+                    label="运行中";color="#E2EFDD";
                     if(s.connected==true&&state!=null&&!state.loggedIn) {
                         label="等待登录";color="#FFF0D1";message="请在桌宠中登录";detail="登录后会自动继续。";
                     }
                     if(s.readRetryAt.HasValue) {label="等待重试";color="#FFF0D1";message=Connection.RetryMessage(s.readRetryStage,s.connectionFailure);detail=(s.readRetryError??"暂时无法获取桌宠信息")+"；约 "+Math.Max(0,(long)Math.Ceiling((s.readRetryAt.Value-ReadClock())/1000.0))+" 秒后重试。";}
-                    if(s.paused) {label=s.manuallyPaused?"已停止":"已暂停";color="#FFF0D1";message=s.manuallyPaused?"已停止运行":"已暂停运行";detail=s.manuallyPaused?"桌宠不受影响，点击“启动后台”可继续。":"";}
-                    if(pending&&!s.paused&&s.fault==null) {label="处理中";color="#FFF0D1";message="正在检查领取或补充是否成功";detail="";}
-                    if(s.fault!=null||pending&&s.paused) {label="需处理";color="#F8E0D8";message="后台已暂停，需要确认";detail=s.fault??"请查看上次领取或补充是否成功，再点击“确认并继续”。";}
-                    if(s.recovering) {label="检查中";color="#FFF0D1";message="正在检查上次领取或补充是否成功";detail=s.fault??"无需重复操作。";if(s.manuallyPaused)detail+=" 已停止运行，检查后也不会自动继续。";}
+                    if(s.paused) {label=s.manuallyPaused?"已停止":"已暂停";color="#FFF0D1";message=detail="";}
+                    if(pending&&s.fault==null) {label="处理中";color="#FFF0D1";message="正在检查领取或补充是否成功";detail=s.manuallyPaused?"已停止运行，核对完成后仍保持停止。":s.paused?"核对完成后会自动继续。":"";}
+                    if(s.fault!=null) {label="需处理";color="#F8E0D8";message=pending?"请核对上次操作":"后台已暂停";detail=PendingFaultText(s.fault);}
+                    if(s.recovering) {label="检查中";color="#FFF0D1";message="正在检查上次领取或补充是否成功";detail=s.fault==null?"无需重复操作。":PendingFaultText(s.fault);if(s.manuallyPaused)detail+=" 已停止运行，检查后也不会自动继续。";}
                     if(connectionHint!=null) {
                         if(pending||s.manuallyPaused||s.fault!=null||s.recovering) detail=connectionHint+" "+detail;
                         else {label=s.connectionFailure=="incompatible"?"需处理":s.connected!=false&&s.state!=null&&s.state.locked?"等待更新":"等待连接";color="#FFF0D1";message=s.connectionFailure=="incompatible"?"暂不支持当前桌宠版本":s.connectionFailure=="main-not-ready"?"正在等待桌宠启动":s.connected!=false&&s.state!=null&&s.state.locked?"等待桌宠更新完成":"正在重新连接桌宠";detail=connectionHint;}
                     }
                     if(stale) {label="响应异常";color="#FFF0D1";message="后台响应异常";detail=StatusAge(s)+"，当前显示的是上次记录。请等待状态更新或导出日志。";}
-                } else if(s!=null&&s.fault!=null) {label="启动或运行失败";color="#F8E0D8";message="后台已停止";detail=s.fault;}
-                else if(pending) {label="需处理";color="#FFF0D1";message="上次领取或补充需要确认";detail="请查看桌宠，再点击“确认并继续”。";}
+                } else if(s!=null&&s.fault!=null) {label="启动或运行失败";color="#F8E0D8";message="后台已停止";detail=PendingFaultText(s.fault);}
+                else if(pending) {label="需处理";color="#FFF0D1";message="上次领取或补充需要确认";detail="请先在桌宠中核对结果。";}
                 else if(s!=null&&s.running) {message="无法确认后台状态";detail="当前显示上次记录。请勿重复启动；请导出日志。";}
                 if(exited&&s!=null&&s.running&&canStart) {
                     label="已退出";color="#EAE7E1";message="后台已退出";
@@ -794,40 +1477,39 @@ namespace Tappo {
                             ?s.message:"正在等待后台接收恢复指令。";
                     }
                 }
+                if(pathUnavailable&&!pending&&!Busy&&!unknown&&!showStartupError&&unconfirmedCommand==null) {
+                    label="程序不可用";color="#FFF0D1";message="找不到已配置的桌宠程序";detail="请选择可用的桌宠程序。";
+                }
                 Text("StatusLabel",label);E<Border>("StatusPill").Background=(Brush)new BrushConverter().ConvertFromString(color);
                 var operationalIssue=pending||stale||s!=null&&s.fault!=null||
                     alive&&(s.recovering||s.readRetryAt.HasValue||connectionHint!=null);
                 var statusNeedsAttention=operationalIssue||alive&&(s.paused||s.manuallyPaused);
                 if(statusNeedsAttention&&noticeIsSuccess) SetNotice(null);
-                var displayedDetail=Busy||showStartupError||unknown||exited||stale||unconfirmedCommand!=null?detail:notice??detail;
-                Text("MainMessage",message);Text("DetailMessage",displayedDetail);
+                var displayedDetail=Busy||showStartupError||unknown||exited||stale||unconfirmedCommand!=null||!noticeActionFailure?detail:notice??detail;
+                ShowRunDetails(message,displayedDetail);
                 var pauseAction=alive?PauseAction(s,pending):"pause";var pauseEnabled=alive&&!Busy&&(!pending||!s.manuallyPaused);
                 runAction=alive?pauseAction:"start";
                 E<Button>("StartButton").Content=runAction=="pause"?"停止运行":"启动后台";
                 E<Button>("StartButton").Tag=runAction;
-                E<Button>("StartButton").IsEnabled=!Busy&&(alive?pauseEnabled:canStart)&&!(runAction=="resume"&&stale);
-                E<Button>("BrowseAppButton").IsEnabled=!Busy&&!pending&&Instances.Arguments(store)==""&&(!alive||!stale&&s.paused&&s.manuallyPaused);
-                E<Button>("AnotherAppButton").IsEnabled=!Busy;
+                E<Button>("StartButton").IsEnabled=!Busy&&!pathUnavailable&&(alive?pauseEnabled:canStart)&&!(runAction=="resume"&&stale);
+                if(pathUnavailable&&!pending&&!Busy&&!unknown) {
+                    runAction="choose";
+                    E<Button>("StartButton").Content="选择程序";
+                    E<Button>("StartButton").Tag=runAction;
+                    E<Button>("StartButton").IsEnabled=true;
+                }
+                E<Button>("BrowseAppButton").IsEnabled=!Busy&&!pending&&(managed||Instances.Arguments(store)=="")&&(!alive||!stale&&s.paused&&s.manuallyPaused);
                 var canConfirm=pending&&(!alive||!stale&&s.paused&&s.fault!=null);
                 E<Button>("ResetPendingButton").Visibility=canConfirm?Visibility.Visible:Visibility.Collapsed;
                 E<Button>("ResetPendingButton").IsEnabled=canConfirm&&!Busy;
                 bool waitingForLogin=label=="等待登录";
                 var waiting=waitingForLogin||pending&&!canConfirm||alive&&(s.recovering||s.readRetryAt.HasValue||connectionHint!=null);
                 var alert=canConfirm||showStartupError||stale||unknown||exited||s!=null&&s.fault!=null||connectionNeedsUserAction||
-                    alive&&s.paused&&!s.manuallyPaused&&!s.recovering||unconfirmedCommand!=null||notice!=null&&!noticeIsSuccess;
+                    unconfirmedCommand!=null||noticeActionFailure;
                 PresentMiniStatus(label,message,waitingForLogin&&!alert?detail:displayedDetail,Busy,waiting,alert,canConfirm);
                 Text("AvailableValue",state==null||!state.available.HasValue?"—":state.available.Value.ToString("N0"));
                 Text("ClaimsValue",s==null?"—":s.claimsThisRun.ToString("N0"));
                 var snapshotCurrent=alive&&!history&&s.connected!=false;
-                E<FrameworkElement>("ReserveTarget").Visibility=savedMode=="brute"?Visibility.Collapsed:Visibility.Visible;
-                E<FrameworkElement>("BruteTargetBox").Visibility=savedMode=="brute"?Visibility.Visible:Visibility.Collapsed;
-                E<FrameworkElement>("BruteRateBox").Visibility=savedMode=="brute"?Visibility.Visible:Visibility.Collapsed;
-                E<FrameworkElement>("ClickerRate").Visibility=savedMode=="clicker"?Visibility.Visible:Visibility.Collapsed;
-                E<FrameworkElement>("FixedSpeed").Visibility=savedMode=="human"?Visibility.Visible:Visibility.Collapsed;
-                Text("FixedSpeed","波动慢速");
-                E<Label>("SpeedLabel").Content=savedMode=="human"?"补充方式":"补充速度（次/秒）";
-                E<Label>("ReserveLabel").Target=savedMode=="brute"?(UIElement)E<TextBox>("BruteTarget"):E<ComboBox>("ReserveTarget");
-                E<Label>("SpeedLabel").Target=savedMode=="brute"?(UIElement)E<TextBox>("BruteRate"):E<ComboBox>("ClickerRate");
                 var balanceHistory=history||s!=null&&s.connected==false||state!=null&&state.time>0&&(ReadClock()-state.time>45000||state.time>ReadClock());
                 HistoricalNumbers(s,history,balanceHistory);
                 var clock=s==null?null:s.chestTimes;
@@ -842,7 +1524,7 @@ namespace Tappo {
                     trayExit.Enabled=true;trayExit.Text="退出助手";
                 }
             } catch(Exception) {
-                Text("StatusLabel","状态未知");Text("MainMessage","无法确认后台状态");Text("DetailMessage","暂时无法读取运行记录。请勿重复启动；请导出日志。");
+                Text("StatusLabel","状态未知");ShowRunDetails("无法确认后台状态","暂时无法读取运行记录。请勿重复启动；请导出日志。");
                 PresentMiniStatus("状态未知",E<TextBlock>("MainMessage").Text,E<TextBlock>("DetailMessage").Text,false,false,true,
                     E<Button>("ResetPendingButton").Visibility==Visibility.Visible);
                 HistoricalNumbers(lastDisplayedStatus,true);Text("SnapshotLabel","上次记录 "+RecordTime(lastDisplayedStatus==null?null:lastDisplayedStatus.at));
@@ -866,11 +1548,32 @@ namespace Tappo {
             var time=E<TextBlock>(prefix+"Time");
             bool showPlaceholder=mini&&(!alive||state==null||!state.loggedIn||!valid);
             time.Text=showPlaceholder?"--:--":text;
+            var isCountdown=text.Contains(":")||showPlaceholder;
+            time.FontFamily=mini||!isCountdown?Window.FontFamily:new FontFamily("Bahnschrift");
+            time.FontSize=mini?13:isCountdown?20:13;
+            time.Foreground=(Brush)Window.Resources[mini||!isCountdown?"Muted":"Ink"];
             time.ToolTip=showPlaceholder&&text!="--:--"?text:null;
             E<Border>(prefix+"Fill").Width=Math.Max(0,E<Border>(prefix+"Track").ActualWidth*progress);
         }
+        void ShowRunDetails(string message,string detail) {
+            var heading=E<TextBlock>("MainMessage");
+            var explanation=E<TextBlock>("DetailMessage");
+            heading.Text=message;
+            explanation.Text=detail;
+            heading.Visibility=string.IsNullOrWhiteSpace(message)?Visibility.Collapsed:Visibility.Visible;
+            explanation.Visibility=string.IsNullOrWhiteSpace(detail)?Visibility.Collapsed:Visibility.Visible;
+            E<StackPanel>("RunDetails").Visibility=heading.Visibility==Visibility.Visible||explanation.Visibility==Visibility.Visible?
+                Visibility.Visible:Visibility.Collapsed;
+        }
+        static string PendingFaultText(string fault) {
+            return fault.Replace("；可核对桌宠后点击“确认并继续”。","。")
+                .Replace("；核对桌宠后点击“确认并继续”。","。");
+        }
         void Activity(Status status,string identity) {
-            activityLog.Refresh();var entries=activityLog.Recent.Take(3).ToList();
+            activityLog.Refresh();var entries=activityLog.Recent.ToList();
+            if(!ReferenceEquals(displayedLogs,activityLog.Recent))ShowLogEntries();
+            var readNotice=E<TextBlock>("LogReadNotice");
+            readNotice.Visibility=activityLog.ReadError==null?Visibility.Collapsed:Visibility.Visible;
             DateTimeOffset at;
             if(status!=null) {
                 if(!DateTimeOffset.TryParse(status.at,out at))at=DateTimeOffset.FromUnixTimeMilliseconds(ReadClock());
@@ -879,11 +1582,15 @@ namespace Tappo {
                 } else if(!status.running&&string.IsNullOrWhiteSpace(status.fault)&&(status.petClosed||status.stoppedWithoutClose))entries.Add(new ActivityRecord {at=at,message=status.petClosed?"后台和桌宠已关闭":"后台已停止，未关闭桌宠"});
             }
             if(activityLog.ReadError!=null)entries.Insert(0,new ActivityRecord {at=DateTimeOffset.FromUnixTimeMilliseconds(ReadClock()),message="运行记录暂时无法读取，请稍后重试。",error=true});
-            var shown=entries.OrderByDescending(entry=>entry.at).Take(3).ToList();var lines=shown.Select(entry=>entry.Line).ToList();
-            Text("ActivityText",string.Join("\n",lines));
-            E<FrameworkElement>("ActivityEmpty").Visibility=lines.Count==0?Visibility.Visible:Visibility.Collapsed;
+            var shown=entries.OrderByDescending(entry=>entry.at).ToArray();
+            var list=E<ItemsControl>("ActivityRecords");
+            var current=list.ItemsSource as ActivityRecord[];
+            if(current==null||current.Length!=shown.Length||current.Where((entry,index)=>entry.at!=shown[index].at||entry.message!=shown[index].message).Any())
+                list.ItemsSource=shown;
+            E<FrameworkElement>("ActivityEmpty").Visibility=shown.Length==0?Visibility.Visible:Visibility.Collapsed;
         }
-        public void Render(string path,int width=880,int height=846) {
+        public void Render(string path,int width=1000,int height=640) {
+            UpdateInstanceDots();
             var surface=E<Border>("RootSurface");Refresh();surface.Measure(new Size(width,height));surface.Arrange(new Rect(0,0,width,height));surface.UpdateLayout();Refresh();surface.UpdateLayout();
             var image=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);image.Render(surface);
             var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
@@ -898,7 +1605,7 @@ namespace Tappo {
             finally {DisposeResources();}
         }
         void DisposeResources() {
-            diagnostics.Dispose();
+            foreach(var view in views.Values)view.diagnostics.Dispose();
             if(releaseNotesDialog!=null)releaseNotesDialog.Window.Close();
             if(releaseNotes!=null){releaseNotes.Dispose();releaseNotes=null;}
             if(timer!=null) timer.Stop();if(tray!=null) {tray.Visible=false;tray.Dispose();} if(menu!=null) menu.Dispose();if(icon!=null) icon.Dispose();

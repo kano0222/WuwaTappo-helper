@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using Microsoft.Win32;
 
 namespace Tappo {
@@ -21,6 +23,15 @@ namespace Tappo {
             };
         }
         internal bool Enabled {get{return string.Equals(ReadValue(),Command,StringComparison.OrdinalIgnoreCase);}}
+        internal void MigrateLegacy(IEnumerable<LogonStartup> entries,bool allowEnable=true) {
+            var legacy=entries.Where(entry=>entry.Name!=Name&&entry.Enabled).ToArray();
+            if(legacy.Length==0)return;
+            if(allowEnable&&!Enabled) {
+                if(ReadValue()!=null)throw new InvalidOperationException("助手全局启动项已被占用。");
+                SetEnabled(true);
+            }
+            foreach(var entry in legacy)if(entry.Enabled)entry.SetEnabled(false);
+        }
         internal void SetEnabled(bool enabled) {
             if(enabled&&Command.Length>260)throw new InvalidOperationException("助手路径过长，无法设置开机自启，请移到较短的目录后重试。");
             WriteValue(enabled?Command:null);

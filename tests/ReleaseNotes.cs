@@ -57,9 +57,9 @@ namespace Tappo {
                     panel.AutoRunOnOpen().GetAwaiter().GetResult();
                     Check(panel.ReleaseNotesWindow!=null&&panel.ReleaseNotesWindow.IsVisible&&panel.Window.IsVisible,"startup did not keep release notes visible");
                     var notesHandle=new WindowInteropHelper(panel.ReleaseNotesWindow).Handle;
-                    panel.E<Button>("TrayButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Check(!panel.Window.IsVisible&&panel.ReleaseNotesWindow!=null&&!IsWindowVisible(notesHandle),"tray shortcut did not hide both windows");
-                    Check(store.Read<ReleaseNotesRead>("release-notes-read.json").version=="0.2.1","tray shortcut marked release notes read");
+                    panel.E<Button>("CloseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(!panel.Window.IsVisible&&panel.ReleaseNotesWindow!=null&&!IsWindowVisible(notesHandle),"close-to-tray did not hide both windows");
+                    Check(store.Read<ReleaseNotesRead>("release-notes-read.json").version=="0.2.1","close-to-tray marked release notes read");
                     panel.Show();
                     Check(panel.Window.IsVisible&&IsWindowVisible(notesHandle),"tray restore lost unread release notes");
                     using(var second=new Panel(new RuntimeStore(Path.Combine(root,"instance"),"fixture",root),true)) {

@@ -37,8 +37,8 @@ namespace Tappo {
             try {
                 if(args.Length==1&&args[0]=="--worker") {
                     var appPath=Platform.LoadPath(store);
-                    var worker=new Worker(store,async()=>{await Platform.EnsureDebugSession(store,appPath).ConfigureAwait(false);return await AppClient.Connect(appPath:appPath).ConfigureAwait(false);},
-                        client=>Platform.ClosePet(client,appPath),Task.Delay,()=>RuntimeStore.Now,async()=>await AppClient.Connect(5000,appPath).ConfigureAwait(false),()=>Platform.EnsureDebugSession(store,appPath));
+                    var worker=new Worker(store,async()=>{await Platform.EnsureDebugSession(store,appPath,allowRestart:true).ConfigureAwait(false);return await ConnectInstance(store,appPath,25000).ConfigureAwait(false);},
+                        client=>Platform.ClosePet(client,appPath),Task.Delay,()=>RuntimeStore.Now,async()=>await ConnectInstance(store,appPath,5000).ConfigureAwait(false),()=>Platform.EnsureDebugSession(store,appPath));
                     using(Instances.Acquire(appPath)) return worker.Run().GetAwaiter().GetResult();
                 }
                 if(args.Length==2&&args[0]=="--probe") {Probe(args[1],store).GetAwaiter().GetResult();return 0;}
@@ -54,9 +54,10 @@ namespace Tappo {
                 }
                 var render=args.Length==2&&args[0]=="--render";
                 if(args.Length>0&&!render) throw new InvalidOperationException("不支持的启动参数。");
-                using(var panel=new Panel(store)) {
+                using(var panel=new Panel(store,managed:!render)) {
                     if(render) {panel.Render(Path.GetFullPath(args[1]));return 0;}
                     if(!panel.ClaimInstance()) return 0;
+                    panel.MigrateStartup();
                     panel.AutoCheckUpdates=true;
                     panel.AutoShowReleaseNotes=true;
                     var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
@@ -75,6 +76,13 @@ namespace Tappo {
                 if(!headless) MessageBox.Show(error.Message,"Wuwa Tappo · 后台助手",MessageBoxButton.OK,MessageBoxImage.Error);
                 return 1;
             }
+        }
+        static async Task<AppClient> ConnectInstance(RuntimeStore store,string path,int waitMs) {
+            var client=await AppClient.Connect(waitMs,path).ConfigureAwait(false);
+            try {
+                Instances.VerifyConnectionPath(store,path);
+                return client;
+            } catch {client.Dispose();throw;}
         }
         static async Task Probe(string output,RuntimeStore store) {
             using(var client=await AppClient.Connect(appPath:Platform.LoadPath(store)).ConfigureAwait(false)) {

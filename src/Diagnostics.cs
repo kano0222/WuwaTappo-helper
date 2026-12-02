@@ -304,6 +304,7 @@ namespace Tappo {
                     limits="No dumps, credentials, account state or personal paths. A missing heartbeat cannot establish the underlying cause. Power events/gaps are evidence, not proof of sleep causing a failure."});
             }
         }
+        internal bool Finished {get{return thread==null||!thread.IsAlive;}}
         public void Dispose() {
             if(stopping)return;
             store.DiagnosticEvent-=logSink;try {SystemEvents.PowerModeChanged-=PowerChanged;}catch { }

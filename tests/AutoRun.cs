@@ -24,6 +24,10 @@ namespace Tappo {
                     if(!process.WaitForExit(10000)||process.ExitCode!=0)throw new Exception("auto-run pet metadata fixture did not compile");
                 }
                 Check(Platform.ValidPath(pet),"fixture path is invalid");
+                RegionPathReplacement(root,pet);
+                InstanceAdditionForm(root,pet);
+                InstanceRemoval(root,pet);
+                FreshManagedDiscovery(root,pet);
                 LauncherConflict(root,pet);
                 ControlSession(root);
                 var freshRoot=Path.Combine(root,"first-open");Directory.CreateDirectory(freshRoot);
@@ -53,8 +57,8 @@ namespace Tappo {
                     Check(panel.E<CheckBox>("AutoRunCheckBox").IsChecked==false&&!store.Read<Preference>("preferences.json").autoRun&&calls==0,"tray toggle did not save, update panel or started immediately");
                     panel.TrayAutoRun.PerformClick();
                     Check(panel.E<CheckBox>("AutoRunCheckBox").IsChecked==true&&panel.TrayAutoRun.Checked&&calls==0,"tray toggle did not enable panel without running");
-                    panel.E<ListBox>("ModeSelector").SelectedIndex=2;
-                    Check(store.Read<Preference>("preferences.json").autoRun&&store.Read<Preference>("preferences.json").mode=="human","mode change lost auto-run");
+                    panel.E<ComboBox>("ReserveTarget").SelectedIndex=1;
+                    Check(store.Read<Preference>("preferences.json").autoRun&&store.Read<Preference>("preferences.json").mode==Preference.UnifiedMode,"changing the reserve target lost auto-run");
                     Check(!store.Exists("control.json"),"saving settings wrote a worker command");
                 }
                 using(var panel=new Panel(store,true)) {
@@ -64,7 +68,8 @@ namespace Tappo {
                     panel.AutoRunOnOpen().GetAwaiter().GetResult();panel.AutoRunOnOpen().GetAwaiter().GetResult();
                     Check(calls==1&&command=="start","opening did not start once or reopening from tray ran again");
                     panel.SetAutoRun(false);var settings=store.Read<Preference>("preferences.json");
-                    Check(!settings.autoRun&&settings.mode=="human"&&settings.reserveTarget==2000&&settings.clickerRate==100,"toggle overwrote mode parameters");
+                    Check(!settings.autoRun&&settings.mode==Preference.UnifiedMode&&settings.reserveTarget==5000&&settings.clickerRate==100,
+                        "auto-run overwrote the replenishment parameters");
                 }
                 foreach(var scenario in new[]{"running","paused","pending","stale","failure","disconnected","fault","retry"}) {
                     store.Write("preferences.json",new Preference {mode="clicker",autoRun=true});
@@ -95,13 +100,178 @@ namespace Tappo {
                 using(var panel=new Panel(missing,true)) {
                     int calls=0;panel.DispatchOverride=action=>calls++;panel.AutoRunOnOpen().GetAwaiter().GetResult();
                     panel.InitializeTray();
-                    Check(calls==0&&panel.E<TextBlock>("DetailMessage").Text.Contains("请先选择桌宠程序"),"missing path opened selection or started a worker");
+                    Check(calls==0&&panel.E<TextBlock>("PageNotice").Text.Contains("请先选择桌宠程序"),"missing path opened selection or started a worker");
                     File.Delete(missing.FilePath("preferences.json"));Directory.CreateDirectory(missing.FilePath("preferences.json"));
                     panel.TrayAutoRun.PerformClick();
-                    Check(panel.E<CheckBox>("AutoRunCheckBox").IsChecked==true&&panel.TrayAutoRun.Checked&&panel.E<TextBlock>("DetailMessage").Text.Contains("未能保存"),"failed settings write changed a switch");
+                    Check(panel.E<CheckBox>("AutoRunCheckBox").IsChecked==true&&panel.TrayAutoRun.Checked&&panel.E<TextBlock>("PageNotice").Text.Contains("未能保存"),"failed settings write changed a switch");
                 }
                 return checks;
             } finally {Directory.Delete(root,true);}
+        }
+        static void FreshManagedDiscovery(string root,string pet) {
+            var install=new RuntimeStore(Path.Combine(root,"managed-first-open"));
+            File.Copy(pet,Path.Combine(install.Root,"WuwaTappo.exe"));
+            using(var panel=new Panel(install,preview:true,managed:true)) {
+                var button=panel.E<Button>("StartButton");
+                Check((string)button.Content=="选择程序"&&button.IsEnabled,"fresh managed overview has no direct picker");
+                var discovery=panel.DiscoverManagedOnOpen();
+                var frame=new DispatcherFrame();
+                discovery.ContinueWith(_=>panel.Window.Dispatcher.BeginInvoke(new Action(()=>frame.Continue=false)));
+                Dispatcher.PushFrame(frame);discovery.GetAwaiter().GetResult();
+                Check(Platform.ValidPath(Instances.SavedPath(install.Root))&&(string)button.Content=="启动后台"&&button.IsEnabled&&
+                    panel.E<StackPanel>("InstanceTabs").Visibility==Visibility.Visible&&panel.E<Button>("AddInstanceButton").Visibility==Visibility.Visible,
+                    "first-open discovery did not activate the default profile and show its add entry");
+                string action=null;panel.DispatchOverride=next=>action=next;
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(action=="start","first-open discovery did not reach the normal start action");
+            }
+        }
+        static void InstanceAdditionForm(string root,string pet) {
+            var install=new RuntimeStore(Path.Combine(root,"instance-addition-form"));
+            var first=Path.Combine(install.Root,"WuwaTappo.exe");
+            var second=Path.Combine(install.Root,"other","WuwaTappo.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(second));
+            File.Copy(pet,first);File.Copy(pet,second);
+            Platform.SavePath(install,first);
+            using(var panel=new Panel(install,preview:true,managed:true)) {
+                panel.Window.ShowActivated=false;panel.Window.ShowInTaskbar=false;panel.Window.Opacity=0;
+                panel.Window.Show();
+                var shade=panel.E<Border>("ModalShade");
+                foreach(bool add in new[]{false,true}) {
+                    var dialog=ConfirmationDialog.ForAddition(panel.Window,Instances.NextName(Instances.Managed(install)[0].name),second,
+                        _=>second,(name,path)=>Instances.Add(install,path,name));
+                    bool stayedOpen=false,styled=false;
+                    dialog.Window.ContentRendered+=(s,e)=>dialog.Window.Dispatcher.BeginInvoke(new Action(()=>{
+                        var fieldStyle=panel.Window.FindResource("RoundedFieldFrame");
+                        styled=shade.Visibility==Visibility.Visible&&
+                            ((Border)dialog.Window.FindName("AdditionNameFrame")).Style==fieldStyle&&
+                            ((Border)dialog.Window.FindName("AdditionPathFrame")).Style==fieldStyle;
+                        if(!add) {dialog.SecondaryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
+                        var pathInput=(TextBox)dialog.Window.FindName("NewInstancePath");
+                        pathInput.Text=@"C:\Games\WuwaTappo\WuwaTappo.exe";
+                        Tests.RenderConfirmation(dialog.Window,"add-instance-dialog.png");
+                        Tests.RenderConfirmation(dialog.Window,"add-instance-shaded.png",panel.Window);
+                        pathInput.Text=first;
+                        dialog.PrimaryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        stayedOpen=dialog.Window.IsVisible&&Instances.Managed(install).Length==1;
+                        ((TextBox)dialog.Window.FindName("NewInstanceName")).Text="第二个桌宠";
+                        pathInput.Text=second;
+                        dialog.PrimaryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        if(dialog.Window.IsVisible)dialog.Window.Close();
+                    }));
+                    var result=dialog.Show();
+                    var entries=Instances.Managed(install);
+                    Check(styled&&shade.Visibility==Visibility.Collapsed,"addition form lost shared field styling or modal shade was not restored");
+                    Check(add?result==ConfirmationChoice.Primary&&stayedOpen&&entries.Length==2&&entries[1].name=="第二个桌宠":
+                        result==ConfirmationChoice.Cancel&&entries.Length==1&&!Directory.Exists(install.FilePath("instances")),
+                        "addition form committed on cancel, accepted a duplicate path or lost the entered name");
+                }
+            }
+        }
+        static void InstanceRemoval(string root,string pet) {
+            var install=new RuntimeStore(Path.Combine(root,"instance-removal"));
+            var firstPath=Path.Combine(install.Root,"WuwaTappo.exe");
+            var secondPath=Path.Combine(install.Root,"other","WuwaTappo.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(secondPath));
+            File.Copy(pet,firstPath);File.Copy(pet,secondPath);
+            Platform.SavePath(install,firstPath);
+            install.Write("preferences.json",new Preference {mode=Preference.UnifiedMode,autoRun=true,reserveTarget=5000});
+            var reward=new RewardDetails {assetName="fixture",assetType="emote",rarity="rare"};
+            new ClaimHistory(install,firstPath).Record(ClaimEntry.FromReceipt("retained-history",RuntimeStore.Now,reward));
+            using(var panel=new Panel(install,preview:true,managed:true)) {
+                panel.InitializeTray();
+                panel.AddInstance(secondPath);
+                var second=Instances.Managed(install)[1].Open(install);
+                Check(panel.E<Button>("AddInstanceButton").Visibility==Visibility.Collapsed&&
+                    panel.E<Button>("RemoveFirstInstance").Visibility==Visibility.Visible&&
+                    (string)panel.E<Button>("FirstInstanceTab").Tag==""&&(string)panel.E<Button>("SecondInstanceTab").Tag==second.InstanceId,
+                    "dual-instance tabs changed order or still offer a third instance");
+                panel.SelectInstance("");
+                panel.RemoveSelectedInstance(name=>false,second.InstanceId).GetAwaiter().GetResult();
+                Check(panel.E<TextBlock>("AppPathText").Text==firstPath,"canceling removal of another tab changed selection");
+                var status=new Status {running=true,pid=Process.GetCurrentProcess().Id,at=DateTimeOffset.UtcNow.ToString("o")};
+                panel.ReadStatus=()=>status;
+                int stops=0;
+                panel.DispatchOverride=action=>{
+                    Check(action=="stop-background","instance removal requested closure of the pet");
+                    stops++;status.running=false;
+                };
+                panel.RemoveSelectedInstance(name=>false).GetAwaiter().GetResult();
+                Check(Instances.Managed(install).Length==2&&stops==0,"canceled deletion changed the instance or stopped its worker");
+                install.Write("pending.json",new Journal {id="keep-pending"});
+                panel.RemoveSelectedInstance(name=>true).GetAwaiter().GetResult();
+                Check(Instances.Managed(install).Length==2&&stops==0&&install.Read<Journal>("pending.json").id=="keep-pending",
+                    "deletion bypassed pending confirmation");
+                install.ClearPending();
+                install.Write("global-startup-choice.json",false);
+                install.Log("removed-fixture");
+                Directory.CreateDirectory(install.FilePath("history"));
+                var archived="history/pending-20261201T120000000Z-"+Guid.NewGuid().ToString("N")+".json";
+                File.WriteAllText(install.FilePath(archived),"{}");
+                second.Log("other-fixture");
+                new ClaimHistory(second,secondPath).Record(ClaimEntry.FromReceipt("other-ledger",RuntimeStore.Now,reward));
+                using(var hold=new FileStream(install.FilePath("events.jsonl"),FileMode.Open,FileAccess.Read,FileShare.Read)) {
+                    panel.RemoveSelectedInstance(name=>name=="桌宠 1").GetAwaiter().GetResult();
+                    Check(Instances.Managed(install).Length==2&&Instances.SavedPath(install.Root)==firstPath&&install.Exists("preferences.json"),
+                        "failed deletion did not restore staged files");
+                }
+                panel.RemoveSelectedInstance(name=>name=="桌宠 1").GetAwaiter().GetResult();
+                Check(Instances.Managed(install).Single().id==second.InstanceId&&stops==1&&!panel.TrayAutoRun.Checked&&
+                    panel.E<StackPanel>("InstanceTabs").Visibility==Visibility.Visible&&panel.E<Button>("MiniSecondInstanceTab").Tag==null&&
+                    (string)panel.E<Button>("FirstInstanceTab").Tag==second.InstanceId&&
+                    panel.E<Button>("SecondInstanceTab").Visibility==Visibility.Collapsed&&
+                    panel.E<Button>("RemoveFirstInstance").Visibility==Visibility.Collapsed&&
+                    panel.E<Button>("AddInstanceButton").Visibility==Visibility.Visible&&!Instances.PathTaken(install,second,firstPath),
+                    "deleting the default instance did not leave a clean, usable single-instance panel");
+                panel.RemoveSelectedInstance(name=>true).GetAwaiter().GetResult();
+                Check(Instances.Managed(install).Length==1,"deletion removed the last instance");
+                Check(Instances.SavedPath(install.Root)==null&&!install.Exists("preferences.json")&&!install.Exists("events.jsonl")&&
+                    !File.Exists(install.FilePath(archived))&&install.Exists("global-startup-choice.json")&&
+                    !install.Exists(ClaimHistory.FileName(install,firstPath))&&new ClaimHistory(second,secondPath).Read().receipts.Single().reward.assetName=="fixture"&&
+                    second.Exists("events.jsonl")&&File.Exists(firstPath),"deletion left instance data or affected a different ownership scope");
+                panel.AddInstance(firstPath);
+                var entries=Instances.Managed(install);
+                var added=entries[1].Open(install);
+                Check(entries.Length==2&&entries[1].id!=""&&entries[1].name=="桌宠 1"&&!panel.TrayAutoRun.Checked&&
+                    !added.Exists("preferences.json")&&new ClaimHistory(added,firstPath).Total==0&&File.Exists(firstPath),
+                    "re-adding a deleted path inherited old instance settings or history");
+                RuntimeStore.AtomicWrite(Path.Combine(added.Root,"config.local.json"),
+                    new Settings {appPath=firstPath,claimHistoryId=Instances.Key(secondPath)});
+                panel.RemoveSelectedInstance(name=>true).GetAwaiter().GetResult();
+                Check(Instances.Managed(install).Single().id==second.InstanceId&&new ClaimHistory(second,secondPath).Total==1,
+                    "deleting the second tab removed a ledger still owned by the first");
+            }
+        }
+        static void RegionPathReplacement(string root,string pet) {
+            var install=new RuntimeStore(Path.Combine(root,"region-paths"));
+            var oldPath=Path.Combine(install.Root,"original","WuwaTappo.exe");
+            var newPath=Path.Combine(install.Root,"replacement","WuwaTappo.exe");
+            foreach(var path in new[]{oldPath,newPath}) {
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                File.Copy(pet,path);
+            }
+            var domestic=Instances.Open(install.Root,Instances.Key(oldPath));
+            Platform.SavePath(domestic,oldPath);
+            install.Write("instance-regions.json",new System.Collections.Generic.Dictionary<string,string>{{"cn-cn-prod",domestic.InstanceId}});
+            var journal=new Journal {id="keep-current"};
+            domestic.Write("pending.json",journal);
+            try {
+                Instances.ReplacePath(install,domestic,newPath);
+                throw new Exception("accepted a path change with an unresolved operation");
+            } catch(InvalidOperationException error) {if(!error.Message.Contains("待确认"))throw;}
+            Check(Instances.SavedPath(domestic.Root)==oldPath&&domestic.Read<Journal>("pending.json").id==journal.id&&
+                Instances.Managed(install).Length==1,"rejected path change altered the original binding or pending operation");
+            domestic.ClearPending();
+            new ClaimHistory(domestic,oldPath).Record("keep-claim");
+            Instances.ReplacePath(install,domestic,newPath);
+            var international=Instances.Add(install,oldPath);
+            Check(Instances.SavedPath(domestic.Root)==newPath&&Instances.SavedPath(international.Root)==oldPath&&
+                domestic.InstanceId!=international.InstanceId&&new ClaimHistory(domestic,newPath).Total==1&&
+                new ClaimHistory(international,oldPath).Total==0,"the old directory hash blocked reuse or shared claim history");
+            Instances.Rename(install,international,"日常");
+            var entries=Instances.Managed(new RuntimeStore(install.Root));
+            Check(entries.Length==2&&entries[0].id==domestic.InstanceId&&entries[0].name=="桌宠 1"&&
+                entries[1].id==international.InstanceId&&entries[1].name=="日常","rename changed persistent instance order or identity");
         }
         static void ControlSession(string root) {
             var store=new RuntimeStore(Path.Combine(root,"control-session"));
@@ -176,6 +346,11 @@ namespace Tappo {
                     panel.Window.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
                     Check(panel.Window.IsVisible&&panel.Window.ShowInTaskbar,"startup update check hid the panel: "+scenario);
                     if(available) {
+                        if(!mini) {
+                            Check(panel.E<FrameworkElement>("UpdateAvailableBadge").IsVisible,"overview does not indicate a new version");
+                            panel.E<ListBox>("Navigation").SelectedValue="GlobalSettingsPage";
+                            panel.Window.UpdateLayout();
+                        }
                         var button=panel.E<Button>(mini?"MiniUpdateButton":"UpdateButton");
                         Check(button.IsVisible&&button.IsEnabled&&button.Content.ToString().Contains("下载新版"),"new version action is not visible: "+scenario);
                         if(mini) {
