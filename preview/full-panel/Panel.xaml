@@ -1,0 +1,685 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Wuwa Tappo Helper · 布局预览" Width="1000" Height="640"
+        WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="NoResize"
+        AllowsTransparency="True" Background="Transparent" FontFamily="Microsoft YaHei UI" FontSize="14"
+        UseLayoutRounding="True">
+  <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <!-- The preview launcher loads the resources from src/Panel.xaml here. -->
+        <ResourceDictionary/>
+      </ResourceDictionary.MergedDictionaries>
+      <SolidColorBrush x:Key="Line" Color="#EAE5DE"/>
+      <Style x:Key="OverviewCard" TargetType="Border" BasedOn="{StaticResource Card}">
+        <Setter Property="Padding" Value="17,14"/>
+      </Style>
+      <Style x:Key="Heading" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      </Style>
+      <Style x:Key="TimeLabel" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+        <Setter Property="FontFamily" Value="Bahnschrift"/>
+        <Setter Property="HorizontalAlignment" Value="Right"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+      </Style>
+      <Style x:Key="FormLabel" TargetType="Label">
+        <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Padding" Value="0"/>
+      </Style>
+      <Style x:Key="EditableParameter" TargetType="ComboBox" BasedOn="{StaticResource ParameterSelect}">
+        <Setter Property="IsEditable" Value="True"/>
+        <Setter Property="IsTextSearchEnabled" Value="False"/>
+        <Setter Property="ToolTip" Value="选择预设值或直接输入"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+          <Grid>
+            <Border x:Name="SelectSurface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="8"/>
+            <TextBox x:Name="PART_EditableTextBox" Margin="{TemplateBinding Padding}" BorderThickness="0" Padding="0"
+                     Background="Transparent" Foreground="{TemplateBinding Foreground}" VerticalContentAlignment="Center"/>
+            <Path Data="M0 0 L4 4 L8 0" Stroke="#716557" StrokeThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" IsHitTestVisible="False"/>
+            <ToggleButton Width="29" HorizontalAlignment="Right" Focusable="False" ClickMode="Press" Background="Transparent" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+              <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="Transparent"/></ControlTemplate></ToggleButton.Template>
+            </ToggleButton>
+            <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="None" VerticalOffset="4">
+              <Border Background="#FFFEFB" BorderBrush="#D8A55D" BorderThickness="1" CornerRadius="9" Padding="3" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" CanContentScroll="True" FocusVisualStyle="{x:Null}">
+                  <ItemsPresenter/>
+                </ScrollViewer>
+              </Border>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SelectSurface" Property="Background" Value="#F1EDE6"/><Setter TargetName="SelectSurface" Property="BorderBrush" Value="#D8A55D"/></Trigger>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SelectSurface" Property="BorderBrush" Value="#D8A55D"/></Trigger>
+            <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="SelectSurface" Property="BorderBrush" Value="#CA9249"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.38"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+      </Style>
+      <Style x:Key="LogTool" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Margin" Value="3,0,0,0"/>
+        <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+      </Style>
+      <Style x:Key="LogToolIcon" TargetType="Path">
+        <Setter Property="Width" Value="17"/>
+        <Setter Property="Height" Value="17"/>
+        <Setter Property="Stroke" Value="#5F5549"/>
+        <Setter Property="StrokeThickness" Value="1.5"/>
+        <Setter Property="StrokeStartLineCap" Value="Round"/>
+        <Setter Property="StrokeEndLineCap" Value="Round"/>
+        <Setter Property="StrokeLineJoin" Value="Round"/>
+      </Style>
+      <Style x:Key="LogMetadata" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+        <Setter Property="FontFamily" Value="Consolas"/>
+        <Setter Property="Margin" Value="0,2,8,0"/>
+      </Style>
+      <Style x:Key="RecordScroll" TargetType="ScrollViewer">
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+        <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+        <Setter Property="Padding" Value="0,0,5,0"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ScrollViewer">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}"
+                                        Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Orientation="Vertical" Width="8" MinWidth="0"
+                           Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}"
+                           Value="{TemplateBinding VerticalOffset}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+              </Grid>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <Style x:Key="RecordTab" TargetType="TabItem">
+        <Setter Property="Height" Value="32"/>
+        <Setter Property="Margin" Value="0,0,5,0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="TabItem">
+              <Border x:Name="TabSurface" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
+                      CornerRadius="8" Padding="10,0">
+                <TextBlock x:Name="TabLabel" Text="{TemplateBinding Header}" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="TabSurface" Property="Background" Value="#F0EBE2"/>
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                  <Setter TargetName="TabSurface" Property="Background" Value="#F6E8D2"/>
+                  <Setter TargetName="TabSurface" Property="BorderBrush" Value="#E8D0AB"/>
+                  <Setter TargetName="TabLabel" Property="Foreground" Value="#6E481F"/>
+                  <Setter TargetName="TabLabel" Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <Style x:Key="NavItem" TargetType="ListBoxItem">
+        <Setter Property="Height" Value="42"/>
+        <Setter Property="Margin" Value="0,0,0,5"/>
+        <Setter Property="Foreground" Value="#5F5549"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ListBoxItem">
+              <Border x:Name="NavSurface" Background="Transparent" CornerRadius="9" BorderThickness="1" BorderBrush="Transparent" Padding="10,0">
+                <ContentPresenter VerticalAlignment="Center"/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="NavSurface" Property="Background" Value="#F0EBE2"/>
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                  <Setter TargetName="NavSurface" Property="Background" Value="#F6E8D2"/>
+                  <Setter TargetName="NavSurface" Property="BorderBrush" Value="#E8D0AB"/>
+                  <Setter Property="Foreground" Value="#6E481F"/>
+                  <Setter Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <Style x:Key="NavIcon" TargetType="Path">
+        <Setter Property="Width" Value="16"/>
+        <Setter Property="Height" Value="16"/>
+        <Setter Property="Margin" Value="0,0,9,0"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="Stretch" Value="Uniform"/>
+        <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+        <Setter Property="StrokeThickness" Value="1.35"/>
+        <Setter Property="StrokeStartLineCap" Value="Round"/>
+        <Setter Property="StrokeEndLineCap" Value="Round"/>
+        <Setter Property="StrokeLineJoin" Value="Round"/>
+      </Style>
+      <Style x:Key="InstanceTab" TargetType="ListBoxItem">
+        <Setter Property="Width" Value="94"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="Margin" Value="0,0,7,0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ListBoxItem">
+              <Border x:Name="InstanceSurface" Background="#FFFEFC" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <Ellipse x:Name="InstanceDot" Width="7" Height="7" Fill="#A59B8F" Margin="0,0,8,0"/>
+                  <ContentPresenter VerticalAlignment="Center"/>
+                </StackPanel>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="Tag" Value="cn"><Setter TargetName="InstanceDot" Property="Fill" Value="#64906B"/></Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="InstanceSurface" Property="Background" Value="#F0EBE2"/></Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                  <Setter TargetName="InstanceSurface" Property="Background" Value="#F6E8D2"/>
+                  <Setter TargetName="InstanceSurface" Property="BorderBrush" Value="#E4C797"/>
+                  <Setter Property="Foreground" Value="#6E481F"/>
+                  <Setter Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <Geometry x:Key="ChestIcon">M2,7 V5 Q2,3 4,3 H12 Q14,3 14,5 V7 M2,7 H14 V13 H2 Z M7,7 H9 V10 H7 Z</Geometry>
+      <DataTemplate x:Key="RecentRewardTemplate">
+        <Border Height="34" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+          <Grid>
+            <Border Width="29" Height="29" Background="#F6E8D2" CornerRadius="8" HorizontalAlignment="Left">
+              <Path Data="{StaticResource ChestIcon}" Width="16" Height="16" Stretch="Uniform" Stroke="#98652D" StrokeThickness="1.3" StrokeLineJoin="Round"/>
+            </Border>
+            <TextBlock Text="{Binding Name}" Foreground="{Binding NameColor}" VerticalAlignment="Center"
+                       Margin="40,0,126,0" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="{Binding AcquiredAt, StringFormat={}{0:yyyy-MM-dd HH:mm}}" Style="{StaticResource TimeLabel}"/>
+          </Grid>
+        </Border>
+      </DataTemplate>
+      <DataTemplate x:Key="RewardTableRow">
+        <Border Height="34" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="10,0">
+          <Grid VerticalAlignment="Center">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="132"/><ColumnDefinition Width="*"/><ColumnDefinition Width="174"/></Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Type}" Foreground="{StaticResource Muted}"/>
+            <TextBlock Grid.Column="1" Text="{Binding Name}" Foreground="{Binding NameColor}"/>
+            <TextBlock Grid.Column="2" Text="{Binding AcquiredAt, StringFormat={}{0:yyyy-MM-dd HH:mm}}"
+                       Foreground="{StaticResource Muted}" FontFamily="Bahnschrift"/>
+          </Grid>
+        </Border>
+      </DataTemplate>
+    </ResourceDictionary>
+  </Window.Resources>
+
+  <Border Background="#F7F6F2" BorderBrush="#DDD7CE" BorderThickness="1" CornerRadius="18">
+    <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="51"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+      <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+        <DockPanel Margin="17,0,11,0" LastChildFill="True">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <Button x:Name="ViewModeButton" Style="{StaticResource ToolbarButton}" Height="30" Margin="0,0,4,0"
+                    AutomationProperties.Name="切换到迷你模式" ToolTip="迷你模式">
+              <Path Data="{StaticResource ShrinkWindowIcon}" Width="14" Height="14" Stretch="Uniform" Stroke="#5F5549" StrokeThickness="1.5"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+            </Button>
+            <Button x:Name="TrayButton" Style="{StaticResource ToolbarButton}" Height="30" Margin="0,0,4,0"
+                    AutomationProperties.Name="收起到托盘" ToolTip="收起到托盘" ContentTemplate="{StaticResource TrayIcon}"/>
+            <Button x:Name="Minimize" Content="—" Width="38" Height="30" Padding="0" BorderThickness="0" Background="Transparent"
+                    AutomationProperties.Name="最小化" ToolTip="最小化"/>
+            <Button x:Name="Close" Content="×" Width="38" FontSize="20" Height="30" Padding="0" BorderThickness="0" Background="Transparent"
+                    AutomationProperties.Name="选择退出助手或最小化到托盘" ToolTip="选择退出助手或最小化到托盘"/>
+          </StackPanel>
+          <Grid x:Name="TitleGrip" Background="Transparent">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+              <Image x:Name="AppIcon" Width="22" Height="22" Margin="0,0,9,0"/>
+              <TextBlock Text="Wuwa Tappo Helper" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Grid>
+        </DockPanel>
+      </Border>
+
+      <Grid Grid.Row="1">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="152"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Border Background="#F2EFE8" BorderBrush="#E7E1D7" BorderThickness="0,0,1,0" CornerRadius="0,0,0,17"/>
+        <Grid Margin="12,16,12,15">
+          <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <ListBox x:Name="Navigation" Background="Transparent" BorderThickness="0" Padding="0"
+                   ItemContainerStyle="{StaticResource NavItem}" AutomationProperties.Name="功能导航"
+                   ScrollViewer.VerticalScrollBarVisibility="Disabled" SelectedValuePath="Tag">
+          <ListBoxItem Tag="Overview" IsSelected="True">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="M2,3 H16 V15 H2 Z M2,7 H16 M8,7 V15" Style="{StaticResource NavIcon}"/>
+              <TextBlock Text="运行总览" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem Tag="ActivityPage">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="M4,2 H14 V16 H4 Z M7,6 H11 M7,9 H11 M7,12 H11" Style="{StaticResource NavIcon}"/>
+              <TextBlock Text="运行记录" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem Tag="HarvestPage">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="M2,15 H16 M4,12 V8 M9,12 V4 M14,12 V6" Style="{StaticResource NavIcon}"/>
+              <TextBlock Text="收获统计" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+            </StackPanel>
+          </ListBoxItem>
+          <ListBoxItem Tag="SettingsPage">
+            <StackPanel Orientation="Horizontal">
+              <Path Data="M7,2 H11 L12,4 L14,4 L16,7 L15,9 L16,11 L14,14 H12 L11,16 H7 L6,14 H4 L2,11 L3,9 L2,7 L4,4 H6 Z M11,9 A2,2 0 1 0 7,9 A2,2 0 1 0 11,9" Style="{StaticResource NavIcon}"/>
+              <TextBlock Text="设置" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
+            </StackPanel>
+          </ListBoxItem>
+          </ListBox>
+          <StackPanel Grid.Row="1" Margin="10,0,8,0">
+            <Border Height="1" Background="#E4DCD0" Margin="0,0,0,10"/>
+            <CheckBox x:Name="AppStartup" Content="开机自启" Height="26" HorizontalAlignment="Left" Margin="-9,0,0,6"
+                      Template="{StaticResource FooterToggleTemplate}" Foreground="{StaticResource Muted}" Cursor="Hand"
+                      ToolTip="登录 Windows 后启动助手"/>
+            <TextBlock Text="问题反馈" Foreground="{StaticResource Muted}" Margin="0,0,0,6"/>
+            <TextBlock Text="v0.3.2" FontFamily="Bahnschrift" FontSize="12" Foreground="{StaticResource Muted}"/>
+          </StackPanel>
+        </Grid>
+
+        <Grid Grid.Column="1" Margin="17,14,17,16">
+          <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <Border BorderBrush="#E4DCD0" BorderThickness="0,0,0,1"/>
+          <ListBox x:Name="InstanceTabs" VerticalAlignment="Top" HorizontalAlignment="Left" SelectedIndex="0"
+                   ItemContainerStyle="{StaticResource InstanceTab}" SelectedValuePath="Tag" AutomationProperties.Name="实例">
+            <ListBox.Template><ControlTemplate TargetType="ListBox"><ItemsPresenter/></ControlTemplate></ListBox.Template>
+            <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+            <ListBoxItem Tag="cn" Content="国服" ToolTip="国服运行中"/>
+            <ListBoxItem Tag="global" Content="国际服" ToolTip="国际服尚未配置"/>
+          </ListBox>
+
+          <Grid x:Name="Overview" Grid.Row="1" Margin="0,13,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="49*"/><ColumnDefinition Width="13"/><ColumnDefinition Width="51*"/></Grid.ColumnDefinitions>
+            <Grid>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/><RowDefinition Height="12"/>
+                <RowDefinition Height="Auto"/><RowDefinition Height="12"/><RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+              </Grid.RowDefinitions>
+              <Border Style="{StaticResource OverviewCard}" Padding="17,11">
+                <StackPanel>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                      <Ellipse Width="7" Height="7" Fill="#64906B" Margin="0,0,7,0"/>
+                      <TextBlock Text="运行中" FontWeight="SemiBold" Foreground="#3E6950" VerticalAlignment="Center"/>
+                      <TextBlock Text="桌宠已连接" Foreground="{StaticResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Style="{StaticResource Primary}" Tag="pause" Content="暂停后台"
+                            Height="36" Padding="12,0" VerticalAlignment="Center" ToolTip="运行控制占位"/>
+                  </Grid>
+                  <Border x:Name="RunAlert" Visibility="Collapsed" Background="#FAEFE3" CornerRadius="8" Padding="9,6" Margin="0,8,0,0">
+                    <TextBlock x:Name="RunAlertText" Foreground="#845731" TextWrapping="Wrap"/>
+                  </Border>
+                </StackPanel>
+              </Border>
+
+              <Border Grid.Row="2" Style="{StaticResource OverviewCard}">
+                <StackPanel>
+                  <Grid Margin="0,0,0,9">
+                    <TextBlock Text="宝箱进度" Style="{StaticResource Heading}"/>
+                    <TextBlock Text="上次同步 12:31:36" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Grid>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <TextBlock Text="宝箱一" VerticalAlignment="Center"/>
+                    <TextBlock Text="08:24" FontFamily="Bahnschrift" FontSize="20" HorizontalAlignment="Right"/>
+                    <Border Grid.Row="1" Height="6" Background="#EFEAE1" CornerRadius="3" Margin="0,4,0,0">
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="72*"/><ColumnDefinition Width="28*"/></Grid.ColumnDefinitions>
+                        <Border Background="#E9BD7D" CornerRadius="3"/>
+                      </Grid>
+                    </Border>
+                  </Grid>
+                  <Grid Margin="0,8,0,0">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <TextBlock Text="宝箱二" VerticalAlignment="Center"/>
+                    <TextBlock Text="21:16" FontFamily="Bahnschrift" FontSize="20" HorizontalAlignment="Right"/>
+                    <Border Grid.Row="1" Height="6" Background="#EFEAE1" CornerRadius="3" Margin="0,4,0,0">
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="29*"/><ColumnDefinition Width="71*"/></Grid.ColumnDefinitions>
+                        <Border Background="#E9BD7D" CornerRadius="3"/>
+                      </Grid>
+                    </Border>
+                  </Grid>
+                  <TextBlock Text="每箱消耗 1,000 次" Foreground="{StaticResource Muted}" Margin="0,9,0,0"/>
+                </StackPanel>
+              </Border>
+
+              <Border Grid.Row="4" Style="{StaticResource OverviewCard}">
+                <StackPanel>
+                  <TextBlock Text="次数补充" Style="{StaticResource Heading}" Margin="0,0,0,11"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="132"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                      <RowDefinition Height="32"/><RowDefinition Height="7"/><RowDefinition Height="32"/>
+                    </Grid.RowDefinitions>
+                    <Label Content="储备目标（次）" Target="{Binding ElementName=Reserve}" Style="{StaticResource FormLabel}"/>
+                    <ComboBox x:Name="Reserve" Grid.Column="1" SelectedIndex="0" Style="{StaticResource EditableParameter}">
+                      <ComboBoxItem Content="2,000"/><ComboBoxItem Content="5,000"/><ComboBoxItem Content="10,000"/>
+                      <ComboBoxItem Content="20,000"/><ComboBoxItem Content="50,000"/>
+                    </ComboBox>
+                    <Label Grid.Row="2" Content="补充速度（次/秒）" Target="{Binding ElementName=Speed}" Style="{StaticResource FormLabel}"/>
+                    <ComboBox x:Name="Speed" Grid.Row="2" Grid.Column="1" SelectedIndex="0" Style="{StaticResource EditableParameter}">
+                      <ComboBoxItem Content="100"/><ComboBoxItem Content="500"/><ComboBoxItem Content="1,000"/>
+                    </ComboBox>
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </Grid>
+
+            <Grid Grid.Column="2">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="175"/><RowDefinition Height="12"/>
+                <RowDefinition Height="*"/>
+              </Grid.RowDefinitions>
+              <Border x:Name="Statistics" Style="{StaticResource OverviewCard}">
+                <Grid>
+                  <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="62"/></Grid.RowDefinitions>
+                  <StackPanel>
+                    <TextBlock Text="可用次数" Foreground="{StaticResource Muted}"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                      <TextBlock Text="1,910" FontFamily="Bahnschrift" FontSize="44" Foreground="#80572E"/>
+                      <TextBlock Text="次" Foreground="{StaticResource Muted}" VerticalAlignment="Bottom" Margin="7,0,0,8"/>
+                    </StackPanel>
+                  </StackPanel>
+                  <Border Grid.Row="1" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,9,0,0">
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="累计领取宝箱" Foreground="{StaticResource Muted}"/>
+                      <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                        <TextBlock Text="128" FontFamily="Bahnschrift" FontSize="25"/>
+                        <TextBlock Text="个" Foreground="{StaticResource Muted}" VerticalAlignment="Bottom" Margin="5,0,0,4"/>
+                      </StackPanel>
+                    </StackPanel>
+                      <Border Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0"/>
+                    <StackPanel Grid.Column="1" Margin="14,0,0,0">
+                      <TextBlock Text="本次运行领取" Foreground="{StaticResource Muted}"/>
+                      <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                        <TextBlock Text="2" FontFamily="Bahnschrift" FontSize="25"/>
+                        <TextBlock Text="个" Foreground="{StaticResource Muted}" VerticalAlignment="Bottom" Margin="5,0,0,4"/>
+                      </StackPanel>
+                    </StackPanel>
+                    </Grid>
+                  </Border>
+                </Grid>
+              </Border>
+
+              <Border Grid.Row="2" Style="{StaticResource OverviewCard}" Padding="17,12,17,18">
+                <Grid>
+                  <TabControl x:Name="RecordTabs" SelectedIndex="0" SelectedValuePath="Tag"
+                              AutomationProperties.Name="最近记录">
+                    <TabControl.Template>
+                      <ControlTemplate TargetType="TabControl">
+                        <Grid>
+                          <Grid.RowDefinitions><RowDefinition Height="43"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                          <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Margin="0,0,0,5"/>
+                          <TabPanel IsItemsHost="True" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,0,92,0"/>
+                          <ScrollViewer x:Name="RecordViewport" Grid.Row="1" Style="{StaticResource RecordScroll}" AutomationProperties.Name="记录列表">
+                            <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+                          </ScrollViewer>
+                        </Grid>
+                      </ControlTemplate>
+                    </TabControl.Template>
+                    <TabItem Header="最近活动" Tag="ActivityPage" Style="{StaticResource RecordTab}">
+                    <ItemsControl x:Name="ActivityRecords">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Border Height="30" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+                            <Grid>
+                              <Ellipse Width="6" Height="6" Fill="{Binding Marker}" HorizontalAlignment="Left"/>
+                              <TextBlock Text="{Binding Label}" Margin="16,0,68,0" VerticalAlignment="Center"/>
+                              <TextBlock Text="{Binding Time}" Style="{StaticResource TimeLabel}"/>
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    </TabItem>
+                    <TabItem Header="最近收获" Tag="HarvestPage" Style="{StaticResource RecordTab}">
+                    <ItemsControl x:Name="HarvestRecords" ItemTemplate="{StaticResource RecentRewardTemplate}"/>
+                    </TabItem>
+                  </TabControl>
+                  <Button x:Name="RecordDetails" Content="查看详情 ›" Style="{StaticResource ToolbarButton}" Width="86" Height="32"
+                          HorizontalAlignment="Right" VerticalAlignment="Top" Foreground="#80572E"/>
+                </Grid>
+              </Border>
+            </Grid>
+          </Grid>
+
+          <Border x:Name="ActivityPage" Grid.Row="1" Style="{StaticResource OverviewCard}" Margin="0,13,0,0" Visibility="Collapsed">
+            <Grid>
+              <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+              <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Margin="0,0,0,5"/>
+              <TextBlock Text="运行记录" Style="{StaticResource Heading}" Margin="0,5,0,0"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                <Border Width="204" Height="30" Background="#F8F7F4" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Margin="0,0,8,0">
+                  <Grid>
+                    <TextBox x:Name="LogSearch" Padding="9,0" BorderThickness="0" Background="Transparent"
+                             Foreground="{StaticResource Ink}" VerticalContentAlignment="Center" AutomationProperties.Name="搜索日志"/>
+                    <TextBlock Text="搜索日志" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+                      <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                          <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                          <Setter Property="Visibility" Value="Collapsed"/>
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Text, ElementName=LogSearch}" Value="">
+                              <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </TextBlock.Style>
+                    </TextBlock>
+                  </Grid>
+                </Border>
+                <Button x:Name="FollowLog" Style="{StaticResource LogTool}" ToolTip="暂停日志滚动">
+                  <Path>
+                    <Path.Style>
+                      <Style TargetType="Path" BasedOn="{StaticResource LogToolIcon}">
+                        <Setter Property="Data" Value="M6,3 V14 M11,3 V14"/>
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" Value="paused">
+                            <Setter Property="Data" Value="M5,3 L13,8.5 L5,14 Z"/>
+                          </DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Path.Style>
+                  </Path>
+                </Button>
+                <Button x:Name="LatestLog" Style="{StaticResource LogTool}" ToolTip="跳到最新日志">
+                  <Path Style="{StaticResource LogToolIcon}" Data="M4,4 L8.5,8 L13,4 M4,9 L8.5,13 L13,9"/>
+                </Button>
+                <Button x:Name="ExportLog" Style="{StaticResource LogTool}" ToolTip="导出全部模拟日志">
+                  <Path Style="{StaticResource LogToolIcon}" Data="M8.5,2.5 V10 M5.5,7 L8.5,10 L11.5,7 M3,10 V14 H14 V10"/>
+                </Button>
+              </StackPanel>
+              <ScrollViewer x:Name="LogViewport" Grid.Row="1" Style="{StaticResource RecordScroll}" AutomationProperties.Name="运行日志">
+                <ItemsControl x:Name="LogEntries">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Grid Margin="0,6,8,4">
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition Width="52"/><ColumnDefinition Width="84"/><ColumnDefinition Width="92"/><ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding Level}">
+                          <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource LogMetadata}">
+                              <Setter Property="Foreground" Value="#3E6950"/>
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding Level}" Value="WARN">
+                                  <Setter Property="Foreground" Value="#98652D"/>
+                                  <Setter Property="FontWeight" Value="SemiBold"/>
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Grid.Column="1" Text="{Binding Time}" Style="{StaticResource LogMetadata}"/>
+                        <TextBlock Grid.Column="2" Text="{Binding ModuleLabel}" Margin="0,1,8,0">
+                          <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                              <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                              <Style.Triggers>
+                                <DataTrigger Binding="{Binding Module}" Value="桌宠连接">
+                                  <Setter Property="Foreground" Value="#3E6950"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Module}" Value="次数补充">
+                                  <Setter Property="Foreground" Value="#80572E"/>
+                                </DataTrigger>
+                              </Style.Triggers>
+                            </Style>
+                          </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Grid.Column="3" Text="{Binding Message}" Foreground="{StaticResource Ink}"
+                                   TextWrapping="Wrap" LineHeight="21" LineStackingStrategy="BlockLineHeight"/>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <TextBlock Grid.Row="1" Text="没有匹配的日志" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,26,0,0">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding HasItems, ElementName=LogEntries}" Value="False">
+                        <Setter Property="Visibility" Value="Visible"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </Grid>
+          </Border>
+          <Grid x:Name="HarvestPage" Grid.Row="1" Margin="0,13,0,0" Visibility="Collapsed">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="12"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <Border Style="{StaticResource OverviewCard}">
+              <StackPanel>
+                <TextBlock Text="收获统计" Style="{StaticResource Heading}" Margin="0,0,0,13"/>
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                  <Border Grid.Column="0">
+                    <StackPanel>
+                      <TextBlock Text="累计领取宝箱" Foreground="{StaticResource Muted}"/>
+                      <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                        <TextBlock Text="128" FontFamily="Bahnschrift" FontSize="30" Foreground="#80572E"/>
+                        <TextBlock Text="个" Foreground="{StaticResource Muted}" VerticalAlignment="Bottom" Margin="5,0,0,4"/>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                  <Border Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Padding="18,0,0,0">
+                    <StackPanel>
+                      <TextBlock Text="本次运行领取" Foreground="{StaticResource Muted}"/>
+                      <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                        <TextBlock Text="2" FontFamily="Bahnschrift" FontSize="30"/>
+                        <TextBlock Text="个" Foreground="{StaticResource Muted}" VerticalAlignment="Bottom" Margin="5,0,0,4"/>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                  <Border Grid.Column="2" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Padding="18,0,0,0">
+                    <StackPanel>
+                      <TextBlock Text="今日领取" Foreground="{StaticResource Muted}"/>
+                      <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                        <TextBlock Text="10" x:Name="TodayHarvestCount" FontFamily="Bahnschrift" FontSize="30"/>
+                        <TextBlock Text="个" Foreground="{StaticResource Muted}" VerticalAlignment="Bottom" Margin="5,0,0,4"/>
+                      </StackPanel>
+                    </StackPanel>
+                  </Border>
+                </Grid>
+              </StackPanel>
+            </Border>
+            <Border Grid.Row="2" Style="{StaticResource OverviewCard}">
+              <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="43"/><RowDefinition Height="34"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <TextBlock Text="奖励获取记录" Style="{StaticResource Heading}" Margin="0,5,0,0"/>
+                <ComboBox x:Name="RewardPeriod" Style="{StaticResource ParameterSelect}" Width="116" Height="32" SelectedIndex="0"
+                          HorizontalAlignment="Right" VerticalAlignment="Top" AutomationProperties.Name="筛选奖励获取时间">
+                  <ComboBoxItem Content="全部时间" Tag="0"/>
+                  <ComboBoxItem Content="今天" Tag="1"/>
+                  <ComboBoxItem Content="近 7 天" Tag="7"/>
+                </ComboBox>
+                <Border Grid.Row="1" Background="#F7F6F2" CornerRadius="6" Padding="10,0,23,0">
+                  <Grid VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="132"/><ColumnDefinition Width="*"/><ColumnDefinition Width="174"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="类型" Foreground="{StaticResource Muted}"/>
+                    <TextBlock Grid.Column="1" Text="奖励名称" Foreground="{StaticResource Muted}"/>
+                    <TextBlock Grid.Column="2" Text="获取时间" Foreground="{StaticResource Muted}"/>
+                  </Grid>
+                </Border>
+                <ScrollViewer x:Name="HarvestHistoryViewport" Grid.Row="2" Style="{StaticResource RecordScroll}"
+                              VerticalScrollBarVisibility="Visible" AutomationProperties.Name="奖励获取记录">
+                  <ItemsControl x:Name="HarvestHistory" ItemTemplate="{StaticResource RewardTableRow}"/>
+                </ScrollViewer>
+              </Grid>
+            </Border>
+          </Grid>
+          <Border x:Name="InternationalEmptyPage" Grid.Row="1" Style="{StaticResource OverviewCard}" Margin="0,13,0,0" Visibility="Collapsed">
+            <TextBlock Text="国际服暂无预览数据" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <Grid x:Name="SettingsPage" Grid.Row="1" Margin="0,13,0,0" Visibility="Collapsed">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+            <TextBlock Text="设置" Style="{StaticResource Heading}" Margin="0,2,0,13"/>
+            <Grid Grid.Row="1" VerticalAlignment="Top">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="258"/></Grid.ColumnDefinitions>
+              <Border Style="{StaticResource OverviewCard}" VerticalAlignment="Top">
+                <Grid>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="42"/><RowDefinition Height="Auto"/><RowDefinition Height="1"/>
+                    <RowDefinition Height="66"/>
+                  </Grid.RowDefinitions>
+                  <TextBlock x:Name="SettingsInstanceHeading" Style="{StaticResource Heading}" Margin="0,5,0,0"/>
+                  <StackPanel Grid.Row="1" Margin="0,4,0,13">
+                    <DockPanel Margin="0,0,0,7">
+                      <TextBlock x:Name="SettingsPathStatus" DockPanel.Dock="Right" Foreground="{StaticResource Muted}"/>
+                      <TextBlock Text="桌宠程序路径" Foreground="{StaticResource Ink}"/>
+                    </DockPanel>
+                    <Button x:Name="ChooseSettingsPath" Style="{StaticResource PathSelect}" Height="34" AutomationProperties.Name="选择桌宠程序路径">
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="选择程序" Foreground="#80572E"/>
+                        <TextBlock x:Name="SettingsPath" TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+                      </DockPanel>
+                    </Button>
+                  </StackPanel>
+                  <Border Grid.Row="2" Background="{StaticResource Line}"/>
+                  <DockPanel Grid.Row="3" LastChildFill="True">
+                    <CheckBox x:Name="SettingsAutoRun" DockPanel.Dock="Right" Template="{StaticResource FooterToggleTemplate}"
+                              Height="32" Cursor="Hand" AutomationProperties.Name="自动运行"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="自动运行" Foreground="{StaticResource Ink}"/>
+                      <TextBlock Text="助手启动后自动运行此实例的后台" Foreground="{StaticResource Muted}" Margin="0,3,0,0"/>
+                    </StackPanel>
+                  </DockPanel>
+                </Grid>
+              </Border>
+              <Border Grid.Column="2" Style="{StaticResource OverviewCard}" VerticalAlignment="Top">
+                <StackPanel>
+                  <TextBlock Text="助手全局设置" Style="{StaticResource Heading}" Margin="0,5,0,17"/>
+                  <DockPanel Margin="0,0,0,12">
+                    <TextBlock DockPanel.Dock="Right" Text="v0.3.2" FontFamily="Bahnschrift" Foreground="{StaticResource Muted}"/>
+                    <TextBlock Text="当前版本" Foreground="{StaticResource Ink}"/>
+                  </DockPanel>
+                  <Border Height="1" Background="{StaticResource Line}" Margin="0,0,0,12"/>
+                  <Button x:Name="CheckPreviewUpdate" Content="检查更新" Style="{StaticResource UpdateAction}" Height="34" Padding="12,0"
+                          HorizontalAlignment="Left"/>
+                  <TextBlock x:Name="PreviewUpdateStatus" Foreground="{StaticResource Muted}" Margin="0,9,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </Grid>
+        </Grid>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>
