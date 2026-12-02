@@ -146,7 +146,8 @@ async function fixture(resources, overrides = {}, modules = {}) {
     [paths[2]]:{quitApp(){invoke("exit_app");}},
     [paths[3]]:persistence
   });
-  check((await f.api.discoverProfile()).commonPath===paths[0]);
+  const profile=await f.api.discoverProfile();
+  check(profile.commonPath===paths[0]&&profile.environment==='cn-cn-prod');
   check(subscriptions===1&&f.observedReport()===123);
 
   // CDP is ready but the lazy main module and its dependencies arrive later.

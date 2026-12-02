@@ -20,7 +20,7 @@ namespace Tappo {
         Task<PairResult> ClaimPair(Journal journal,string command);
         Task<int> RetryQuery();
     }
-    internal sealed class AppProfile { public string version, commonPath, quitPath, clickPath; public Dictionary<string,string> exports; }
+    internal sealed class AppProfile { public string version, commonPath, quitPath, clickPath, environment; public Dictionary<string,string> exports; }
     internal sealed class DiscoveryResult { public AppProfile profile; public string error,failureKind; }
     internal sealed class Target { public string type,url,webSocketDebuggerUrl; }
     internal sealed class QueryReply { public ServerState state; public string errorType; public int httpStatus,code,retryAfterMs,requiredRetryAfterMs; }

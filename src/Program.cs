@@ -81,7 +81,7 @@ namespace Tappo {
                 var state=await client.Snapshot().ConfigureAwait(false);
                 Policy.Choose(state,"brute",true,()=>0.5); // Validate local state without executing the returned plan.
                 var server=await client.Server().ConfigureAwait(false);server.Validate();
-                RuntimeStore.AtomicWrite(Path.GetFullPath(output),new {version=client.Profile.version,capabilitiesValidated=true,localStateValidated=true,serverChestTimesValid=server.left.HasValue&&server.right.HasValue,mutationsExecuted=false});
+                RuntimeStore.AtomicWrite(Path.GetFullPath(output),new {version=client.Profile.version,environment=client.Profile.environment,capabilitiesValidated=true,localStateValidated=true,serverChestTimesValid=server.left.HasValue&&server.right.HasValue,mutationsExecuted=false});
             }
         }
     }

@@ -31,7 +31,7 @@ namespace Tappo {
     }
     internal sealed class Snapshot {
         public string appVersion;
-        public string accountKey, operationId, outcome, failureStage, errorType, waitReason;
+        public string accountKey, operationId, outcome, failureStage, errorType, waitReason, environment;
         public int httpStatus, retryAfterMs, requiredRetryAfterMs;
         public ServerState confirmedServer;
         public ServerState observedServer;

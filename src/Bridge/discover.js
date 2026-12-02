@@ -124,7 +124,7 @@ async function discoverProfile() {
   const candidates = sources.filter(([, s]) => isSharedSource(s));
   if (candidates.length !== 1) throw new ContractError('兼容性检查失败：共享状态模块缺失或不唯一');
   const commonPath = candidates[0][0];
-  const {exports,store}=await shared??await inspectSharedModule(commonPath,candidates[0][1]);
+  const {exports,store,environment}=await shared??await inspectSharedModule(commonPath,candidates[0][1]);
   exports.countMode=inspectCountMode(sources);
   exports.refreshPanel=sources.some(([,s])=>/case"ready":\w+\(\w+\.value\),\w+\(\);break/.test(s))?'ready':'';
   if(typeof store[exports.countMode==='increment'?'incrementLocalClickCount':'addLocalClickCount']!=='function')
@@ -137,15 +137,16 @@ async function discoverProfile() {
   if (typeof quit.quitApp !== 'function' || !Function.prototype.toString.call(quit.quitApp).includes('"exit_app"')) {
     throw new ContractError('兼容性检查失败：正常退出接口已变化');
   }
-  return { commonPath, quitPath, clickPath, exports };
+  return { commonPath, quitPath, clickPath, environment, exports };
 }
 
 async function inspectSharedModule(commonPath,source) {
   const common=await import(commonPath);
   const exports=inspectModule(common,source);
-  const store=common[exports.store], environment=common[exports.environment];
-  observeClickReports(store,environment===true?(exports.userInfo?'cn-cn-prod':'global-global-prod'):environment);
-  return {exports,store};
+  const store=common[exports.store], value=common[exports.environment];
+  const environment=value===true?(exports.userInfo?'cn-cn-prod':'global-global-prod'):value;
+  observeClickReports(store,environment);
+  return {exports,store,environment};
 }
 
 async function waitForSources(onSharedSource) {

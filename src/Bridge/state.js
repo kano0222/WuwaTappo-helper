@@ -93,7 +93,7 @@ const readServer=async(timing,baseline)=>{
   // A query started by an earlier helper on the same page still returns the original response.
   return data===q.state?data:(q.state=accountState(data));
 };
-const snapshot=()=>({time:Date.now(),accountKey:sameAccount()?accountKey:null,loggedIn:s.isLoggedIn,locked:locked(),
+const snapshot=()=>({time:Date.now(),environment,accountKey:sameAccount()?accountKey:null,loggedIn:s.isLoggedIn,locked:locked(),
   available:s.totalClickCount,cumulative:s.cumulativeClickCount,local:s.localClickCount,consumed:s.serverClickConsume,serverTotal:s.serverClickTotal,
   reportedClickTotal:sameAccount()&&report&&report===globalThis.__TAPPO_HELPER_CLICK_REPORT__&&
     report.account===account&&report.total===s.serverClickTotal?report.total:null,
