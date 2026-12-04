@@ -28,15 +28,13 @@ namespace Tappo {
                 return 0;
             } finally {if(listener!=null)listener.Stop();}
         }
-        static Process Start(string root,string name,string arguments) {
+        static Process Start(FixtureProcesses children,string root,string name,string arguments) {
             Directory.CreateDirectory(root);var exe=Path.Combine(root,name);File.Copy(Platform.Executable,exe);
-            var child=Process.Start(new ProcessStartInfo(exe,"--hosted-webview-fixture \""+root+"\" "+arguments) {UseShellExecute=false,CreateNoWindow=true});
-            try {
-                var until=DateTime.UtcNow.AddSeconds(8);
-                while(!child.HasExited&&!File.Exists(Path.Combine(root,"ready"))&&DateTime.UtcNow<until)Thread.Sleep(20);
-                if(child.HasExited||!File.Exists(Path.Combine(root,"ready")))throw new Exception("hosted WebView fixture failed to start");
-                return child;
-            } catch {if(!child.HasExited){child.Kill();child.WaitForExit();}child.Dispose();throw;}
+            var child=children.Start(new ProcessStartInfo(exe,"--hosted-webview-fixture \""+root+"\" "+arguments) {UseShellExecute=false,CreateNoWindow=true});
+            var until=DateTime.UtcNow.AddSeconds(8);
+            while(!child.HasExited&&!File.Exists(Path.Combine(root,"ready"))&&DateTime.UtcNow<until)Thread.Sleep(20);
+            if(child.HasExited||!File.Exists(Path.Combine(root,"ready")))throw new Exception("hosted WebView fixture failed to start");
+            return child;
         }
         internal static int Run() {
             checks=0;
@@ -53,13 +51,14 @@ namespace Tappo {
 
             var root=Path.Combine(Path.GetTempPath(),"tappo-hosted-webview-"+Guid.NewGuid().ToString("N"));
             var hostRoot=Path.Combine(root,"host");var browserRoot=Path.Combine(root,"browser");var otherRoot=Path.Combine(root,"other-host");var otherBrowserRoot=Path.Combine(root,"other-browser");
-            Process host=null,browser=null,other=null,otherBrowser=null;
+            var children=new FixtureProcesses(root);
+            bool passed=false;
             try {
                 var port=Instances.AvailablePort();
-                host=Start(hostRoot,"WuwaTappo.exe","--remote-debugging-port="+port);
+                var host=Start(children,hostRoot,"WuwaTappo.exe","--remote-debugging-port="+port);
                 // Both processes are launched by this test, reproducing a browser
                 // outside the pet's parent/child tree, as in the supplied report.
-                browser=Start(browserRoot,"msedgewebview2.exe",Args(host.Id,port)+" --listener");
+                var browser=Start(children,browserRoot,"msedgewebview2.exe",Args(host.Id,port)+" --listener");
                 Check(!Instances.ProbePort(port,new HashSet<int>{host.Id}),"fixture unexpectedly passed parent-tree-only ownership");
                 Func<string,bool> fixtureTrust=path=>path==Path.Combine(browserRoot,"msedgewebview2.exe")||path==Path.Combine(otherBrowserRoot,"msedgewebview2.exe");
                 using(var hostIdentity=ProcessIdentity.Open(host.Id))using(var browserIdentity=ProcessIdentity.Open(browser.Id)) {
@@ -72,20 +71,20 @@ namespace Tappo {
 
                     var targetPort=Instances.AvailablePort();var auxiliaryPort=Instances.AvailablePort();
                     while(auxiliaryPort==targetPort)auxiliaryPort=Instances.AvailablePort();
-                    other=Start(otherRoot,"WuwaTappo.exe","--remote-debugging-port="+targetPort+" --listen-port="+auxiliaryPort+" --listener");
+                    var other=Start(children,otherRoot,"WuwaTappo.exe","--remote-debugging-port="+targetPort+" --listen-port="+auxiliaryPort+" --listener");
                     using(var newerHost=ProcessIdentity.Open(other.Id)) {
                         Check(browserIdentity.Created<newerHost.Created,"stale-browser fixture did not precede new host");
                         Check(!HostedWebViews.Accept(newerHost,browserIdentity,"msedgewebview2.exe "+Args(newerHost.Id,port),fixtureTrust),
                             "old browser accepted with a reused host PID binding");
                         Check(!RootIds(newerHost,fixtureTrust).Contains(browser.Id),"browser attached to another pet's process");
                     }
-                    otherBrowser=Start(otherBrowserRoot,"msedgewebview2.exe",Args(other.Id,targetPort)+" --listener");
+                    Start(children,otherBrowserRoot,"msedgewebview2.exe",Args(other.Id,targetPort)+" --listener");
                     Check(Instances.PortFor(Path.Combine(otherRoot,"WuwaTappo.exe"),fixtureTrust)==targetPort,"auxiliary host listener masked the hosted browser debug port");
 
-                    File.WriteAllText(Path.Combine(browserRoot,"quit"),"quit");Check(browser.WaitForExit(3000),"browser fixture did not exit");
+                    File.WriteAllText(Path.Combine(browserRoot,"quit"),"quit");Check(browser.WaitForExit(3000)&&browser.ExitCode==0,"browser fixture did not exit cleanly");
                     Check(!browserIdentity.Alive,"held browser identity survived process exit");
                     Check(!Instances.ProcessTree(hostIdentity,new[]{browserIdentity}).Contains(browser.Id),"dead cached browser was re-admitted by numeric PID");
-                    File.WriteAllText(Path.Combine(hostRoot,"quit"),"quit");Check(host.WaitForExit(3000),"host fixture did not exit");
+                    File.WriteAllText(Path.Combine(hostRoot,"quit"),"quit");Check(host.WaitForExit(3000)&&host.ExitCode==0,"host fixture did not exit cleanly");
                     Check(!hostIdentity.Alive,"held host identity survived process exit");
                     bool deadHostRejected=false;
                     try {Instances.ProcessTree(hostIdentity,new ProcessIdentity[0]);}catch(ConnectionFailureException){deadHostRejected=true;}
@@ -94,11 +93,8 @@ namespace Tappo {
                     try {Instances.OwnedPort(hostIdentity,fixtureTrust);}catch(ConnectionFailureException){deadHostRejected=true;}
                     Check(deadHostRejected,"port resolution reopened an exited selection by PID");
                 }
-            } finally {
-                foreach(var folder in new[]{hostRoot,browserRoot,otherRoot,otherBrowserRoot})if(Directory.Exists(folder))File.WriteAllText(Path.Combine(folder,"quit"),"quit");
-                foreach(var child in new[]{host,browser,other,otherBrowser})if(child!=null) {if(!child.WaitForExit(3000)){child.Kill();child.WaitForExit();}child.Dispose();}
-                if(Directory.Exists(root))Directory.Delete(root,true);
-            }
+                passed=true;
+            } finally {children.Finish(passed,hostRoot,browserRoot,otherRoot,otherBrowserRoot);}
             return checks;
         }
         static int[] RootIds(ProcessIdentity host,Func<string,bool> trusted) {

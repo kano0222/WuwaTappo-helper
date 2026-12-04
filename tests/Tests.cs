@@ -48,7 +48,11 @@ namespace Tappo {
             if(args.Length==2&&args[0]=="--diagnostic-process")return DiagnosticEvidenceChecks.Fixture(args[1]);
             if(args.Length>=2&&args[0]=="--hosted-webview-fixture")return HostedWebViewChecks.Fixture(args);
             if(args.Length>=2&&args[0]=="--pet-fixture")return PetLifecycleChecks.Fixture(args[1]);
-            if(args.Length==2&&args[0]=="--apply-update")return UpdateInstaller.Apply(args[1]);
+            if(args.Length==2&&args[0]=="--apply-update") {
+                if(File.Exists(Path.Combine(args[1],"observe-process"))&&
+                    !FixtureProcesses.PublishAndWait(Path.Combine(args[1],"updater-process.json")))return 4;
+                return UpdateInstaller.Apply(args[1]);
+            }
             if(args.Length==2&&args[0]=="--update-participant") {
                 var isolatedRoot=AppDomain.CurrentDomain.BaseDirectory;
                 var isolatedStore=Instances.Open(isolatedRoot,args[1]=="primary"?null:args[1]);
@@ -1266,21 +1270,29 @@ namespace Tappo {
             }catch(Exception error){Console.Error.WriteLine(error);return 1;}
         }
         static void Lifecycle() {
-            var store=Store();var executable=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WuwaTappoHelper.exe");var copy=Path.Combine(store.Root,"WuwaTappoHelper.exe");File.Copy(executable,copy);
-            for(int round=0;round<2;round++) {
-                using(var first=Process.Start(new ProcessStartInfo(System.Reflection.Assembly.GetExecutingAssembly().Location,"--panel-child \""+store.Root+"\""){UseShellExecute=false,CreateNoWindow=true})) {
+            var store=new RuntimeStore(Path.Combine(Path.GetTempPath(),"tappo-panel-lifecycle-"+Guid.NewGuid().ToString("N")));
+            var children=new FixtureProcesses(store.Root);
+            bool passed=false;
+            try {
+                var executable=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WuwaTappoHelper.exe");
+                var copy=Path.Combine(store.Root,"WuwaTappoHelper.exe");
+                File.Copy(executable,copy);
+                for(int round=0;round<2;round++) {
+                    var first=children.Start(new ProcessStartInfo(typeof(Tests).Assembly.Location,"--panel-child \""+store.Root+"\"")
+                        {UseShellExecute=false,CreateNoWindow=true});
                     var deadline=RuntimeStore.Now+12000;var log=store.FilePath("panel-lifecycle.log");int expected=round+1;
                     while(RuntimeStore.Now<deadline&&!first.HasExited) {
                         if(File.Exists(log)&&RuntimeStore.ReadText(log).Split(new[]{"hidden-to-tray"},StringSplitOptions.None).Length>expected)break;Thread.Sleep(100);
                     }
                     var duplicateInfo=new ProcessStartInfo(copy) {UseShellExecute=false,CreateNoWindow=true};
                     duplicateInfo.EnvironmentVariables["PATH"]=Environment.GetFolderPath(Environment.SpecialFolder.System);
-                    using(var duplicate=Process.Start(duplicateInfo)) {Check(duplicate.WaitForExit(8000)&&duplicate.ExitCode==0,"duplicate launch without runtimes failed");}
-                    if(!first.WaitForExit(12000)) {first.Kill();throw new Exception("test panel did not exit");}
-                    Check(first.ExitCode==0,"test panel lifecycle failed");
+                    var duplicate=children.Start(duplicateInfo);
+                    Check(duplicate.WaitForExit(8000)&&duplicate.ExitCode==0,"duplicate launch without runtimes failed");
+                    Check(first.WaitForExit(12000)&&first.ExitCode==0,"test panel lifecycle failed");
                 }
-            }
-            Check(!RuntimeStore.Alive(999999),"nonexistent process alive");
+                Check(!RuntimeStore.Alive(999999),"nonexistent process alive");
+                passed=true;
+            } finally {children.Finish(passed);}
         }
     }
 }

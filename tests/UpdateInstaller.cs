@@ -40,7 +40,7 @@ namespace Tappo {
             var until=DateTime.UtcNow.AddSeconds(25);
             while(!condition()) {if(DateTime.UtcNow>=until)throw new Exception(message);await Task.Delay(50).ConfigureAwait(false);}
         }
-        static async Task CrossProcess(string root,string zip) {
+        static async Task CrossProcess(string root,string zip,FixtureProcesses children) {
             var install=Path.Combine(root,"cross-process");Directory.CreateDirectory(install);
             File.Copy(typeof(Updates).Assembly.Location,Path.Combine(install,"WuwaTappoHelper.exe"));
             // Launch() copies the caller's runtime config along with its updater executable.
@@ -51,41 +51,34 @@ namespace Tappo {
             var primary=new RuntimeStore(install);var id=new string('B',64);var secondary=Instances.Open(install,id);
             primary.Write("pending.json",new {keep=true});secondary.Write("pending.json",new {keep=true});
             var stage=Stage(install);UpdateInstaller.Prepare(zip,stage,install,Updates.CurrentVersion);
-            using(var first=Process.Start(new ProcessStartInfo(Path.Combine(install,"WuwaTappoHelper.exe"),"--update-participant primary") {UseShellExecute=false,CreateNoWindow=true}))
-            using(var second=Process.Start(new ProcessStartInfo(Path.Combine(install,"WuwaTappoHelper.exe"),"--update-participant "+id) {UseShellExecute=false,CreateNoWindow=true})) {
-                try {
-                    await WaitFor(()=>primary.Exists("update-ready.json")&&secondary.Exists("update-ready.json"),"participants not ready").ConfigureAwait(false);
-                    UpdateInstaller.Launch(stage);
-                    await WaitFor(()=>primary.Exists("update-restarted.json"),"updater did not reopen the main window").ConfigureAwait(false);
-                    Check(!secondary.Exists("update-restarted.json"),"updater reopened a separate instance window");
-                    Check(first.HasExited&&second.HasExited&&primary.Exists("update-stopped.json")&&secondary.Exists("update-stopped.json"),"files replaced before participants exited");
-                    Check(File.Exists(Path.Combine(stage,"completed"))&&File.ReadAllText(Path.Combine(install,"README.md"))=="new README.md","cross-process installation incomplete");
-                    Check(primary.Exists("pending.json")&&secondary.Exists("pending.json"),"cross-process update lost pending journals");
-                    await WaitFor(()=>!Directory.Exists(stage)||CanOpenExecutable(stage,"updater.exe"),"updater still running").ConfigureAwait(false);
-                    await WaitFor(()=>CanOpenExecutable(install,"WuwaTappoHelper.exe"),"restarted fixtures have not released the installed executable").ConfigureAwait(false);
-                } finally {
-                    // These are test-owned inert participants only; never terminate a real helper or pet.
-                    if(!first.HasExited)first.Kill();if(!second.HasExited)second.Kill();first.WaitForExit();second.WaitForExit();
-                }
-            }
-        }
-        static bool CanOpenExecutable(string directory,string name) {
-            try {using(var file=new FileStream(Path.Combine(directory,name),FileMode.Open,FileAccess.ReadWrite,FileShare.None))return true;}
-            catch(IOException){return false;}
-            catch(UnauthorizedAccessException){return false;}
-        }
-        static void DeleteFixture(string root) {
-            var until=DateTime.UtcNow.AddSeconds(5);
-            while(true) {
-                try {Directory.Delete(root,true);return;}
-                catch(IOException) {if(DateTime.UtcNow>=until)throw;}
-                catch(UnauthorizedAccessException) {if(DateTime.UtcNow>=until)throw;}
-                Thread.Sleep(50);
-            }
+            var helper=Path.Combine(install,"WuwaTappoHelper.exe");
+            var first=children.Start(new ProcessStartInfo(helper,"--update-participant primary") {UseShellExecute=false,CreateNoWindow=true});
+            var second=children.Start(new ProcessStartInfo(helper,"--update-participant "+id) {UseShellExecute=false,CreateNoWindow=true});
+            await WaitFor(()=>primary.Exists("update-ready.json")&&secondary.Exists("update-ready.json"),"participants not ready").ConfigureAwait(false);
+            var runner=Path.Combine(stage,"updater.exe");
+            var runnerMarker=Path.Combine(stage,"updater-process.json");
+            File.WriteAllText(Path.Combine(stage,"observe-process"),"isolated");
+            children.ExpectIndirect(runner,"--apply-update \""+stage+"\"",stage);
+            var reopened=children.ExpectRestart(helper,install);
+            UpdateInstaller.Launch(stage);
+            await WaitFor(()=>File.Exists(runnerMarker),"updater did not reach its test entry point").ConfigureAwait(false);
+            var updater=children.Attach(runner,runnerMarker);
+            await WaitFor(()=>reopened.Published||updater.HasExited,"updater did not publish the restart handle").ConfigureAwait(false);
+            if(!reopened.Published)throw new InvalidOperationException("updater exited without publishing a restart handle");
+            children.AttachRestart();
+            if(!reopened.WaitForExit(5000))throw new TimeoutException("restarted fixture did not exit");
+            Check(reopened.ExitCode==0&&primary.Exists("update-restarted.json"),
+                "restarted fixture PID "+reopened.Pid+" failed before completion (exit 0x"+unchecked((uint)reopened.ExitCode).ToString("X8")+")");
+            Check(!secondary.Exists("update-restarted.json"),"updater reopened a separate instance window");
+            Check(first.HasExited&&first.ExitCode==0&&second.HasExited&&second.ExitCode==0&&primary.Exists("update-stopped.json")&&secondary.Exists("update-stopped.json"),"participants did not stop cleanly before replacement");
+            Check(updater.WaitForExit(5000)&&updater.ExitCode==0&&File.Exists(Path.Combine(stage,"completed"))&&
+                File.ReadAllText(Path.Combine(install,"README.md"))=="new README.md","cross-process installation incomplete");
+            Check(primary.Exists("pending.json")&&secondary.Exists("pending.json"),"cross-process update lost pending journals");
         }
         public static async Task<int> Run() {
-            checks=0;var root=Path.Combine(Path.GetTempPath(),"tappo-installer-tests-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
-            Exception failure=null;
+            checks=0;var root=Path.Combine(Path.GetTempPath(),"tappo-installer-tests-"+Guid.NewGuid().ToString("N"));
+            var children=new FixtureProcesses(root);
+            bool passed=false;
             try {
                 var zip=Path.Combine(root,"package.zip");Package(zip);
                 var asset=new ReleaseAsset {name=UpdateInstaller.PackageName,state="uploaded",size=new FileInfo(zip).Length,digest="sha256:"+UpdateInstaller.Hash(zip),browser_download_url="https://github.com/kano0222/WuwaTappo-helper/releases/download/v"+Updates.CurrentVersion+"/"+UpdateInstaller.PackageName};
@@ -160,13 +153,10 @@ namespace Tappo {
                 }
                 File.WriteAllText(Path.Combine(stage,"completed"),"ok");UpdateInstaller.Cleanup(root);
                 Check(!Directory.Exists(stage),"completed update not cleaned");
-                await CrossProcess(root,zip).ConfigureAwait(false);
+                await CrossProcess(root,zip,children).ConfigureAwait(false);
+                passed=true;
                 return checks;
-            } catch(Exception error) {failure=error;throw;}
-            finally {
-                try {DeleteFixture(root);}
-                catch(Exception cleanupError) {if(failure==null)throw;Console.Error.WriteLine("Installer fixture cleanup also failed: "+cleanupError);}
-            }
+            } finally {children.Finish(passed);}
         }
     }
 }

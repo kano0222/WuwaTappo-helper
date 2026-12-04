@@ -16,10 +16,12 @@ namespace Tappo {
         internal InvalidUpdateFilesException(Exception inner) : base("更新文件已失效，请重新下载。",inner) { }
     }
     internal sealed class UpdatePlan { public string root,version; public Dictionary<string,string> hashes; }
-    internal static class UpdateInstaller {
+    internal static partial class UpdateInstaller {
         internal const string PackageName="WuwaTappoHelper-win-x64.zip";
         internal static readonly string[] Files={"WuwaTappoHelper.exe","WuwaTappoHelper.exe.config","README.md","config.example.json","LICENSE"};
         const long MaxPackage=16*1024*1024,MaxExpanded=32*1024*1024;
+        // The compiler erases this hook when the test-only implementation is absent.
+        static partial void ObserveRestart(Process process,string root);
         static string Key(string root) {return Panel.InstanceKey(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar));}
         internal static string EventName(string root) {return "Local\\TappoUpdate-"+Key(root);}
         static string GateName(string root) {return "Local\\TappoUpdateGate-"+Key(root);}
@@ -196,7 +198,8 @@ namespace Tappo {
             } catch(Exception error) {MessageBox.Show(UiText.Display(error.Message),UiText.Get("更新未完成"),MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
             finally {
                 if(reopen&&restart.Count!=0)try {
-                    using(var process=Process.Start(new ProcessStartInfo(Path.Combine(plan.root,Files[0])) {UseShellExecute=true,WorkingDirectory=plan.root})) { }
+                    using(var process=Process.Start(new ProcessStartInfo(Path.Combine(plan.root,Files[0])) {UseShellExecute=true,WorkingDirectory=plan.root}))
+                        ObserveRestart(process,plan.root);
                 } catch(Exception error) {MessageBox.Show(UiText.Format("请手动打开助手：{0}",error.Message),UiText.Get("重新打开助手失败"),MessageBoxButton.OK,MessageBoxImage.Error);}
             }
         }
