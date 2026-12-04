@@ -238,14 +238,17 @@ namespace Tappo {
                     var legacy=ClaimEntry.FromReceipt("other-rarity",noon.ToUnixTimeMilliseconds(),
                         new RewardDetails {assetName="future-tier",assetType="emote",rarity="mythic"});
                     legacy.source=null;
-                    var synthesized=ClaimEntry.FromReceipt("synthesis",noon.ToUnixTimeMilliseconds(),reward);
-                    synthesized.source="same-tier-synthesis";
+                    var synthesized=ClaimEntry.FromReceipt("synthesis",noon.ToUnixTimeMilliseconds(),reward,source:"same-tier-synthesis");
                     ledger.Record(legacy,synthesized,ClaimEntry.FromReceipt("currency",noon.ToUnixTimeMilliseconds(),
                         new RewardDetails {assetName="fixture-currency",assetType="currency",rarity="rare"}));
                     panel.Refresh();
                     Check(ledger.Total==9&&rewardTable.Items.Count==7&&Rarity(panel,"Rare").Count=="4"&&
                         Rarity(panel,"Epic").Count=="0"&&rewardTable.Items.Cast<Panel.HarvestRow>().Any(row=>row.Source=="平阶合成"),
                         "synthesis, non-collectible or unknown rarity entered the chest sample");
+                    var known=ledger.Read().receipts.Where(entry=>entry.reward!=null&&entry.reward.HasIdentity).Select(entry=>SynthesisPlan.CategoryIndex(entry.reward.assetType)).ToArray();
+                    Check(panel.E<TextBlock>("HarvestCollectionCounts").Text==UiText.Format("已获取 · 角色 {0} · 表情 {1} · 装扮 {2}",
+                        known.Count(category=>category==0),known.Count(category=>category==1),known.Count(category=>category==2)),
+                        "category counts omitted confirmed synthesis receipts or counted currency");
                     Render(panel,output,"harvest-receipts-confirmed");
                     tabs.SelectedIndex=0;navigation.SelectedValue="Overview";
                     store.Log("manual-paused");store.Log("manual-resumed");store.Log("paused-on-error");store.Log("stopped-on-error");panel.Refresh();
@@ -399,7 +402,8 @@ namespace Tappo {
                 var snapshot=Tests.State();
                 snapshot.available=target==cn?2222:4444;
                 target.Write("status.json",new Status {running=true,paused=target==international,pid=Process.GetCurrentProcess().Id,
-                    identity=RuntimeIdentity.Create(target,"worker"),at=DateTimeOffset.UtcNow.ToString("o"),state=snapshot});
+                    identity=RuntimeIdentity.Create(target,"worker"),at=DateTimeOffset.UtcNow.ToString("o"),state=snapshot,
+                    supportsAutoUpgradeSynthesis=true});
             }
             cn.Write("managed-instances.json",new[]{new Instances.ManagedEntry {id="",name="默认"},new Instances.ManagedEntry {id=id,name="实例 2"}});
             using(var cnGuard=WorkerOwnership.Acquire(cn))
@@ -415,6 +419,8 @@ namespace Tappo {
                 panel.SelectInstance(id);
                 Check((string)navigation.SelectedValue=="SettingsPage"&&panel.E<TextBlock>("AppPathText").Text.Contains("global"),"switch changed page or used wrong path");
                 Check(panel.E<ComboBox>("ReserveTarget").SelectedIndex==2,"international preference not loaded");
+                var upgrade=panel.E<CheckBox>("AutoUpgradeSynthesisCheckBox");
+                Check(upgrade.IsEnabled&&upgrade.IsChecked==false,"supported Global client did not offer a default-off upgrade setting");
                 Check(panel.E<ItemsControl>("HarvestRecords").Items.Count==0&&panel.E<TextBlock>("TotalValue").Text=="0",
                     "instance switch exposed another ledger");
                 panel.E<ListBoxItem>("GlobalSettingsNav").IsSelected=true;
@@ -427,6 +433,10 @@ namespace Tappo {
                     "returning from global settings lost the selected instance");
                 panel.SetAutoRun(true);
                 panel.SelectInstance("");
+                Check(upgrade.IsEnabled&&upgrade.IsChecked==false,"verified client did not offer a default-off upgrade setting");
+                upgrade.IsChecked=true;upgrade.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                Check(cn.Read<Preference>("preferences.json").autoUpgradeSynthesis&&
+                    !international.Read<Preference>("preferences.json").autoUpgradeSynthesis,"upgrade setting did not save to the selected instance");
                 Check(panel.E<ItemsControl>("HarvestRecords").Items.Count==1,"instance switch back lost reward history");
                 Check(panel.E<ComboBox>("ReserveTarget").SelectedIndex==1&&!cn.Read<Preference>("preferences.json").autoRun&&international.Read<Preference>("preferences.json").autoRun,
                     "managed regions share preferences");
@@ -631,9 +641,16 @@ namespace Tappo {
                     "mini reconnect hides actionable guidance");
                 status.disconnectedSince=null;status.connected=true;status.connectionFailure=null;
 
-                store.Write("pending.json",new {fixture=true});
+                store.Write("pending.json",new Journal {action=new Plan {kind=SynthesisPlan.Upgrade}});
                 status.paused=true;status.fault="请核对桌宠内的结果。";panel.Refresh();
                 var confirm=panel.E<Button>("MiniResetPendingButton");
+                var fullConfirm=panel.E<Button>("ResetPendingButton");
+                status.recoveryStage="synthesis-receipt";status.recovering=true;panel.Refresh();
+                Check(fullConfirm.Visibility==Visibility.Collapsed&&confirm.Visibility==Visibility.Collapsed,
+                    "a synthesis still being verified offers manual confirmation");
+                status.recovering=false;panel.Refresh();
+                Check(fullConfirm.Visibility==Visibility.Visible&&fullConfirm.IsEnabled,
+                    "full panel hides unconfirmable synthesis while the worker is running");
                 RenderMini(panel,output,"pending");
                 Check(panel.E<Border>("MiniAlert").Visibility==Visibility.Visible&&panel.E<TextBlock>("MiniDetailMessage").Text.StartsWith(status.fault)&&
                     panel.E<TextBlock>("MiniDetailMessage").Text.Contains("不会重发")&&confirm.Visibility==Visibility.Visible&&confirm.IsEnabled,

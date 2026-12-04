@@ -90,7 +90,8 @@ namespace Tappo {
             var reason=Field(ev,"message");var stage=Field(ev,"stage");var kind=Field(ev,"errorType");
             bool confirming=name=="claim-received"||name=="claim-pair-slot"&&Field(ev,"outcome")=="success";
             bool claim=confirming||name=="claim-confirmed";
-            var operationId=claim?Field(ev,"operationId"):null;
+            bool synthesis=name!=null&&name.StartsWith("synthesis-",StringComparison.Ordinal);
+            var operationId=claim||synthesis?Field(ev,"operationId"):null;
             var side=claim?Field(ev,"side"):null;
             if(name=="started")text="后台已连接";
             else if(name=="program-selected")text="已更改桌宠程序位置";
@@ -100,6 +101,14 @@ namespace Tappo {
             else if(claim&&(side=="left"||side=="right")&&(!confirming||!string.IsNullOrEmpty(operationId)))
                 text="已领取"+(side=="left"?"宝箱一":"宝箱二")+(confirming?" · 确认中":" · 消耗 1,000 次");
             else if(name=="boost-confirmed")text="已补充 "+ev["delta"]+" 次";
+            else if(name=="synthesis-started")text="开始升阶合成";
+            else if(name=="synthesis-confirmed")text="升阶合成已确认";
+            else if(name=="synthesis-rejected") {error=true;text="服务端拒绝本次合成";}
+            else if(name=="synthesis-skipped")text="合成条件已变化";
+            else if(name=="synthesis-unconfirmed") {error=true;text="合成结果未确认，已保留记录并暂停";}
+            else if(name=="synthesis-preflight-failed") {error=true;text="未能复核合成库存";}
+            else if(name=="synthesis-observation-failed") {error=true;text="未能读取原合成回执";}
+            else if(name=="synthesis-refresh-failed") {error=true;text="合成已入账，原版背包刷新失败";}
             else if(name=="boost-recovered") {
                 var after=ev.ContainsKey("after")?Json.Convert<Snapshot>(ev["after"]):null;
                 text=after!=null&&after.boostOverwritten?"本次补数被旧上报覆盖，按最新计数继续":"已补充 "+ev["delta"]+" 次";
@@ -126,9 +135,9 @@ namespace Tappo {
             if(text==null)return null;
             var loggedAt=DateTimeOffset.Parse(Field(ev,"at"));var at=loggedAt;
             long receivedAt;
-            if(claim&&long.TryParse(Field(ev,"receivedAt"),out receivedAt)&&receivedAt>0&&receivedAt<=loggedAt.ToUnixTimeMilliseconds())
+            if((claim||synthesis)&&long.TryParse(Field(ev,"receivedAt"),out receivedAt)&&receivedAt>0&&receivedAt<=loggedAt.ToUnixTimeMilliseconds())
                 at=DateTimeOffset.FromUnixTimeMilliseconds(receivedAt);
-            var module=claim||name=="pending-resolved"?"领取核验":
+            var module=synthesis?"合成":claim||name=="pending-resolved"?"领取核验":
                 name.StartsWith("boost-",StringComparison.Ordinal)?"次数补充":
                 name.StartsWith("read-query-",StringComparison.Ordinal)||name=="connection-restored"?"桌宠连接":"运行控制";
             return new ActivityRecord {at=at,loggedAt=loggedAt,message=text,Module=module,error=error,operationId=operationId,

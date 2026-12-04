@@ -9,8 +9,8 @@ namespace Tappo {
         public RewardDetails reward;
         public string source;
         internal bool IsChest {get{return string.IsNullOrEmpty(source)||source=="chest";}}
-        internal static ClaimEntry FromReceipt(string operationId,long? receivedAt,RewardDetails reward,long assetId=0) {
-            return new ClaimEntry {operationId=operationId,source="chest",
+        internal static ClaimEntry FromReceipt(string operationId,long? receivedAt,RewardDetails reward,long assetId=0,string source="chest") {
+            return new ClaimEntry {operationId=operationId,source=source,
                 receivedAt=receivedAt>0&&receivedAt<=253402300799999L?receivedAt.Value:0,
                 reward=assetId>0||reward!=null&&reward.HasIdentity?new RewardDetails {
                     assetId=assetId>0?assetId:reward.assetId,

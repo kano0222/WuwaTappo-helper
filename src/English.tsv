@@ -139,6 +139,21 @@ Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 助手正在更新，请稍后重新打开。	Helper is updating. Reopen it in a moment.
 升阶合成	Tier upgrade
 平阶合成	Same-tier synthesis
+合成	Synthesis
+开始升阶合成	Started tier upgrade
+升阶合成已确认	Tier upgrade confirmed
+合成结果已确认	Synthesis result confirmed
+服务端拒绝本次合成	The server rejected this synthesis
+合成条件已变化	Synthesis conditions changed
+合成结果未确认，已保留记录并暂停	Synthesis result is unclear. The operation was kept and automation paused.
+未能复核合成库存	Could not verify synthesis inventory
+未能读取原合成回执	Could not read the original synthesis receipt
+合成已入账，原版背包刷新失败	Synthesis was recorded. The desktop pet inventory could not be refreshed.
+{0} 的升阶合成结果未确认，已暂停；核对桌宠后点击“确认并继续”。	Tier upgrade at {0} is unconfirmed. Check the desktop pet, then select Confirm and continue.
+自动升阶合成	Automatic tier upgrade
+连接支持自动升阶合成的桌宠后可开启。	Connect a desktop pet that supports automatic tier upgrade to enable this option.
+未能保存自动升阶合成设置，请重试。	Could not save automatic tier upgrade. Try again.
+已获取 · 角色 {0} · 表情 {1} · 装扮 {2}	Acquired · Characters {0} · Emotes {1} · Accessories {2}
 参数保存失败：{0}	Could not save settings: {0}
 参数已保存，但活动记录写入失败。	Settings saved. The activity log could not be updated.
 可用次数 · 上次记录	Last known clicks

@@ -28,7 +28,7 @@ namespace Tappo {
         public readonly string ErrorType; public readonly int HttpStatus,Code,RetryAfterMs,RequiredRetryAfterMs;
         public AppQueryException(QueryReply reply):base("服务器状态查询失败") {ErrorType=reply.errorType;HttpStatus=reply.httpStatus;Code=reply.code;RetryAfterMs=reply.retryAfterMs;RequiredRetryAfterMs=reply.requiredRetryAfterMs;}
     }
-    internal sealed class AppClient : IAppClient {
+    internal sealed partial class AppClient : IAppClient {
         internal int DiagnosticPort;
         internal string DiagnosticConnectionAt; internal DiagnosticPeer[] DiagnosticPeers;
         readonly ClientWebSocket socket;

@@ -4,6 +4,142 @@ const reportSource=fs.readFileSync(path.join(__dirname,'../src/Bridge/report.js'
 const source=fs.readFileSync(path.join(__dirname,'../src/Bridge/state.js'),'utf8')
   .replace('__REPORT_OBSERVER__',reportSource);
 const cooldown=fs.readFileSync(path.join(__dirname,'../src/Bridge/cooldown.js'),'utf8');
+const synthesis=fs.readFileSync(path.join(__dirname,'../src/Bridge/synthesis-probe.js'),'utf8');
+const synthesisSession=fs.readFileSync(path.join(__dirname,'../src/Bridge/synthesis-session.js'),'utf8');
+const synthesisSend=fs.readFileSync(path.join(__dirname,'../src/Bridge/synthesis-send.js'),'utf8');
+
+async function checkSynthesisSend() {
+ for(const [environment,subdomain,useGlobalFallback] of [
+   ['cn-cn-prod','api-mc-wuwatappo',false],
+   ['global-global-prod','api-wutheringwaves-wuwatappo',true]
+ ]) for(const scenario of ['success','lost','business-error','drift','open']){
+   const quantity=11;
+   const owner='fixture',token='fixture-'+subdomain;
+   const accountKey=createHash('sha256').update('tappo:'+environment+':'+owner).digest('hex');
+   const operation={id:'armed',plan:{kind:'upgrade-synthesis',accountKey,category:'emote',rarity:'rare',highestRarity:'epic',
+     materials:Array(10).fill(31),quantities:{31:quantity}}};
+   const host='https://'+subdomain+'.kurogames-global.com';
+   const state=source.replace('await import(__COMMON__)','module').replaceAll('__ENVIRONMENT__','"region"')
+     .replaceAll('__STORE__','"store"').replaceAll('__LOCKED__','"locked"')
+     .replaceAll('__USERINFO__',useGlobalFallback?'""':'"user"').replaceAll('__COOKIE__','"cookie"');
+   const script=synthesisSend.replace('__STATE__',state).replace('__SYNTHESIS_SESSION__',synthesisSession)
+     .replaceAll('__CHESTHOST__',JSON.stringify(host)).replaceAll('__CHESTCOOKIE__','"cookie"').replaceAll('__DECODE__','"decode"')
+     .replace('__SYNTHESIS_OPERATION__',JSON.stringify(operation));
+   let writes=0;
+   const module={region:true,store:{isLoggedIn:true,userInfo:{cuid:owner}},locked:()=>false,
+     cookie:name=>{assert.equal(name,'infoToken');return token},decode:x=>x.data,
+     user:useGlobalFallback?undefined:()=>{throw Error('send used an unbound native read')}};
+   const context=vm.createContext({module,crypto:webcrypto,TextEncoder,AbortSignal,setTimeout,clearTimeout,
+     window:{__TAURI_INTERNALS__:{metadata:{currentWindow:{label:'main'}},invoke:async()=>scenario==='open'}},
+     localStorage:{getItem:()=>subdomain},
+     fetch:async(url,options)=>{
+       assert.equal(options.headers.Authorization,'Bearer '+token);
+       const endpoint=new URL(url);
+       assert.equal(endpoint.origin,host);
+       const path=endpoint.pathname;
+       if(path==='/api/frontend/assets/synthesis'){
+         writes++;
+         assert.equal(options.headers['X-BLM-CID'],subdomain);
+         assert.match(options.headers['X-BLM-FRID'],/^[a-f0-9]{32}$/);
+         assert.deepEqual(JSON.parse(options.body).asset_ids,operation.plan.materials);
+         if(scenario==='lost')throw Error('connection lost after dispatch');
+         if(scenario==='business-error')return {ok:true,json:async()=>({code:50002})};
+         return {ok:true,json:async()=>({code:0,data:{asset_id:32,asset_name:'test',asset_type:'emote',rarity_type:'epic'}})};
+       }
+       const data=path==='/api/common/atlas'?[{asset_type:'emote_atlas',rarity:'epic'}]:
+         path==='/api/frontend/user/me'?{cuid:owner}:
+         [{asset_id:31,quantity:scenario==='drift'?quantity-1:quantity,asset_type:'emote',rarity:'rare'}];
+       return {ok:true,json:async()=>({code:0,data})};
+     }});
+   const first=await vm.runInContext(script,context);
+   const replay=await vm.runInContext(script,context);
+   assert.equal(replay.outcome,first.outcome);
+   const unknown=scenario==='lost'||scenario==='business-error';
+   assert.equal(first.outcome,scenario==='success'?'confirmed':unknown?'unknown':'not-sent');
+   assert.equal(writes,scenario==='success'||unknown?1:0);
+ }
+}
+
+async function checkSynthesis() {
+ const item=(id,quantity,type='accessory',rarity='rare')=>({asset_id:id,quantity,asset_type:type,rarity});
+ const atlas=[item(100,0,'accessory_atlas','epic'),item(101,0,'accessory_atlas','rare')];
+ const host='https://fixture.invalid',account='fixture-account',credential='fixture-credential';
+ const state=source.replace('await import(__COMMON__)','module').replaceAll('__ENVIRONMENT__','"env"')
+   .replaceAll('__STORE__','"store"').replaceAll('__LOCKED__','"locked"').replaceAll('__USERINFO__','"user"')
+   .replaceAll('__DECODE__','"decode"').replaceAll('__COOKIE__','"cookie"');
+ const script=synthesis.replace('__STATE__',state).replace('__SYNTHESIS_SESSION__',synthesisSession)
+   .replaceAll('__CHESTHOST__',JSON.stringify(host)).replaceAll('__CHESTCOOKIE__','"cookie"').replaceAll('__DECODE__','"decode"')
+   .replaceAll('__DESCRIBE_MATERIALS__','false');
+ async function run(environment,bag,scenario={}) {
+   let currentCredential=credential,decoded=0;
+   const calls=[];
+   const store={isLoggedIn:true,userInfo:{cuid:account}};
+   const module={env:environment,store,locked:()=>false,cookie:()=>currentCredential,
+     user:()=>{throw Error('probe used an unbound native query')},decode:x=>{decoded++;return x.data}};
+   const expected=scenario.worker?createHash('sha256').update('tappo:'+environment+':'+account).digest('hex'):null;
+   const result=vm.runInNewContext(script.replace('__EXPECTED_SYNTHESIS_ACCOUNT__',JSON.stringify(expected)),
+     {module,crypto:webcrypto,TextEncoder,AbortSignal,setTimeout,clearTimeout,
+     __TAPPO_HELPER_SYNTHESIS__:scenario.unconfirmed?{result:{outcome:'unknown'}}:undefined,
+     window:{__TAURI_INTERNALS__:{metadata:{currentWindow:{label:'main'}},invoke:async()=>scenario.open===true}},localStorage:{getItem:()=>null},
+     fetch:async(url,request)=>{
+       assert.equal(request.headers.Authorization,'Bearer '+credential);
+       assert.equal(request.redirect,'error');
+       assert.equal(request.credentials,'omit');
+       const route=url.slice(host.length);
+       calls.push(route);
+       if(route==='/api/frontend/user/me'){
+         assert.equal(request.method,'GET');
+         return {ok:true,json:async()=>({code:scenario.expired?10002:0,data:{cuid:scenario.foreign?'other':account}})};
+       }
+       if(route==='/api/frontend/bags/list'){
+         assert.equal(request.method,'POST');
+         assert.equal(request.body,'{}');
+         if(scenario.renewal)currentCredential='new';
+         if(scenario.switchAccount)store.userInfo={cuid:'another'};
+         return {ok:true,json:async()=>({code:0,data:bag})};
+       }
+       assert.equal(route,'/api/common/atlas','probe attempted an unexpected endpoint');
+       assert.equal(request.method,'GET');
+       return {ok:true,json:async()=>({code:0,data:atlas})};
+     }});
+   if(scenario.foreign||scenario.expired||scenario.renewal||scenario.switchAccount||scenario.badBag) {
+     await assert.rejects(result);
+     assert.equal(calls.length,scenario.foreign||scenario.expired?1:scenario.badBag?3:2);
+     if(scenario.expired)assert.equal(decoded,0,'decoder would invalidate the live session');
+     return;
+   }
+   if(scenario.open||scenario.unconfirmed) {
+     assert.equal(await result,false,'blocked worker probe was mistaken for no eligible materials');
+     assert.equal(calls.length,0,'blocked worker probe queried the server');
+     return;
+   }
+   const report=JSON.stringify(await result);
+   assert(!report.includes(credential)&&!report.includes(account)&&!report.includes('asset_id'));
+   assert.equal(calls.length,3);
+   return JSON.parse(report);
+ }
+ const workerPlan=await run('cn-cn-prod',[item(1,7),item(2,5)],{worker:true});
+ assert.equal(workerPlan.kind,'upgrade-synthesis');
+ assert.deepEqual(workerPlan.materials,[1,1,1,1,1,1,2,2,2,2]);
+ assert.deepEqual(workerPlan.quantities,{1:7,2:5});
+ await run('cn-cn-prod',[],{worker:true,open:true});
+ await run('cn-cn-prod',[],{worker:true,unconfirmed:true});
+ for(const region of ['cn-cn-prod','global-global-prod']){
+   const plan=await run(region,[item(1,7),item(2,5),item(3,1)]);
+   assert.equal(plan.upgrade.materials,10,'usable duplicates across rows were not combined');
+   const reserve=await run(region,[item(1,10),item(2,1)]);
+   assert.equal(reserve.upgrade,null,'protected last copies were counted');
+   const highest=await run(region,[item(3,12,'accessory','epic'),item(4,30,'emote','rare')]);
+   assert.equal(highest.upgrade,null,'upgrade accepted the category maximum or a group without an atlas bound');
+   const below=await run(region,[item(1,9),item(2,4,'accessory','common'),item(3,5,'emote','rare')]);
+   assert.equal(below.upgrade,null,'mixed types or rarities reached the upgrade threshold');
+ }
+ await run('cn-cn-prod',[],{foreign:true});
+ await run('cn-cn-prod',[],{expired:true});
+ await run('global-global-prod',[],{renewal:true});
+ await run('global-global-prod',[],{switchAccount:true});
+ await run('cn-cn-prod',[item(1,8),item(1,5)],{badBag:true});
+}
 
 function checkNativeCooldown(version, names) {
  const binding=fs.readFileSync(path.join(__dirname,'../src/Bridge/cooldown-scope-'+version+'.js'),'utf8');
@@ -61,6 +197,8 @@ checkNativeCooldown('105',{store:'A',left:'Xo',right:'zo',leftend:'xr',rightend:
 checkNativeCooldown('106',{store:'S',left:'Qt',right:'Zt',leftend:'Wr',rightend:'Yr',timer:'aa',ready:'Bn',now:'Us',refresh:'lo'});
 const drain=async()=>{for(let i=0;i<20;i++)await Promise.resolve()};
 (async()=>{
+ await checkSynthesis();
+ await checkSynthesisSend();
  let now=0,calls=0,nextId=0,mode='success';const timers=new Map();
  let listener;
  const store={isLoggedIn:true,userInfo:{cuid:'private-test-id'},totalClickCount:2000,cumulativeClickCount:3000,localClickCount:0,serverClickConsume:1000,serverClickTotal:3000,

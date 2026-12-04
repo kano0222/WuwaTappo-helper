@@ -75,6 +75,7 @@ namespace Tappo {
     }
     internal sealed class ChestTimes { public long? updatedAt, left, right; public string error; }
     internal sealed class Status {
+        public bool supportsAutoUpgradeSynthesis;
         public string petLocale;
         public RuntimeIdentity identity;
         public string commandId;
@@ -92,7 +93,7 @@ namespace Tappo {
         public const string DefaultMode="clicker";
         public const string UnifiedMode="fixed";
         public string mode;
-        public bool autoRun;
+        public bool autoRun,autoUpgradeSynthesis;
         public int reserveTarget=2000,clickerRate=100;
         public int bruteReserveTarget=2000,bruteRate=100;
         public const int MaxBruteTarget=99999999,MaxBruteRate=2000;
@@ -112,6 +113,7 @@ namespace Tappo {
             Validate();
             if(mode==UnifiedMode)return this;
             return new Preference {mode=UnifiedMode,autoRun=autoRun,
+                autoUpgradeSynthesis=autoUpgradeSynthesis,
                 reserveTarget=mode=="brute"?bruteReserveTarget:reserveTarget,
                 clickerRate=mode=="brute"?bruteRate:mode=="human"?1:clickerRate};
         }
@@ -148,6 +150,8 @@ namespace Tappo {
         public Plan action;
         public Snapshot before;
         public ServerState server;
+        public SynthesisPlan synthesis;
+        public SynthesisResult synthesisReceipt;
         public PairSlot left, right;
         public Dictionary<string,long> bagBefore;
         public long? receiptCooldown, clickNum;
@@ -187,9 +191,9 @@ namespace Tappo {
             } finally { if(File.Exists(temp)) File.Delete(temp); }
         }
         public void Write(string name, object value) { AtomicWrite(FilePath(name),value); }
-        public Journal Begin(Plan action, Snapshot before, ServerState server) {
+        public Journal Begin(Plan action, Snapshot before, ServerState server,SynthesisPlan synthesis=null) {
             before.operationId=Guid.NewGuid().ToString("N");
-            var journal=new Journal {id=before.operationId,at=DateTimeOffset.UtcNow.ToString("o"),action=action,before=before,server=server};
+            var journal=new Journal {id=before.operationId,at=DateTimeOffset.UtcNow.ToString("o"),action=action,before=before,server=server,synthesis=synthesis};
             if(action.kind=="claim-pair")journal.left=new PairSlot {id=journal.id,outcome="armed"};
             // CreateNew protects an existing journal, including records from the previous implementation.
             using(var stream=new FileStream(FilePath("pending.json"),FileMode.CreateNew,FileAccess.Write,FileShare.Read)) {
@@ -205,6 +209,20 @@ namespace Tappo {
         public string ResolvePending(string expectedHash) {
             if(string.IsNullOrEmpty(expectedHash)||!Exists("pending.json")||PendingHash()!=expectedHash)
                 throw new InvalidOperationException("待确认记录已变化，请重新查看后再确认。");
+            var pending=Read<Journal>("pending.json");
+            if(pending!=null&&pending.action!=null&&SynthesisPlan.IsPendingKind(pending.action.kind)) {
+                var harvest=SynthesisResult.PendingHarvest(pending);
+                if(harvest!=null) {
+                    new ClaimHistory(this,Instances.SavedPath(Root)).Record(harvest);
+                    ClearPending();
+                    return null;
+                }
+                var preference=Read<Preference>("preferences.json");
+                if(preference!=null&&preference.autoUpgradeSynthesis) {
+                    preference.autoUpgradeSynthesis=false;
+                    Write("preferences.json",preference);
+                }
+            }
             Directory.CreateDirectory(FilePath("history"));
             var name="history/pending-"+DateTimeOffset.UtcNow.ToString("yyyyMMddTHHmmssfffZ")+"-"+Guid.NewGuid().ToString("N")+".json";
             Write(name+".resolution.json",new {resolvedAt=DateTimeOffset.UtcNow.ToString("o"),resolution="user-confirmed-end-without-retry",originalOutcome="unknown",originalSha256=expectedHash,replayed=false});

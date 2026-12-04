@@ -330,6 +330,10 @@ namespace Tappo {
             var app=inner as AppClient;diagnostics.Connection(inner.Connected,app==null?0:app.DiagnosticPort,app==null?"test-client":"validated-loopback-at-connect; peers are TCP observations, not a fresh ownership validation");
             if(app!=null)diagnostics.ConnectionEvidence(app);}
         public bool Connected {get{return inner.Connected;}}
+        internal ISynthesisClient Synthesis {get{
+            var app=inner as AppClient;
+            return app!=null&&!app.SupportsAutoUpgradeSynthesis?null:inner as ISynthesisClient;
+        }}
         public Task<string> CheckVersion(){return diagnostics.Call("version",inner.CheckVersion);}
         public Task<Snapshot> Snapshot(){return diagnostics.Call("read-snapshot",inner.Snapshot);}
         public Task<ServerState> Server(){return diagnostics.Call("read-server",inner.Server);}

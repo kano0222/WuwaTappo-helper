@@ -1199,7 +1199,12 @@
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="12"/><RowDefinition Height="*"/></Grid.RowDefinitions>
             <app:FrostedBorder Style="{StaticResource OverviewCard}">
               <StackPanel>
-                <TextBlock x:Name="HarvestHeading" Text="收获统计" Style="{StaticResource Heading}" Margin="0,0,0,13"/>
+                <DockPanel Margin="0,0,0,13">
+                  <TextBlock x:Name="HarvestHeading" DockPanel.Dock="Left" Text="收获统计" Style="{StaticResource Heading}" Margin="0,0,12,0"/>
+                  <TextBlock x:Name="HarvestCollectionCounts" Foreground="{DynamicResource Muted}" FontSize="11"
+                             TextAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"
+                             ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                </DockPanel>
                 <ItemsControl x:Name="RarityStatistics">
                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                    <ItemsControl.ItemTemplate><DataTemplate>
@@ -1285,6 +1290,7 @@
                 <Grid>
                   <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/><RowDefinition Height="1"/><RowDefinition Height="66"/>
+                    <RowDefinition Height="1"/><RowDefinition Height="54"/>
                   </Grid.RowDefinitions>
                   <StackPanel Margin="0,4,0,13">
                     <TextBlock Text="桌宠程序路径" Foreground="{DynamicResource Ink}" Margin="0,0,0,7"/>
@@ -1307,6 +1313,13 @@
                       <TextBlock Text="自动运行" Foreground="{DynamicResource Ink}"/>
                       <TextBlock x:Name="AutoRunDescription" Text="助手启动后运行此实例后台" Style="{StaticResource SecondaryText}" Margin="0,3,0,0"/>
                     </StackPanel>
+                  </DockPanel>
+                  <Border Grid.Row="3" Background="{DynamicResource Line}"/>
+                  <DockPanel Grid.Row="4" LastChildFill="True">
+                    <CheckBox x:Name="AutoUpgradeSynthesisCheckBox" DockPanel.Dock="Right" Template="{StaticResource FooterToggleTemplate}"
+                              Height="32" Cursor="Hand" AutomationProperties.Name="自动升阶合成" IsEnabled="False"
+                              ToolTipService.ShowOnDisabled="True"/>
+                    <TextBlock Text="自动升阶合成" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                   </DockPanel>
                 </Grid>
               </app:FrostedBorder>

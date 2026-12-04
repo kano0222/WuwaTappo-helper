@@ -10,7 +10,7 @@ namespace Tappo {
         public readonly string Operation;
         public ReadQueryException(string operation,Exception inner) : base(operation+"失败",inner) {Operation=operation;}
     }
-    internal sealed class Worker {
+    internal sealed partial class Worker {
         const int PairWaitWindowMs=5000;
         readonly RuntimeStore store; readonly Func<Task<IAppClient>> connect,reconnect;
         readonly Func<IAppClient,Task> closePet; readonly Func<int,Task> delay; readonly Func<long> now;
@@ -106,7 +106,7 @@ namespace Tappo {
                     throw new InvalidOperationException("查询期间账号已变化");
             }
             catch(Exception error) {throw new ReadQueryException("读取服务器状态",error);}
-            AcceptServer(result);return result;
+            AcceptServer(result);synthesisNeedsServerSync=false;return result;
         }
         void AcceptServer(ServerState server,long? observedAt=null) {
             server.Validate();
@@ -204,6 +204,7 @@ namespace Tappo {
                 new ClaimHistory(store,Instances.SavedPath(store.Root)).Record(
                     ClaimEntry.FromReceipt(journal.id,receivedAt,reward,after.reward.assetId));
                 store.ClearPending();Status.state=after;Status.claimsThisRun++;Status.fault=null;Status.recovering=false;claimRejections=0;ResetRetry();
+                RequestSynthesisCheck();
                 AcceptServer(serverAfter);Publish("领取已确认");return;
             }
             // A read can refresh the panel without proving the pending claim succeeded.
@@ -229,8 +230,7 @@ namespace Tappo {
             } catch(IOException) { }
               catch(UnauthorizedAccessException) { }
         }
-        async Task RecoverPending() {
-            var journal=store.Read<Journal>("pending.json");
+        async Task RecoverPending(Journal journal) {
             pendingClaim=journal!=null&&journal.action!=null&&(journal.action.kind=="claim"||journal.action.kind=="claim-pair")?journal:null;
             Status.recovering=true;
             if(journal!=null&&journal.action!=null&&journal.action.kind=="claim-pair") {
@@ -244,7 +244,7 @@ namespace Tappo {
                 await RefreshPendingClock(observed).ConfigureAwait(false);return;
             }
             if(journal==null||journal.action==null||journal.action.kind!="claim"||journal.before==null||string.IsNullOrEmpty(journal.before.accountKey)||string.IsNullOrEmpty(journal.id)) {
-                await ReadServer().ConfigureAwait(false);Status.fault=PendingMessage();Retry("核对历史操作","legacy-journal","Unverifiable",0,0,30000);return;
+                await ReadServer().ConfigureAwait(false);Status.fault=PendingMessage(journal);Retry("核对历史操作","legacy-journal","Unverifiable",0,0,30000);return;
             }
             if(journal.before.accountKey!=Status.state.accountKey) {
                 Status.fault="当前账号与待确认操作不一致，已保留记录。";Retry("等待原账号恢复","account","AccountChanged",0,0,30000);
@@ -365,6 +365,7 @@ namespace Tappo {
                     store.Log("claim-confirmed",new {side="left",operationId=journal.left.id,pairId=journal.id,journal.left.receivedAt,serverAfter=server});
                     if(both)store.Log("claim-confirmed",new {side="right",operationId=journal.right.id,pairId=journal.id,journal.right.receivedAt,serverAfter=server});
                     store.ClearPending();Status.state=result.state;Status.claimsThisRun+=count;Status.fault=null;Status.recovering=false;claimRejections=0;ResetRetry();
+                    RequestSynthesisCheck();
                     if(journal.right!=null&&journal.right.outcome=="rejected")
                         Retry("第二箱暂未允许领取","rejected","BusinessError",journal.right.code,0,5000);
                     else Publish("领取已确认");
@@ -430,11 +431,12 @@ namespace Tappo {
             }
             return after;
         }
-        string PendingMessage() {
-            var journal=store.Read<Journal>("pending.json");DateTimeOffset at;
+        static string PendingMessage(Journal journal) {
+            DateTimeOffset at;
             var when=journal!=null&&DateTimeOffset.TryParse(journal.at,out at)?at.ToLocalTime().ToString("MM-dd HH:mm:ss"):"此前";
             var action=journal==null?null:journal.action;
-            var description=action==null?"操作":action.kind=="boost"?"补充 "+action.delta+" 次":action.kind=="claim"?"领取"+(action.side=="left"?"宝箱一":"宝箱二"):action.kind=="claim-pair"?"双箱领取":"操作";
+            var description=action==null?"操作":action.kind=="boost"?"补充 "+action.delta+" 次":action.kind=="claim"?"领取"+(action.side=="left"?"宝箱一":"宝箱二"):action.kind=="claim-pair"?"双箱领取":
+                action.kind==SynthesisPlan.Upgrade?"升阶合成":"操作";
             return when+" 的"+description+"结果未确认，已暂停；核对桌宠后点击“确认并继续”。";
         }
         Command ReadControl() {
@@ -456,8 +458,14 @@ namespace Tappo {
                     try {client=new DiagnosticClient(await diagnostics.Call("connect",connect).ConfigureAwait(false),diagnostics);store.Log("started",new {mode="background"});}
                     catch(StartupConfigurationException) {throw;}
                     catch(Exception error) {ConnectionFailed(error);Retry("重新连接桌宠","connect",error.GetType().Name,failure:error);}
-                    if(store.Exists("pending.json")) Status.fault=PendingMessage();
-                    Publish(client!=null?"已连接":"正在等待桌宠重新连接");
+                    var hasStartupPending=store.Exists("pending.json");
+                    var startupPending=hasStartupPending?store.Read<Journal>("pending.json"):null;
+                    if(startupPending!=null&&startupPending.action!=null&&SynthesisPlan.IsPendingKind(startupPending.action.kind))
+                        PauseSynthesis(startupPending,checkingReceipt:client!=null);
+                    else {
+                        if(hasStartupPending)Status.fault=PendingMessage(startupPending);
+                        Publish(client!=null?"已连接":"正在等待桌宠重新连接");
+                    }
                     while(!stop) {
                         // Stop between operations; never interrupt an in-flight transaction or erase its journal.
                         if(UpdateInstaller.Requested(AppDomain.CurrentDomain.BaseDirectory)) {stop=true;closeRequested=false;break;}
@@ -490,8 +498,8 @@ namespace Tappo {
                                 try {
                                     if(store.Exists("pending.json")) {
                                         if(Status.fault==null) throw new InvalidOperationException("操作仍在确认中，请等待完成后再处理。");
-                                        store.ResolvePending(command.pendingHash);
-                                        paused=false;Status.fault=null;Status.recovering=false;ResetRetry();
+                                        ResolveSynthesisOrArchive(command.pendingHash);
+                                        paused=false;Status.fault=null;Status.recovering=false;Status.recoveryStage=null;ResetRetry();
                                     }
                                 } catch(Exception error) {Status.resetError=error.Message;}
                             }
@@ -529,8 +537,11 @@ namespace Tappo {
                                 Status.reserveTarget=preference.reserveTarget;Status.clickerRate=preference.clickerRate;
                             }
                             if(retryCommand!=null)await ReadVersion().ConfigureAwait(false);
-                            var previousAccount=Status.state==null?null:Status.state.accountKey;
+                            var previous=Status.state;
+                            var previousAccount=previous==null?null:previous.accountKey;
                             Status.state=await ReadSnapshot().ConfigureAwait(false);
+                            Status.supportsAutoUpgradeSynthesis=SynthesisClient!=null;
+                            UpdateSynthesisSchedule(preference,previous);
                             if(!string.IsNullOrEmpty(Status.state.petLocale)&&Status.state.petLocale.Length<=8)
                                 Status.petLocale=Status.state.petLocale;
                             if(previousAccount!=Status.state.accountKey) {lastClaimBlock=null;lastClaimTiming=null;}
@@ -548,7 +559,10 @@ namespace Tappo {
                                 if(wait>0) {Status.readRetryNotBefore=now()+wait;Status.readRetryAt=now()+wait;Publish("等待服务器查询间隔结束");continue;}
                             }
                             if(store.Exists("pending.json")) {
-                                if(canQuery)await RecoverPending().ConfigureAwait(false);
+                                var pending=store.Read<Journal>("pending.json");
+                                if(pending!=null&&pending.action!=null&&SynthesisPlan.IsPendingKind(pending.action.kind))
+                                    await RecoverSynthesis(pending).ConfigureAwait(false);
+                                else if(canQuery)await RecoverPending(pending).ConfigureAwait(false);
                                 else Publish("等待登录或更新完成后核对领取结果");
                                 await delay(loopDelay).ConfigureAwait(false);continue;
                             }
@@ -568,6 +582,9 @@ namespace Tappo {
                                     decision.left=clock.Value.left;decision.right=clock.Value.right;
                                 }
                                 var action=Policy.Choose(decision,now()>=nextBoost,Status.reserveTarget,Status.clickerRate);
+                                if(await TrySynthesis(action,decision).ConfigureAwait(false)) {
+                                    await delay(loopDelay).ConfigureAwait(false);continue;
+                                }
                                 if(action.kind=="wait") {
                                     if(action.delayMs>0) nextBoost=now()+action.delayMs;
                                     if(action.reason=="等待原有活跃计时及宝箱入口"||action.reason=="等待登录或更新完成"||action.reason=="等待当前宝箱领取完成")
@@ -657,12 +674,15 @@ namespace Tappo {
                                 var kind=Connection.Classify(error);
                                 if(client==null||!client.Connected||kind!="connection-failed") ConnectionFailed(error);
                                 var api=error.InnerException as AppQueryException;
-                                Status.recovering=store.Exists("pending.json");
-                                Retry(((ReadQueryException)error).Operation,Status.recovering?"verify":"query",api==null?error.InnerException.GetType().Name:api.ErrorType,
+                                var hasPending=store.Exists("pending.json");
+                                Status.recovering=hasPending&&Status.recoveryStage!="synthesis-receipt";
+                                Retry(((ReadQueryException)error).Operation,hasPending?"verify":"query",api==null?error.InnerException.GetType().Name:api.ErrorType,
                                     api==null?0:api.Code,api==null?0:api.HttpStatus,api==null?0:api.RetryAfterMs,api==null?0:api.RequiredRetryAfterMs,error);
                             } else {
                                 var pending=store.Exists("pending.json")?store.Read<Journal>("pending.json"):null;
-                                if(pending!=null&&pending.action!=null&&(pending.action.kind=="claim"||pending.action.kind=="claim-pair"||pending.action.kind=="boost")&&!string.IsNullOrEmpty(pending.id)) {
+                                if(pending!=null&&pending.action!=null&&SynthesisPlan.IsPendingKind(pending.action.kind)) {
+                                    PauseSynthesis(pending,checkingReceipt:Status.recoveryStage!="synthesis-receipt"||pending.synthesisReceipt!=null);
+                                } else if(pending!=null&&pending.action!=null&&(pending.action.kind=="claim"||pending.action.kind=="claim-pair"||pending.action.kind=="boost")&&!string.IsNullOrEmpty(pending.id)) {
                                     Status.recovering=true;Status.fault="操作结果尚未确认，已保留记录并自动核对。";
                                     Retry("核对操作结果","observer",error.GetType().Name,failure:error);
                                 } else {

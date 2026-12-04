@@ -12,7 +12,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace Tappo {
-    internal sealed class FakeClient : IAppClient {
+    internal class FakeClient : IAppClient {
         bool connected=true;
         public bool Connected {get{return connected;}set{connected=value;}}
         public Snapshot State=Tests.State(); public int Reads,Boosts,Claims,Quits,Closed,Recoveries; public bool ThrowClaim,OmitReward;
@@ -107,7 +107,7 @@ namespace Tappo {
             root=Path.Combine(Path.GetTempPath(),"tappo-native-tests-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
             try {
                 if(suite=="All"||suite=="Worker") {
-                    Policies();Files();checks+=ClaimHistoryChecks.Run();checks+=DiagnosticEvidenceChecks.Run();Clocks().GetAwaiter().GetResult();Workers().GetAwaiter().GetResult();WakeReplenishment().GetAwaiter().GetResult();BoostObservations().GetAwaiter().GetResult();Resets().GetAwaiter().GetResult();QueryRetries().GetAwaiter().GetResult();Connections().GetAwaiter().GetResult();
+                    Policies();Files();checks+=ClaimHistoryChecks.Run();checks+=SynthesisChecks.Run();checks+=DiagnosticEvidenceChecks.Run();Clocks().GetAwaiter().GetResult();Workers().GetAwaiter().GetResult();WakeReplenishment().GetAwaiter().GetResult();BoostObservations().GetAwaiter().GetResult();Resets().GetAwaiter().GetResult();QueryRetries().GetAwaiter().GetResult();Connections().GetAwaiter().GetResult();
                     ServerChestConfirmation().GetAwaiter().GetResult();WaitForServerClaimBalance().GetAwaiter().GetResult();VersionPreflight().GetAwaiter().GetResult();
                     StartupChestClock().GetAwaiter().GetResult();PendingChestClock().GetAwaiter().GetResult();
                     FixedPairWorker().GetAwaiter().GetResult();

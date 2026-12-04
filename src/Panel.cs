@@ -263,6 +263,8 @@ namespace Tappo {
             }
             E<CheckBox>("StartupCheckBox").Click+=(s,e)=>SetStartup(E<CheckBox>("StartupCheckBox").IsChecked==true);
             E<CheckBox>("AutoRunCheckBox").Click+=(s,e)=>SetAutoRun(E<CheckBox>("AutoRunCheckBox").IsChecked==true);
+            E<CheckBox>("AutoUpgradeSynthesisCheckBox").Click+=(s,e)=>
+                SetAutoUpgradeSynthesis(E<CheckBox>("AutoUpgradeSynthesisCheckBox").IsChecked==true);
             ReadStatus=()=>store.ReadWorkerStatus("status.json");
             E<CheckBox>("AutoRunCheckBox").IsChecked=autoRun;
             E<ComboBox>("ReserveTarget").ItemsSource=Preference.ReserveTargets.Select(v=>new ComboBoxItem {Content=v.ToString("N0"),Tag=v}).ToArray();
@@ -1045,6 +1047,7 @@ namespace Tappo {
                 foreach(ListBoxItem item in navigation.Items)
                     E<FrameworkElement>((string)item.Tag).Visibility=item.IsSelected?Visibility.Visible:Visibility.Collapsed;
                 UpdateInstanceTabsVisibility();
+                if((string)navigation.SelectedValue=="SettingsPage")Refresh();
                 if((string)navigation.SelectedValue=="ActivityPage"||(string)navigation.SelectedValue=="Overview")
                     ShowActivity(lastDisplayedStatus,active.activityIdentity);
                 if((string)navigation.SelectedValue=="HarvestPage"||(string)navigation.SelectedValue=="Overview") {
@@ -1206,6 +1209,8 @@ namespace Tappo {
                     if(journal.action.kind=="claim-pair")
                         return new[]{journal.left,journal.right}.Where(slot=>slot!=null&&slot.outcome=="success")
                             .Select(slot=>ClaimEntry.FromReceipt(slot.id,slot.receivedAt,slot.reward,slot.assetId)).ToArray();
+                    var synthesis=SynthesisResult.PendingHarvest(journal);
+                    if(synthesis!=null)return new[]{synthesis};
                 }
             } catch(Exception) {
                 // Optional receipt display can retry on the next regular refresh.
@@ -1243,7 +1248,7 @@ namespace Tappo {
             internal RarityRow[] rarity;
             internal ClaimEntry[] filtered;
             internal HashSet<ClaimEntry> confirming;
-            internal string coverage;
+            internal string coverage,collections;
             internal bool Matches(ClaimHistory.Ledger ledger,ClaimEntry[] pending,RewardResources source,DateTime today,int period,bool error) {
                 if(this.ledger!=ledger||this.source!=source||this.today!=today||this.period!=period||
                     readError!=error||this.pending.Length!=pending.Length)return false;
@@ -1286,11 +1291,14 @@ namespace Tappo {
                 return date>=from&&date<=today;
             };
             var sample=new int[Rarities.Length];
+            var collections=new int[3];
             int unclassified=0;
-            foreach(var entry in receipts.Where(entry=>entry.IsChest&&inPeriod(entry))) {
+            foreach(var entry in receipts.Where(inPeriod)) {
+                int category=entry.reward==null?-1:SynthesisPlan.CategoryIndex(entry.reward.assetType);
+                if(category>=0&&entry.reward.HasIdentity)collections[category]++;
+                if(!entry.IsChest)continue;
                 if(entry.reward==null||!entry.reward.HasResource) {unclassified++;continue;}
-                var type=entry.reward.assetType.ToLowerInvariant();
-                if(type!="character_skin"&&type!="accessory"&&type!="emote")continue;
+                if(category<0)continue;
                 var index=RarityIndex(entry.reward.rarity);
                 if(index<0)unclassified++;
                 else sample[index]++;
@@ -1316,7 +1324,9 @@ namespace Tappo {
             BindHarvest("HarvestRecords","RecentHarvestEmpty",ref active.recentHarvest,recent,source,readError?"暂时无法读取收获记录":"暂无收获记录",confirming);
             var restoreScroll=KeepHarvestPosition(projection,period,filtered);
             active.harvestProjection=new HarvestProjection {ledger=ledger,pending=pending,source=source,today=today,period=period,
-                readError=readError,rarity=rarityRows,coverage=coverage,filtered=filtered,confirming=confirming};
+                readError=readError,rarity=rarityRows,coverage=coverage,filtered=filtered,confirming=confirming,
+                collections=collections.Sum()==0?null:UiText.Format("已获取 · 角色 {0} · 表情 {1} · 装扮 {2}",
+                    collections[0].ToString("N0"),collections[1].ToString("N0"),collections[2].ToString("N0"))};
             BindHarvestPage(active.harvestProjection,restoreScroll||harvestDisplayed!=active||projection!=null&&projection.period!=period);
             ShowHarvestSummary(active.harvestProjection);
         }
@@ -1388,6 +1398,9 @@ namespace Tappo {
         }
         void ShowHarvestSummary(HarvestProjection projection) {
             E<ItemsControl>("RarityStatistics").ItemsSource=projection.rarity;
+            var collections=E<TextBlock>("HarvestCollectionCounts");
+            collections.Text=projection.collections??"";
+            collections.Visibility=projection.collections==null?Visibility.Collapsed:Visibility.Visible;
             E<TextBlock>("HarvestHeading").ToolTip=projection.readError?UiText.Get("暂时无法读取收获统计。"):projection.coverage;
             ShowHarvestPager(projection);
             harvestDisplayed=active;
@@ -1534,6 +1547,22 @@ namespace Tappo {
                 target.autoRun=enabled;
             } catch {SetNotice(target,"未能保存自动运行设置，请重试。");}
             if(ReferenceEquals(target,active))E<CheckBox>("AutoRunCheckBox").IsChecked=autoRun;
+            Refresh();
+        }
+        void ShowAutoUpgradeSynthesis(bool supported) {
+            var toggle=E<CheckBox>("AutoUpgradeSynthesisCheckBox");
+            var preference=managed&&unconfigured?null:store.Read<Preference>("preferences.json");
+            var enabled=preference!=null&&preference.autoUpgradeSynthesis;
+            toggle.IsChecked=enabled;
+            toggle.IsEnabled=supported||enabled;
+            toggle.ToolTip=supported?null:UiText.Get("连接支持自动升阶合成的桌宠后可开启。");
+        }
+        void SetAutoUpgradeSynthesis(bool enabled) {
+            try {
+                var preference=store.Read<Preference>("preferences.json")??new Preference {mode=Preference.UnifiedMode};
+                preference.autoUpgradeSynthesis=enabled;
+                store.Write("preferences.json",preference);
+            } catch {SetNotice("未能保存自动升阶合成设置，请重试。");}
             Refresh();
         }
         internal async Task AutoRunOnOpen() {
@@ -1726,7 +1755,12 @@ namespace Tappo {
             if(target==savedTarget&&rate==savedRate&&!active.invalidReplenishment)return;
             bool saved=false;
             try {
-                store.Write("preferences.json",new Preference {mode=Preference.UnifiedMode,reserveTarget=target,clickerRate=rate,autoRun=autoRun});
+                Preference preference=null;
+                try {preference=store.Read<Preference>("preferences.json");}
+                catch(ArgumentException) {} catch(InvalidOperationException) {}
+                preference=preference??new Preference();
+                preference.mode=Preference.UnifiedMode;preference.reserveTarget=target;preference.clickerRate=rate;preference.autoRun=autoRun;
+                store.Write("preferences.json",preference);
                 var oldTarget=savedTarget;var oldRate=savedRate;
                 savedTarget=target;savedRate=rate;active.invalidReplenishment=false;saved=true;
                 if(oldTarget!=target)store.Log("reserve-target-selected",new {target=target});
@@ -1797,8 +1831,8 @@ namespace Tappo {
                 if(action=="reset"&&!WorkerOwnership.MayBeRunning(targetStore,readTarget(),InspectIdentity)) {
                     using(WorkerOwnership.Acquire(targetStore)) {
                         WorkerOwnership.CheckReservation(targetStore);
-                        targetStore.ResolvePending(pendingHash);
-                        SetNotice(target,"记录已保留，请点击启动后台。",true);
+                        var archive=targetStore.ResolvePending(pendingHash);
+                        SetNotice(target,archive==null?"合成结果已确认":"记录已保留，请点击启动后台。",true);
                     }
                     return;
                 }
@@ -1881,7 +1915,8 @@ namespace Tappo {
             try {
                 var status=ReadStatus();
                 if(!store.Exists("pending.json")) {SetNotice("当前没有待确认操作。",true);return;}
-                if(Alive(status)&&(!status.paused||status.fault==null)) throw new InvalidOperationException("操作仍在确认中，请等待完成后再处理。");
+                if(Alive(status)&&(!status.paused||status.fault==null||status.recovering&&status.recoveryStage=="synthesis-receipt"))
+                    throw new InvalidOperationException("操作仍在确认中，请等待完成后再处理。");
                 var hash=store.PendingHash();
                 var confirmed=ConfirmReset!=null?ConfirmReset():ConfirmationDialog.ForPending(Window).Show()==ConfirmationChoice.Primary;
                 if(confirmed) await Act("reset",hash);
@@ -1912,7 +1947,7 @@ namespace Tappo {
         void RefreshPanel() {
             RefreshStartup();
             if(notice!=null&&noticeUntil>0&&ReadClock()>=noticeUntil)SetNotice(null);
-            if(managed&&unconfigured) { RefreshUnconfigured();return; }
+            if(managed&&unconfigured) { RefreshUnconfigured();ShowAutoUpgradeSynthesis(false);return; }
             E<Button>("ExportDiagnosticsButton").IsEnabled=!exportingLogs;
             E<CheckBox>("AutoRunCheckBox").IsEnabled=true;
             E<TextBox>("LogSearch").IsEnabled=true;
@@ -1930,6 +1965,8 @@ namespace Tappo {
                 var stale=runtime.stale;
                 var unknown=runtime.unknown;
                 var history=s!=null&&(!alive||stale||unknown||exited);
+                if(E<FrameworkElement>("SettingsPage").Visibility==Visibility.Visible)
+                    ShowAutoUpgradeSynthesis(alive&&!history&&s.connected!=false&&s.supportsAutoUpgradeSynthesis);
                 if(alive&&!history)startupError=null;
                 var state=s==null?null:s.state;
                 lastDisplayedStatus=s;

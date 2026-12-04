@@ -21,6 +21,8 @@ namespace Tappo {
                     Resources.Text("Panel.xaml");Resources.Text("English.tsv");Resources.Text("bridge.discover.js");Resources.Text("bridge.state.js");Resources.Text("bridge.boost.js");Resources.Text("bridge.claim.js");
                     Resources.Text("bridge.pair.js");Resources.Text("bridge.claim-transport.js");Resources.Text("bridge.cooldown.js");
                     Resources.Text("bridge.cooldown-scope-105.js");Resources.Text("bridge.cooldown-scope-106.js");
+                    Resources.Text("bridge.synthesis-probe.js");
+                    Resources.Text("bridge.synthesis-session.js");Resources.Text("bridge.synthesis-send.js");
                     using(var icon=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("helper.ico")) if(icon==null) return 1;
                     return 0;
                 } catch {return 1;}
@@ -46,6 +48,8 @@ namespace Tappo {
                     using(Instances.Acquire(appPath)) return worker.Run().GetAwaiter().GetResult();
                 }
                 if(args.Length==2&&args[0]=="--probe") {Probe(args[1],store).GetAwaiter().GetResult();return 0;}
+                if(args.Length==2&&args[0]=="--probe-synthesis") {ProbeSynthesis(args[1],store).GetAwaiter().GetResult();return 0;}
+                if(args.Length==2&&args[0]=="--describe-synthesis") {ProbeSynthesis(args[1],store,describeMaterials:true).GetAwaiter().GetResult();return 0;}
                 if(args.Length==2&&args[0]=="--control") {
                     if(Array.IndexOf(new[]{"pause","resume","stop","disconnect"},args[1])<0) throw new InvalidOperationException("未知控制操作。");
                     var command=new Command {id=Guid.NewGuid().ToString(),action=args[1]};
@@ -94,6 +98,12 @@ namespace Tappo {
                 Policy.Choose(state,"brute",true,()=>0.5); // Validate local state without executing the returned plan.
                 var server=await client.Server().ConfigureAwait(false);server.Validate();
                 RuntimeStore.AtomicWrite(Path.GetFullPath(output),new {version=client.Profile.version,environment=client.Profile.environment,capabilitiesValidated=true,localStateValidated=true,serverChestTimesValid=server.left.HasValue&&server.right.HasValue,mutationsExecuted=false});
+            }
+        }
+        static async Task ProbeSynthesis(string output,RuntimeStore store,bool describeMaterials=false) {
+            using(var client=await ConnectInstance(store,Platform.LoadPath(store),5000).ConfigureAwait(false)) {
+                var planning=await client.ProbeSynthesis(describeMaterials).ConfigureAwait(false);
+                RuntimeStore.AtomicWrite(Path.GetFullPath(output),new {version=client.Profile.version,environment=client.Profile.environment,planning,mutationsExecuted=false});
             }
         }
     }
