@@ -116,9 +116,9 @@ jobs:
             flags+=(--prerelease --latest=false)
           fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --notes-file release-notes.md "${flags[@]}"
             gh release upload "$RELEASE_TAG" \
               release-assets/WuwaTappoHelper-win-x64.zip --clobber
-            gh release edit "$RELEASE_TAG" --notes-file release-notes.md
           else
             gh release create "$RELEASE_TAG" \
               release-assets/WuwaTappoHelper-win-x64.zip \

@@ -20,6 +20,7 @@ namespace Tappo {
             var receivedAt=epoch.AddSeconds(receiptFrame).ToUnixTimeMilliseconds();
             try {
                 RuntimeStore.AtomicWrite(Path.Combine(store.Root,"config.local.json"),new Settings {appPath=appPath});
+                store.Write(AppearanceSettings.FileName,new AppearanceSettings {theme=AppearanceSettings.LilyTheme});
                 var history=new ClaimHistory(store,appPath);
                 history.Record(PreviewReward("preview-earlier-left",epoch.AddDays(-2),"秧秧 · 经典","character_skin","rare"),
                     PreviewReward("preview-earlier-right",epoch.AddDays(-9),"蓝色缎带","accessory","common"));

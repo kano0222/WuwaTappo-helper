@@ -85,6 +85,13 @@ namespace Tappo {
                 var info=new UpdateInfo {version=Updates.CurrentVersion,available=true,asset=asset};
                 string json=Json.Encode(new ReleaseInfo {tag_name="v"+Updates.CurrentVersion,html_url="https://github.com/kano0222/WuwaTappo-helper/releases/tag/v"+Updates.CurrentVersion,assets=new[]{asset}});
                 Check(Updates.Parse(json,"0.0.0").asset.digest==asset.digest,"asset not parsed");
+                var stableTagUrl=Updates.ReleasesUrl+"/tag/v";
+                var olderStable=Json.Encode(new ReleaseInfo {tag_name="v0.3.2",html_url=stableTagUrl+"0.3.2"});
+                var nextStable=Json.Encode(new ReleaseInfo {tag_name="v0.3.3",html_url=stableTagUrl+"0.3.3"});
+                var nextBeta=Json.Encode(new ReleaseInfo {tag_name="v0.3.3-beta.1",html_url=stableTagUrl+"0.3.3-beta.1",prerelease=true});
+                Reject(()=>Updates.Parse(nextBeta,"0.3.2"),"the stable channel accepted a prerelease response");
+                Check(!Updates.Parse(olderStable,"0.3.3-beta.1").available,"beta offered a downgrade to the prior stable version");
+                Check(Updates.Parse(nextStable,"0.3.3-beta.1").available,"beta did not offer the same-version stable release");
                 Reject(()=>Updates.Parse(json.Replace("sha256:","md5:"),"0.0.0"),"bad asset digest accepted");
                 Reject(()=>Updates.Parse(json.Replace("/releases/download/","/other/"),"0.0.0"),"foreign asset URL accepted");
                 Reject(()=>Updates.Parse(json.Replace("\"uploaded\"","\"new\""),"0.0.0"),"incomplete asset accepted");

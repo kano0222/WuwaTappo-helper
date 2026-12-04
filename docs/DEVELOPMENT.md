@@ -4,7 +4,7 @@
 
 从仓库根目录运行 `.\scripts\Build.ps1`。助手使用 Windows 自带的 .NET Framework 编译器构建 x64 WPF 程序，最低支持 Windows 10 22H2 和 .NET Framework 4.8。选用 API 和 XAML 属性时按此环境核对。默认开发构建写入独立的 `build/X.Y.Z.N/`，显示为 `X.Y.Z.N-dev`；末位只区分本地构建。指定三位版本可用 `-Version X.Y.Z`。[构建脚本](../scripts/Build.ps1) · [验证选择](TESTING.md#选择验证)
 
-**发布。** 在 [CHANGELOG](../CHANGELOG.md) 新增 `## [X.Y.Z] - YYYY-MM-DD`，测试版使用 `X.Y.Z-beta.N`。条目描述使用者能观察到的变化，同时供程序内更新窗口和 GitHub Release 使用。候选版本完成全量回归与关键场景验收后，按授权推送对应的 `v` 标签。[工作流](../.github/workflows/build.yml) 在 Windows 上构建、测试并检查包内资源，以同一次通过检查的 ZIP 发布；推送 `main` 生成构建产物。
+**发布。** 在 [CHANGELOG](../CHANGELOG.md) 新增 `## [X.Y.Z] - YYYY-MM-DD`，测试版使用 `X.Y.Z-beta.N`。条目同时供程序内更新窗口和 GitHub Release 使用。可用 `Build.ps1 -Version X.Y.Z-beta.N -Test` 构建并测试候选版本，显示版本带后缀，程序集版本为 `X.Y.Z.0`。完成验收后按授权推送对应的 `v` 标签。[工作流](../.github/workflows/build.yml) 以通过 Windows 回归和资源校验的 ZIP 发布。Beta 使用 Pre-release 且禁用 Latest 标记。推送 `main` 只生成构建产物。
 
 **README 预览。** 有 FFmpeg 时运行 `.\scripts\Generate-ReadmePreview.ps1`，可用 `-FFmpeg` 指定程序路径，或用 `-Version` 生成指定版本的预览。脚本使用独立构建和模拟数据，复用真实面板渲染，在 `docs/images/` 输出完整面板动图和 Mini 静态图。[预览脚本](../scripts/Generate-ReadmePreview.ps1)
 
@@ -58,6 +58,6 @@
 
 外观保存在助手目录的 `runtime/appearance.json`，按安装目录共享。完整面板、Mini 和助手弹窗复用动态资源字典，托盘更新现有菜单。切换只刷新展示层，保留已打开的窗口、实例和输入。简体中文是源文案，英文资源位于 [English.tsv](../src/English.tsv)，原始服务端文本和奖励名沿用原数据。背景从本地异步解码，最长边限制为 1,600 像素，失效时使用主题底色。背景启用时，卡片、导航栏和标题栏从同一张缓存的低分辨率模糊位图采样，并叠加采用保存不透明度的主题底色。原图仍单独绘制，移动或调整大小只改变取样位置。
 
-正式版本只在用户主动检查更新时查询。自动检查读取 `main` 分支根目录的 [announcement.json](../announcement.json)，主窗口启动后检查一次，其后每 6 小时检查。发布条目需要长期唯一的 `id`，以及至少一组完整的 `zh` 或 `en` 对象（各含 `title`、`body`）。缺少当前语言时使用另一语言。可用 `minVersion`、`maxVersion` 限定范围，边界包含在内，按三位版本比较，同版本的 Beta 和开发构建适用相同范围。撤回时移除对应条目，无公告时使用 `[]`。读取失败保留本次会话最后一次成功结果，已读和已提醒 ID 保存在安装目录的 `runtime/announcements.json`。
+手动更新只读取 GitHub 的 `releases/latest` 正式版。Beta 拒绝降至较低版本，并可升级至同一三位版本的正式版。自动检查读取 `main` 分支根目录的 [announcement.json](../announcement.json)，主窗口启动后检查一次，其后每 6 小时检查。条目需要长期唯一的 `id`，以及至少一组完整的 `zh` 或 `en` 对象（各含 `title`、`body`）。缺少当前语言时使用另一语言。`minVersion`、`maxVersion` 是包含在内的三位版本边界，同版本的 Beta 和开发构建适用相同范围。撤回时移除条目，无公告时使用 `[]`。读取失败保留本次会话最后一次成功结果，已读和已提醒 ID 保存在安装目录的 `runtime/announcements.json`。
 
 实例配置、历史与待确认记录跟随助手目录。更新器校验附件摘要、分发文件清单和程序集版本，等待同目录各实例在操作边界退出后再替换分发文件，替换失败时尝试回滚。升级保留 `config.local.json` 和整个 `runtime/`，结束后只重新打开主窗口。主窗口启动时按实例设置分别尝试自动运行，有待确认记录时跳过。开机自启只启动主窗口，已确认归属的旧启动项会合并。收起到托盘不改变后台状态，退出助手会请求所管理的后台分别断开。[更新安装](../src/UpdateInstaller.cs) · [自动运行](../tests/AutoRun.cs)
