@@ -18,6 +18,8 @@ namespace Tappo {
 
         internal sealed class ManagedEntry {
             public string id, name;
+            public bool generatedName;
+            internal string DisplayName {get{return generatedName?UiText.DefaultPetName(name):name;}}
             public RuntimeStore Open(RuntimeStore install) { return Instances.Open(install.Root,id.Length==0?null:id); }
         }
 
@@ -30,7 +32,7 @@ namespace Tappo {
                     .Select(id=>id.ToUpperInvariant()).Distinct(StringComparer.Ordinal).ToList();
                 if(ids.Count==0||ids.Count==1&&!ids.Contains("")&&SavedPath(install.Root)!=null)
                     ids.Insert(0,"");
-                return ids.Take(2).Select((id,index)=>new ManagedEntry {id=id,name=DefaultName(index+1)}).ToArray();
+                return ids.Take(2).Select((id,index)=>new ManagedEntry {id=id,name=DefaultName(index+1),generatedName=true}).ToArray();
             }
             if(entries.Length<1||entries.Length>2||entries.Any(entry=>entry==null||!ValidId(entry.id)||!ValidName(entry.name))||
                 entries.Select(entry=>entry.id).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=entries.Length)
@@ -44,20 +46,27 @@ namespace Tappo {
         static string DefaultName(int index) {return "桌宠 "+index;}
         internal static string NextName(string existingName) {return DefaultName(existingName==DefaultName(2)?1:2);}
 
+        internal static string NextDefaultName(ManagedEntry existing) {
+            var suggested=NextName(existing.name);
+            return string.Equals(UiText.DefaultPetName(suggested),existing.DisplayName,StringComparison.OrdinalIgnoreCase)?
+                (suggested==DefaultName(2)?DefaultName(1):DefaultName(2)):suggested;
+        }
+
         internal static void Rename(RuntimeStore install,RuntimeStore target,string name) {
             name=(name??"").Trim();
             if(!ValidName(name))throw new InvalidOperationException("实例名称须为 1–24 个字符。");
             using(LockBindings(install.Root)) {
                 var entries=Managed(install);
                 var entry=entries.Single(item=>string.Equals(item.id,target.InstanceId??"",StringComparison.OrdinalIgnoreCase));
-                if(entries.Any(item=>item!=entry&&string.Equals(item.name,name,StringComparison.OrdinalIgnoreCase)))
+                if(entries.Any(item=>item!=entry&&(string.Equals(item.name,name,StringComparison.OrdinalIgnoreCase)||
+                    string.Equals(item.DisplayName,name,StringComparison.OrdinalIgnoreCase))))
                     throw new InvalidOperationException("已有同名实例。");
-                entry.name=name;
+                entry.name=name;entry.generatedName=false;
                 install.Write(ManagedFile,entries);
             }
         }
 
-        internal static RuntimeStore Add(RuntimeStore install,string path,string name=null) {
+        internal static RuntimeStore Add(RuntimeStore install,string path,string name=null,bool generatedName=false) {
             if(!Platform.ValidPath(path))throw new InvalidOperationException("请选择已安装的 WuwaTappo.exe。");
             if(name!=null) {
                 name=name.Trim();
@@ -66,7 +75,8 @@ namespace Tappo {
             using(LockBindings(install.Root)) {
                 var entries=Managed(install);
                 if(entries.Length==2)throw new InvalidOperationException("最多支持两个实例。");
-                if(name!=null&&string.Equals(entries[0].name,name,StringComparison.OrdinalIgnoreCase))
+                if(name!=null&&(string.Equals(entries[0].name,name,StringComparison.OrdinalIgnoreCase)||
+                    string.Equals(entries[0].DisplayName,generatedName?UiText.DefaultPetName(name):name,StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException("已有同名实例。");
                 var stores=UpdateInstaller.Stores(install.Root);
                 var owners=stores.Where(candidate=>SameSavedPath(candidate,path)).ToArray();
@@ -83,10 +93,11 @@ namespace Tappo {
                 if(saved==null)SaveWithLedger(install,target,path);
                 if(name==null) {
                     name=config==null?null:config.retainedInstanceName;
-                    if(!ValidName(name)||string.Equals(entries[0].name,name,StringComparison.OrdinalIgnoreCase))
-                        name=NextName(entries[0].name);
+                    if(!ValidName(name)||string.Equals(entries[0].name,name,StringComparison.OrdinalIgnoreCase)) {
+                        name=NextDefaultName(entries[0]);generatedName=true;
+                    }
                 }
-                try {install.Write(ManagedFile,entries.Concat(new[]{new ManagedEntry {id=id,name=name}}).ToArray());}
+                try {install.Write(ManagedFile,entries.Concat(new[]{new ManagedEntry {id=id,name=name,generatedName=generatedName}}).ToArray());}
                 catch {
                     if(saved==null)File.Delete(Path.Combine(target.Root,"config.local.json"));
                     throw;

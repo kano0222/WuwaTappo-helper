@@ -172,6 +172,7 @@ namespace Tappo {
             UpdatePlan plan=null;var restart=new List<RuntimeStore>();bool reopen=false;
             try {
                 plan=ValidatePlan(stage);
+                UiText.Language=AppearanceSettings.ReadInstalled(plan.root).language;
                 using(var gate=new Mutex(false,GateName(plan.root))) {
                     bool owned=false;
                     try {
@@ -192,11 +193,11 @@ namespace Tappo {
                     } finally {if(owned)gate.ReleaseMutex();}
                 }
                 return 0;
-            } catch(Exception error) {MessageBox.Show(error.Message,"更新未完成",MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
+            } catch(Exception error) {MessageBox.Show(UiText.Display(error.Message),UiText.Get("更新未完成"),MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
             finally {
                 if(reopen&&restart.Count!=0)try {
                     using(var process=Process.Start(new ProcessStartInfo(Path.Combine(plan.root,Files[0])) {UseShellExecute=true,WorkingDirectory=plan.root})) { }
-                } catch(Exception error) {MessageBox.Show("请手动打开助手："+error.Message,"重新打开助手失败",MessageBoxButton.OK,MessageBoxImage.Error);}
+                } catch(Exception error) {MessageBox.Show(UiText.Format("请手动打开助手：{0}",error.Message),UiText.Get("重新打开助手失败"),MessageBoxButton.OK,MessageBoxImage.Error);}
             }
         }
         internal static void Cleanup(string root) {

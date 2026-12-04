@@ -51,6 +51,7 @@ foreach ($assembly in @('System.dll','System.Core.dll','System.Management.dll','
     $arguments+=('/reference:'+(Join-Path $framework $assembly))
 }
 $arguments+=('/resource:'+(Join-Path $root 'src\Panel.xaml')+',Panel.xaml')
+$arguments+=('/resource:'+(Join-Path $root 'src\English.tsv')+',English.tsv')
 $notes=@([regex]::Matches([IO.File]::ReadAllText((Join-Path $root 'CHANGELOG.md')),'(?ms)^## \[(\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?)\] - \d{4}-\d{2}-\d{2}\s*\r?\n(.*?)(?=^## |\z)') | ForEach-Object {
     @{version=$_.Groups[1].Value;body=$_.Groups[2].Value.Trim()}
 })

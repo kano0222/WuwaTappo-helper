@@ -1,0 +1,628 @@
+个	""
+今天	Today
+储备目标	Reserve target
+储备目标（次）	Reserve (clicks)
+全局设置	Settings
+全部时间	All time
+关于助手	About
+关闭窗口	Close window
+关闭窗口时	On window close
+切换到完整模式	Switch to full view
+切换到迷你模式	Switch to Mini
+删除实例	Remove instance
+删除第一个实例	Remove first instance
+删除第二个实例	Remove second instance
+功能导航	Navigation
+助手启动后运行此实例后台	Start this instance when Helper opens
+反馈，打开 GitHub Issues	Send feedback on GitHub Issues
+可用次数	Clicks available
+名称	Name
+启动后台	Start worker
+启动后同步	Syncs on start
+奖励获取记录	Reward history
+完整模式	Full view
+宝箱一	Chest 1
+宝箱二	Chest 2
+宝箱进度	Chest progress
+导出日志	Export logs
+展开或收起功能导航	Toggle navigation
+开机自启	Start with Windows
+打开项目主页	Open project homepage
+搜索日志	Search logs
+收获统计	Harvest
+收起到托盘	Hide to tray
+日志正文	Log message
+暂停日志滚动	Pause log scrolling
+恢复日志滚动	Resume log scrolling
+暂无匹配的运行记录	No matching records
+暂无收获记录	No rewards recorded
+暂无活动	No activity
+更改	Change
+最小化	Minimize
+最近收获	Recent rewards
+最近活动	Recent activity
+最近记录	Recent records
+有新版可下载	Update available
+未运行	Stopped
+本次运行领取	Chests this run
+来源	Source
+查看详情 ›	Details ›
+桌宠程序路径	Desktop pet path
+桌宠设置	Pet settings
+桌宠连接	Pet connection
+检查更新	Check updates
+次	clicks
+次数补充	Click refill
+每箱消耗 1,000 次	1,000 clicks per chest
+添加实例	Add instance
+确认	Confirm
+确认并继续	Confirm and continue
+筛选奖励获取时间	Filter rewards by date
+类型	Type
+累计领取宝箱	Chests claimed
+自动运行	Run automatically
+获取时间	Acquired
+补充速度	Refill rate
+补充速度（次/秒）	Refill rate (clicks/s)
+记录列表	Records
+跳到最新日志	Jump to latest log
+软件版本	Version
+运行中	Running
+运行偏好	Behavior
+运行总览	Overview
+运行日志	Activity log
+运行记录	Activity log
+运行记录暂时无法读取，请稍后重试。	Activity log is unavailable. Try again later.
+近 7 天	Last 7 days
+迷你模式	Mini view
+退出助手	Quit Helper
+选择桌宠程序	Select desktop pet
+选择预设值或直接输入	Choose a preset or enter a value
+问题反馈	Report an issue
+项目主页	Project homepage
+仓库	Repository
+发行版	Releases
+无法检查更新	Could not check for updates
+发现新版 v{0}	v{0} available
+上一页	Previous page
+下一页	Next page
+每页记录数	Records per page
+10 条/页	10 / page
+20 条/页	20 / page
+50 条/页	50 / page
+100 条/页	100 / page
+{0} 条记录	{0} records
+1 条记录	1 record
+第 {0} 页，共 {1} 页	Page {0} of {1}
+个性化	Appearance
+界面主题	Theme
+经典	Classic
+现代	Modern
+夜间	Night
+界面语言	Language
+简体中文	简体中文
+自定义背景	Custom background
+选择图片	Choose image
+恢复默认	Reset
+选择背景图片	Choose a background image
+图片文件|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff	Image files|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff
+外观设置未能保存，请重试。	Appearance settings could not be saved. Try again.
+无法打开这张图片，请选择其他图片。	This image could not be opened. Choose another image.
+{0} 笔旧记录无明细	{0} legacy entries lack details
+{0} 笔详情或稀有度缺失	{0} lack details or rarity
+Wuwa Tappo 助手	Wuwa Tappo Helper
+Wuwa Tappo · 后台助手	Wuwa Tappo Helper
+助手	Helper
+上次同步 {0}	Last synced {0}
+上次状态距今 {0}	Last update {0} ago
+上次记录 {0}	Last recorded {0}
+上次运行领取	Chests last run
+上次错误：{0}	Last error: {0}
+上次领取或补充需要确认	Last claim or refill needs confirmation
+下载 {0}	Downloading {0}
+下载中…	Downloading…
+下载新版	Download update
+停止运行	Stop worker
+储备目标或补充速度配置无效，请重新保存。	The reserve target or refill rate is invalid. Save it again.
+关闭行为未能保存，请重试。	Could not save the close behavior. Try again.
+冷却已结束	Cooldown ended
+准备更新…	Preparing update…
+删除实例 {0}	Remove instance {0}
+助手正在退出以安装更新，请稍候。	Helper is closing to install the update. Please wait.
+助手正在更新，请稍后重新打开。	Helper is updating. Reopen it in a moment.
+升阶合成	Tier upgrade
+平阶合成	Same-tier synthesis
+参数保存失败：{0}	Could not save settings: {0}
+参数已保存，但活动记录写入失败。	Settings saved. The activity log could not be updated.
+可用次数 · 上次记录	Last known clicks
+后台启动失败	Worker failed to start
+后台启动尚未确认。	Worker startup is unconfirmed.
+后台和桌宠已关闭	Worker and desktop pet closed
+后台响应异常	Worker is unresponsive
+后台尚未退出，实例仍保留。	The instance remains because its worker is still running.
+后台已停止	Worker stopped
+后台已停止，但桌宠关闭尚未确认。	Worker stopped. Desktop pet closure is unconfirmed.
+后台已停止，未关闭桌宠	Worker stopped. Desktop pet stayed open.
+后台已暂停	Worker paused
+后台已退出	Worker exited
+后台已退出，上次错误：{0}	Worker exited. Last error: {0}
+后台已退出，未记录原因（时间为最后状态时间）	Worker exited without a recorded cause. Time is from the last status update.
+后台未启动。	Worker is stopped.
+后台：{0}	Worker: {0}
+后台：未运行	Worker: stopped
+后台：未配置	Worker: setup required
+后台：状态读取失败	Worker: status unavailable
+启动失败	Start failed
+启动或运行失败	Worker failed
+响应异常	Unresponsive
+概率 {0}	Probability {0}
+处理中	Working
+如出现管理员确认窗口，请处理后等待后台确认。	If Windows asks for administrator approval, respond and wait for the worker.
+如出现管理员确认窗口，请处理后等待状态更新。	If Windows asks for administrator approval, respond and wait for status to update.
+如需继续，请点击“启动后台”；如需分析原因，请导出日志。	Select Start worker to continue, or export logs to diagnose the issue.
+存在结果未确认的操作，已阻止恢复。	Resolve the unconfirmed operation before resuming.
+宝箱	Chest
+宝箱奖励	Chest reward
+宝箱时间查询失败	Chest time unavailable
+实例已移除，但旧开机启动项未能清理：{0}	Instance removed. Could not remove the legacy startup entry: {0}
+实例已移除，部分历史文件尚未清理。	Instance removed. Some history files could not be cleared.
+实例日志尚未停止写入，请稍后重试。	Activity logs are still being written. Try again shortly.
+占比 {0}	Share {0}
+占比仅统计所选时段内已到账且稀有度已知的宝箱收藏物。	Shares include confirmed chest collectibles of known rarity within the selected period.
+尚未找到桌宠程序	Desktop pet was not found
+尚未选择桌宠程序	Select the desktop pet to get started
+已停止	Stopped
+已停止运行，核对完成后仍保持停止。	The worker will stay stopped after verification.
+已停止运行，检查后也不会自动继续。	The worker will stay stopped after verification.
+已就绪	Ready
+已是最新	Up to date
+已暂停	Paused
+已退出	Exited
+当前显示上次记录。请勿重复启动；请导出日志。	Showing the last known values. Avoid restarting and export the logs.
+当前显示上次运行记录。	Showing the last run.
+当前没有待确认操作。	No operation awaits confirmation.
+所选桌宠已由现有实例使用。	Another instance already uses this desktop pet.
+打开控制面板	Open control panel
+找不到已配置的桌宠程序	Configured desktop pet was not found
+操作仍在确认中，请等待完成后再处理。	Wait for verification to finish before trying again.
+操作结果尚未确认	Result unconfirmed
+操作结果尚未确认。请等待状态更新或导出日志。	Result unconfirmed. Wait for an update or export the logs.
+无法打开浏览器，请手动访问 {0}	Could not open the browser. Visit {0}
+无法确认后台状态	Worker status unavailable
+日志保存失败：{0}	Could not export logs: {0}
+日志已保存。	Logs exported.
+日志已保存，未能在资源管理器中定位。	Logs exported. Could not select the ZIP in File Explorer.
+日志文件 (*.zip)|*.zip	Log archive (*.zip)|*.zip
+旧后台尚未退出，请稍后再更换程序位置。	Wait for the previous worker to exit before changing the path.
+旧开机启动项未能迁移：{0}	Could not migrate the legacy startup entry: {0}
+时间未知	Time unknown
+暂不支持当前桌宠版本	Desktop pet version unsupported
+暂时无法显示更新内容，请稍后重新打开助手。	Could not display release notes. Reopen Helper to try again.
+暂时无法获取桌宠信息	Desktop pet information unavailable
+暂时无法读取开机自启设置。	Could not read the Windows startup setting.
+暂时无法读取收获统计。	Harvest statistics are unavailable.
+暂时无法读取收获记录	Reward history is unavailable
+暂时无法读取运行记录。请勿重复启动；请导出日志。	Activity log is unavailable. Avoid restarting and export the logs.
+更新会重启助手主窗口，桌宠保留。双服后台按“自动运行”设置启动。	The update restarts Helper and leaves desktop pets open. Each worker follows its automatic run setting.
+更新内容已关闭，但未能保存已读状态，下次打开时可能再次显示。	Could not save that release notes were read. They may appear on the next launch.
+更新启动失败，请重试。	Could not start the update. Try again.
+更新时间异常	Invalid update time
+更新时间未知	Update time unknown
+未能保存开机自启设置，请重试。	Could not save the Windows startup setting. Try again.
+未能保存窗口模式，请重试。	Could not save the window mode. Try again.
+未能保存自动运行设置，请重试。	Could not save the automatic run setting. Try again.
+未能确认后台和桌宠已关闭，可能仍在执行。请勿重复启动；请等待状态更新或导出日志。	The worker and pet may still be running. Avoid restarting. Wait for status to update or export logs.
+未能确认后台已停止运行，可能仍在执行。请勿重复启动；请等待状态更新或导出日志。	The worker may still be running. Avoid restarting. Wait for status to update or export logs.
+未能确认后台已恢复运行，操作可能已执行。请等待状态更新，勿重复启动；仍无响应时请导出日志。	The worker may already have resumed. Wait for status to update. Export logs if it stays unresponsive.
+未能确认核对记录已处理，操作可能已执行。请勿重复确认或启动；请等待状态更新或导出日志。	The operation may already be resolved. Avoid confirming or starting again. Wait for status to update or export logs.
+未能确认自动化已断开，后台可能仍在执行。请勿重复启动；请等待状态更新或导出日志。	The worker may still be active. Avoid restarting. Wait for status to update or export logs.
+未连接	Disconnected
+未配置	Setup required
+来源未知	Unknown
+核对完成后会自动继续。	The worker will resume after verification.
+检查中	Verifying
+检查中…	Checking…
+正在处理操作，请等待完成后退出。	Wait for the current operation to complete before quitting.
+正在处理，请稍候	Working…
+正在恢复运行…	Resuming…
+正在核对上次操作结果	Verifying the last operation
+正在检查领取或补充是否成功	Verifying the last claim or refill
+正在等待后台接收恢复指令。	Waiting for the worker to resume.
+正在等待后台确认操作结果。	Waiting for worker confirmation.
+正在等待当前操作结束并退出，以安装更新…	Waiting for the current operation to finish before updating…
+正在等待桌宠启动	Waiting for desktop pet to start
+正在重新连接桌宠	Reconnecting to desktop pet
+此桌宠已有独立实例。	This desktop pet already has its own instance.
+状态未更新	Stale status
+状态未知	Unknown status
+登录后会自动继续。	The worker resumes after you sign in.
+确认中	Pending
+程序不可用	Pet unavailable
+程序位置已保存，但活动记录写入失败。	Path saved. The activity log could not be updated.
+等待同步	Waiting to sync
+等待接口同步	Waiting for chest data
+等待更新	Waiting for update
+等待桌宠更新完成	Waiting for the desktop pet to update
+等待登录	Sign-in required
+等待连接	Connecting
+等待配置	Waiting for setup
+等待重试	Waiting to retry
+等待首次读取	Waiting for first reading
+结果未确认	Unconfirmed
+统计读取失败	Stats unavailable
+自动化停止尚未确认。	Worker stop is unconfirmed.
+至少保留一个实例。	Keep at least one instance.
+表情	Emote
+装扮	Accessory
+角色	Skin
+记录于 {0}	Recorded at {0}
+记录已保留，请点击启动后台。	Record kept. Select Start worker to continue.
+设置未能保存，请重试。	Could not save settings. Try again.
+该时段暂无收获记录	No rewards in this period
+请先停止运行并核对待确认操作，再更换程序位置。	Stop the worker and verify pending operations before changing the path.
+请先停止运行，等待状态确认后再更换程序位置。	Stop the worker and wait for confirmation before changing the path.
+请先在桌宠中核对结果。	Verify the result in the desktop pet first.
+请先核对上次操作；如需分析原因，请导出日志。	Verify the last operation, or export logs to diagnose the issue.
+请先核对待确认操作，再删除实例。	Verify the pending operation before removing the instance.
+请先选择桌宠程序。	Select the desktop pet first.
+请先选择桌宠程序，再点击“启动后台”。	Select the desktop pet, then select Start worker.
+请勿重复启动；仍无响应时请导出日志。	Avoid restarting. Export logs if it remains unresponsive.
+请在桌宠中登录	Sign in from the desktop pet
+请核对上次操作	Verify last operation
+请核对桌宠中的奖励或次数。确认后保留原记录，且不会重发。	Check rewards or clicks in the desktop pet. Confirming keeps the record without resending the operation.
+请等待状态更新。	Wait for status to update.
+请输入 1,000–99,999,999 的整数。	Enter a whole number from 1,000 to 99,999,999.
+请输入 1–2,000 的整数。	Enter a whole number from 1 to 2,000.
+请选择 Wuwa Tappo 安装目录中的 WuwaTappo.exe。	Select WuwaTappo.exe in the Wuwa Tappo install folder.
+请选择可用的桌宠程序。	Select an available desktop pet.
+请选择已安装的 WuwaTappo.exe。	Select the installed WuwaTappo.exe.
+连接后自动继续。	The worker resumes after connecting.
+连接已断开	Connection lost
+退出未完成：{0}	Could not finish quitting: {0}
+选择已安装的 WuwaTappo.exe	Select the installed WuwaTappo.exe
+选择程序	Select pet
+重启更新	Restart to update
+重命名	Rename
+重新下载	Download again
+重试下载	Retry download
+需处理	Action required
+领取数 · 上次记录	Last known claims
+保存	Save
+关闭弹窗	Close dialog
+删除	Remove
+取消	Cancel
+实例名称	Instance name
+将删除助手中「{0}」的配置和历史记录。原版桌宠安装和账号数据会保留。	Remove the Helper settings and history for “{0}”? The desktop pet installation and account data will be kept.
+无法保存实例，请检查助手目录的写入权限。	Could not save the instance. Check write access to the Helper folder.
+无法保存实例：{0}	Could not save instance: {0}
+请先核对桌宠中的奖励到账情况或次数变化。\n确认后保留原记录，不会重发上次操作。后台已退出时，请手动启动。	Check the rewards or change in clicks in the desktop pet.\nConfirming keeps the record without resending the operation. If the worker exited, start it manually.
+选择…	Browse…
+重命名实例	Rename instance
+WUWA TAPPO  /  更新内容	WUWA TAPPO  /  RELEASE NOTES
+关闭更新内容	Close release notes
+已更新至 v{0}	Updated to v{0}
+更新内容	Release notes
+以下是你尚未查看的 {0} 个版本的更新内容。	What's changed in {0} releases since you last checked.
+本次更新内容	What's changed in this release
+知道了	Done
+后台已连接	Worker connected
+已更改桌宠程序位置	Desktop pet path changed
+模式已切换为{0}	Mode changed to {0}
+人类模式	Human
+暴力模式	Fast
+连点器模式	Autoclicker
+储备目标已改为 {0} 次	Reserve target set to {0} clicks
+补充速度已改为 {0} 次/秒	Refill rate set to {0} clicks/s
+已领取{0} · 消耗 1,000 次	Claimed {0} · cost 1,000 clicks
+已领取{0} · 确认中	Received {0} · pending
+已领取{0} · 结果未确认	Received {0} · unconfirmed
+已补充 {0} 次	Added {0} clicks
+本次补数被旧上报覆盖，按最新计数继续	An older report overwrote this refill. Continuing with the latest count.
+手动停止运行	Worker stopped manually
+手动恢复运行	Worker resumed manually
+异常暂停：{0}	Paused on error: {0}
+后台异常退出：{0}	Worker exited on error: {0}
+停止后需要检查桌宠：{0}	Check the desktop pet after stop: {0}
+旧记录未保存具体原因	No cause recorded
+已确认继续，上次操作不重发	Confirmed and resumed without resending the last operation
+日志暂时无法读取：{0}	Log unavailable: {0}
+日志暂时无法读取：日志路径是文件夹。	Log unavailable because the log path is a folder.
+计数保存失败，正在重试	Could not save count. Retrying.
+领取结果尚未确认，正在核对	Claim unconfirmed. Verifying.
+领取结果查询失败，正在重试	Could not check claim. Retrying.
+领取结果仍在核对中	Still verifying claim
+状态查询已恢复	Status checks resumed
+桌宠连接已恢复	Desktop pet connection restored
+已校验桌宠 {0} 接口	Verified desktop pet {0} interface
+运行控制	Worker control
+领取核验	Claim verification
+暂时无法获取桌宠信息，稍后重试	Desktop pet information unavailable. Will retry.
+暂时无法连接桌宠。请先停止运行，检查所选程序和连接权限后重试。	Can't connect to the desktop pet. Stop the worker, check the selected program and permissions, then try again.
+暂时无法领取，稍后重试	Claim unavailable. Will retry.
+更新完成后自动继续。	The worker resumes after the update.
+桌宠还未启动完成，请稍候。	The desktop pet is still starting. Please wait.
+次数未能保存，稍后重试	Could not save clicks. Will retry.
+正在检查宝箱是否领取成功	Verifying the chest claim
+正在检查次数是否补充成功	Verifying the click refill
+请检查助手是否有新版本。	Check for a newer version of Helper.
+请确认所选程序路径和桌宠进程归属后重试。	Verify the selected path and desktop pet process before trying again.
+桌宠 1	Pet 1
+桌宠 2	Pet 2
+{0} 小时 {1} 分	{0}h {1}m
+{0} 分 {1} 秒	{0}m {1}s
+{0} 秒	{0}s
+{0}，当前显示的是上次记录。请等待状态更新或导出日志。	{0}. Showing the last known values. Wait for an update or export the logs.
+{0}，当前显示上次记录。请勿重复启动；请导出日志。	{0}. Showing the last known values. Avoid restarting and export the logs.
+{0}；约 {1} 秒后重试。	{0}. Retrying in about {1}s.
+领取结果仍无法确认	Claim result remains unconfirmed
+上次领取结果不明，请核对到账后继续。	The last claim is unconfirmed. Verify your rewards before continuing.
+奖励到账尚未确认，已保留记录并自动核对。	Reward delivery is unconfirmed. The record is saved and verification continues.
+双箱领取结果尚未确认，已保留记录并自动核对。	Both chest claims remain unconfirmed. The record is saved and verification continues.
+操作结果尚未确认，已保留记录并自动核对。	The operation remains unconfirmed. The record is saved and verification continues.
+当前账号与待确认操作不一致，已保留记录。	The operation belongs to a different account. Its record has been kept.
+桌宠主窗口尚未就绪	The desktop pet window is not ready
+{0} 的{1}结果未确认，已暂停。	Paused. The result of {1} at {0} is unconfirmed.
+补充 {0} 次的结果尚无法归属，已保留记录。	Could not attribute a refill of {0} clicks. The record has been kept.
+补充 {0} 次的结果未确认，已暂停。	Paused. A refill of {0} clicks remains unconfirmed.
+实例名称须为 1–24 个字符。	Use 1–24 characters for the instance name.
+已有同名实例。	An instance already uses this name.
+实例配置无法读取。	Instance settings could not be read.
+实例配置格式无效。	Instance settings are invalid.
+界面不透明度	Interface opacity
+主窗口不唯一	More than one desktop pet main window was found.
+双箱操作不匹配	The two-chest operation does not match.
+后台连接断开，禁止自动重发操作	The worker disconnected. The operation will not be resent automatically.
+尚未校验应用能力	Desktop pet capabilities have not been verified.
+应用调用失败，结果可能不确定	The desktop pet call failed. Its result may be unconfirmed.
+所选桌宠尚未运行。	The selected desktop pet is not running.
+所选桌宠已退出。	The selected desktop pet has exited.
+服务器状态查询失败	Could not read server status.
+未确认领取结果，不自动重试	Claim unconfirmed. No automatic retry.
+桌宠调试端口已变化。	The desktop pet debug port changed.
+桌宠调试端口已变化，请重新连接。	The desktop pet debug port changed. Reconnect to continue.
+桌宠连接已断开，等待重新连接；不会自动重发操作。	The desktop pet disconnected. Waiting to reconnect. The operation will not be resent.
+槽位不匹配	The chest slot does not match.
+补充次数超出范围	The refill amount is out of range.
+补数期间账号变化，结果未确认，不自动重发	The account changed during the refill. The result is unconfirmed, and the operation will not be resent.
+调用超时，禁止自动重发操作	The call timed out. The operation will not be resent automatically.
+调试响应过大	The debug response was too large.
+调试地址超出本机范围	The debug address was outside this computer.
+连接关闭	Connection closed.
+连接超时或失败	Connection timed out or failed.
+领取期间出现其他计数或槽位变化，已暂停且不会自动重发	Clicks or chest slots changed during the claim. The worker paused and will not resend the claim.
+兼容性检查失败	Compatibility check failed.
+兼容性检查失败：{0}	Compatibility check failed: {0}
+无法确认桌宠版本，等待重新检查。	Could not confirm the desktop pet version. Waiting to check again.
+收获记录缺少有效时间。	The reward entry lacks a valid timestamp.
+领取统计无法读取。	Could not read claim statistics.
+领取统计标识无效。	The claim history ID is invalid.
+领取统计格式异常。	Claim statistics have an invalid format.
+领取记录缺少操作标识。	The claim entry is missing an operation ID.
+储备目标或补充速度超出范围。	The reserve target or refill rate is out of range.
+增加模式或参数配置无效，请在面板重新选择。	The refill mode or settings are invalid. Select them again in the control panel.
+待确认记录已变化，请重新查看后再确认。	The pending record changed. Review it before confirming again.
+服务端状态格式异常	The server status has an invalid format.
+缺少内嵌资源：{0}	Missing embedded resource: {0}
+无法解析 WebView2 宿主参数。	Could not read the WebView2 host arguments.
+另一个窗口正在保存桌宠绑定，请稍后再试。	Another window is saving the desktop pet binding. Try again shortly.
+后台尚未退出，请稍后更换程序位置。	Wait for the worker to exit before changing the executable path.
+启动参数包含多个调试端口。	The launch arguments contain multiple debug ports.
+存在多个通过桌宠连接验证的调试端口。	Multiple debug ports passed desktop pet connection verification.
+实例数据路径包含重解析点，已取消删除。	The instance data path contains a reparse point. Removal was cancelled.
+实例标识无效。	The instance ID is invalid.
+实例配置已变更。	Instance settings have changed.
+所选桌宠尚未运行，或无法确认唯一实例。	The selected desktop pet is not running or could not be uniquely identified.
+所选桌宠的 WebView2 调试端口不唯一。	More than one WebView2 debug port was found for the selected desktop pet.
+所选桌宠调试入口验证失败：{0}	Could not verify the selected desktop pet debug endpoint: {0}
+所选桌宠进程已退出。	The selected desktop pet process has exited.
+无法从所选桌宠及其 WebView2 启动参数确认调试端口。	Could not identify the debug port from the desktop pet and WebView2 launch arguments.
+无法从所选桌宠启动参数确认调试端口。	Could not identify the debug port from the desktop pet launch arguments.
+无法核实桌宠进程树。	Could not verify the desktop pet process tree.
+无法核实调试端口归属。	Could not verify ownership of the debug port.
+无法读取桌宠进程树。	Could not read the desktop pet process tree.
+最多支持两个实例。	Helper supports up to two instances.
+未找到通过桌宠连接验证的调试端口。	No debug port passed desktop pet connection verification.
+未能核实调试端口的服务端进程归属。	Could not verify the server process for the debug port.
+桌宠绑定已变更，请重新连接。	The desktop pet binding changed. Reconnect to continue.
+该实例已不在管理列表中。	This instance is no longer managed.
+请先核对待确认操作，再更换桌宠程序。	Review the pending operation before changing the executable.
+调试端口列表持续变化，请重试。	The debug port list keeps changing. Try again.
+这个桌宠已由另一个助手后台接管，请使用对应窗口。	Another Helper worker already manages this desktop pet. Use its control panel.
+未取得可核实的服务端连接记录（端口 {0}）	No verifiable server connection record for port {0}.
+本机调试端口连接超时（端口 {0}）	Local debug port {0} timed out.
+系统 TCP 记录与所选桌宠不匹配（端口 {0}，进程 {1}，状态 {2}）	The TCP record does not match the selected desktop pet (port {0}, process {1}, status {2}).
+助手全局启动项已被占用。	The global startup entry is already in use.
+助手路径过长，无法设置开机自启，请移到较短的目录后重试。	The Helper path is too long for Windows startup. Move it to a shorter path and try again.
+开机自启设置未能保存，请重试。	Could not save the Windows startup setting. Try again.
+启动桌宠连接需要管理员权限。	Starting the desktop pet connection requires administrator permission.
+所选桌宠未正常退出，未重新启动。	The selected desktop pet did not close cleanly. Restart was cancelled.
+无法正常关闭所选桌宠，未强制结束进程。	The selected desktop pet could not be closed normally. Its process was left running.
+无法确认唯一的所选桌宠实例，请检查所选程序及进程权限。	Could not identify a unique desktop pet instance. Check the selected executable and process permissions.
+无法确认唯一的所选桌宠进程，未发送退出请求。	Could not identify a unique desktop pet process. No close request was sent.
+无法连接桌宠，请手动退出。	Could not connect to the desktop pet. Close it manually.
+桌宠启动失败。	The desktop pet failed to start.
+桌宠启动诊断保存失败，已停止后台。请检查 runtime/ 的写入权限后再启动。	Could not save startup diagnostics. The worker stopped. Check write access to runtime/ and try again.
+桌宠尚未退出，请手动关闭。	The desktop pet is still running. Close it manually.
+桌宠路径无效，请重新选择程序。	The desktop pet path is invalid. Select the executable again.
+桌宠连接未就绪，请检查桌宠状态。	The desktop pet connection is not ready. Check the desktop pet's status.
+此窗口绑定的桌宠不可更换，请连接另一个桌宠。	This window's desktop pet binding is fixed. Connect the other desktop pet separately.
+请先在控制面板选择桌宠程序。	Select the desktop pet executable in the control panel first.
+请先核对当前桌宠的待确认操作，再切换程序。也可连接另一个桌宠。	Review the pending operation before changing the executable, or connect the other desktop pet separately.
+请选择 Wuwa Tappo 安装目录中的 WuwaTappo.exe；文件不存在或应用标识不匹配。	Select WuwaTappo.exe from the Wuwa Tappo installation folder. The file was missing or its application ID did not match.
+调试入口不存在	The debug endpoint was not found.
+调试端口并非仅限本机，已停止。	The debug port was accessible outside this computer. The worker stopped.
+调试端口归属不匹配。	Debug port ownership did not match.
+重新启动桌宠连接需要管理员权限。	Restarting the desktop pet connection requires administrator permission.
+宝箱时间尚未就绪	Chest timing is not ready.
+宝箱时间查询失败，等待重新同步	Could not read chest times. Waiting to sync again.
+宝箱时间格式异常	The chest time has an invalid format.
+按所选速率补充次数	Refill clicks at the selected rate
+暴力模式参数超出范围	The fast-refill settings are out of range.
+服务器仍判定宝箱冷却中，已暂停；稍后可继续	The server still reports a chest cooldown. The worker paused and can resume later.
+服务器判定暂无可领取宝箱，已暂停	The server reports no claimable chest. The worker paused.
+服务器判定次数不足，已暂停	The server reports insufficient clicks. The worker paused.
+服务器拒绝后的状态仍不确定，保留记录且不自动重试	The server rejected the request and the result remains uncertain. The record is kept without an automatic retry.
+等待原有活跃计时及宝箱入口	Waiting for the desktop pet activity timer and chest controls
+等待当前宝箱领取完成	Waiting for the current chest claim
+等待登录或更新完成	Waiting for sign-in or the update to finish
+计数格式异常	The click count has an invalid format.
+领取槽位无效	The chest slot is invalid.
+领取结果未能按槽位确认，已暂停且不会自动重发	The claim could not be verified for this chest slot. The worker paused and will not resend it.
+不支持的启动参数。	Unsupported launch arguments.
+存在未确认记录，禁止恢复。	Review the pending record before resuming.
+未知控制操作。	Unknown control command.
+助手仍有操作或窗口未退出，未替换文件。请等待操作结束后重试。	Helper still has an operation or window open. Wait for it to finish and try the update again.
+另一个更新正在进行。	Another update is in progress.
+已下载文件发生变化，请重新下载。	The downloaded file changed. Download it again.
+恢复旧版未完成，备份保存在：{0}	Could not fully restore the previous version. Backup: {0}
+无法核实助手进程归属，已停止更新。	Could not verify which Helper processes belong to this installation. The update stopped.
+更新包下载不完整。	The update download is incomplete.
+更新包包含意外或重复文件。	The update contains unexpected or duplicate files.
+更新包地址、大小或校验信息无效，请稍后重试。	The update URL, size or verification information is invalid. Try again later.
+更新包大小不匹配。	The update file size did not match.
+更新包大小超出预期。	The update file is larger than expected.
+更新包文件不完整。	The update package is incomplete.
+更新包校验失败，请重新下载。	Update verification failed. Download it again.
+更新包版本不匹配。	The update package version did not match.
+更新包缺少必需文件。	The update package is missing required files.
+更新包解压大小异常。	The unpacked update size is invalid.
+更新后文件校验失败。	File verification failed after the update.
+更新失败，已恢复旧版。	The update failed. The previous version was restored.
+更新文件已失效，请重新下载。	The update file is no longer valid. Download it again.
+更新未完成	Update incomplete
+更新目录无效。	The update folder is invalid.
+更新程序未能启动，请重试。	Could not start the updater. Try again.
+更新计划无效。	The update plan is invalid.
+没有可下载的更新。	No update is available to download.
+请手动打开助手：{0}	Open Helper manually: {0}
+重新打开助手失败	Could not reopen Helper
+GitHub 暂时限制查询，请稍后重试	GitHub temporarily limited update checks. Try again later.
+发布包含重复更新包	The release contains duplicate update packages.
+发布地址不匹配	The release URL did not match.
+暂未找到正式版本	No stable release was found.
+版本信息格式异常	The release information has an invalid format.
+版本信息过大	The release information is too large.
+准备桌宠连接	Preparing the desktop pet connection
+准备重新查询	Preparing to retry the query
+双箱记录与当前账号或操作不匹配，已保留记录。	The two-chest record belongs to a different account or operation. The record was kept.
+双箱领取	Two-chest claim
+失败	Failed
+宝箱一已收到回执，正在领取宝箱二	Chest 1 receipt received. Claiming Chest 2.
+已同步宝箱冷却	Chest cooldowns synced
+已连接	Connected
+操作	operation
+无法确认请求尚未发出，保留操作记录。	Could not confirm the request was unsent. The operation record was kept.
+服务器暂未允许领取	The server has not allowed the claim yet.
+服务器暂未允许领取，稍后重新同步	The server has not allowed the claim yet. Waiting to sync again.
+查询期间账号已变化	The account changed during the query.
+校验桌宠版本	Checking the desktop pet version
+核对历史操作	Verifying the previous operation
+核对双箱领取结果	Verifying both chest claims
+核对操作结果	Verifying the operation
+核对补数结果	Verifying the refill
+核对领取结果	Verifying the claim
+桌宠版本已变化，等待重新同步	The desktop pet version changed. Waiting to sync again.
+次数补充已确认	Click refill confirmed
+正在准备桌宠连接…	Preparing the desktop pet connection…
+正在同步桌宠与账号状态…	Syncing desktop pet and account status…
+正在核对双箱领取结果	Verifying both chest claims
+正在核对领取结果	Verifying the claim
+正在等待桌宠重新连接	Waiting for the desktop pet to reconnect
+正在重试连接与状态查询…	Retrying connection and status queries…
+正在领取宝箱一	Claiming Chest 1
+此前	an earlier time
+第二箱暂未允许领取	The server has not allowed the second chest claim yet.
+等待原账号恢复	Waiting for the original account
+等待另一宝箱就绪	Waiting for the other chest
+等待服务器查询间隔结束	Waiting for the server query interval
+等待服务器确认槽位到期	Waiting for the server to confirm the chest slot is due
+等待桌宠同步服务器余额	Waiting for the desktop pet to sync the server balance
+等待登录或更新完成后核对领取结果	Waiting for sign-in or the update before verifying the claim
+补数条件已变化	Refill conditions changed.
+读取服务器状态	Reading server status
+读取桌宠状态	Reading desktop pet status
+账号已变化或记录缺少账号信息，保留记录等待核对。	The account changed or the record lacks account information. The record was kept for verification.
+账号状态已变化，等待重新同步	Account status changed. Waiting to sync again.
+重新连接桌宠	Reconnecting to desktop pet
+领取前检查失败	The pre-claim check failed.
+领取已确认	Claim confirmed
+领取条件已变化，已重新同步	Claim conditions changed. Status was synced again.
+领取累计值尚未确认，保留操作记录。	The cumulative click count for the claim is unconfirmed. Its operation record was kept.
+后台未运行。	The worker is not running.
+无法确认当前后台会话，请导出日志核对。	Could not verify the current worker session. Export the logs to investigate.
+自动化已运行或正在启动，请稍后重试。	The worker is running or starting. Try again shortly.
+自动化已运行，请先停止现有后台。	Automation is already running. Stop the current worker first.
+{0}，等待自动重试	{0}. Waiting to retry automatically.
+补充 {0} 次	refill of {0} clicks
+领取{0}	claim of {0}
+{0}（{1}）	{0} ({1})
+上次补数仍在处理中	The previous refill is still in progress.
+上次计数仍在保存，禁止重复计数	The previous count is still being saved. It will not be counted again.
+原生计数结果未确认	The desktop pet count is unconfirmed.
+原生计数能力不匹配	The desktop pet counting interface does not match.
+等待计数稳定后重新保存	Waiting for the count to settle before saving again.
+补数回执未确认	The refill receipt is unconfirmed.
+补数回执能力不匹配	The refill receipt interface does not match.
+补数期间状态变化	The state changed during refill.
+补数账号已变化	The refill account changed.
+计数保存失败	Could not save the count.
+计数归属无法确认	Could not verify which operation changed the count.
+计数或账号状态已变化	The count or account state changed.
+计数期间状态变化	The state changed while counting.
+计数超出范围	The count is out of range.
+桌宠尚未登录	The desktop pet is signed out.
+账号或更新状态已变化	The account or update state changed.
+领取响应格式异常	The claim response has an invalid format.
+领取请求失败	The claim request failed.
+领取请求所属登录会话已变化	The login session for the claim changed.
+上次请求仍在处理中	The previous request is still in progress.
+桌宠版本接口不匹配	The interface does not match this desktop pet version.
+等待服务器同步点击数	Waiting for the server to sync clicks.
+结果无法确认	Could not verify the result.
+领取条件已变化	Claim conditions changed.
+主界面资源未就绪或版本不兼容，请等待桌宠启动完成后重试	Main window resources are not ready or the version is unsupported. Wait for the desktop pet to finish starting and try again.
+共享状态模块缺失或不唯一	The shared state module is missing or ambiguous.
+凭据续期接口不唯一	The credential renewal interface is ambiguous.
+原生计数契约已变化	The native counting interface changed.
+响应解码格式	Response decoder format mismatch.
+应用环境或只读查询契约	Application environment or read-only query interface mismatch.
+应用资源列表异常	The application asset list is invalid.
+应用资源过大	An application asset exceeds the size limit.
+无效响应未拒绝	The application accepted an invalid response.
+无法读取应用资源	Could not read application assets.
+更新锁返回格式	The update lock has an invalid return format.
+本地计数保存模块缺失或不唯一	The local count save module is missing or ambiguous.
+本地计数保存能力缺失或不唯一	The local count save capability is missing or ambiguous.
+正常退出接口已变化	The clean exit interface changed.
+正常退出能力缺失或不唯一	The clean exit capability is missing or ambiguous.
+补数入口契约已变化	The refill interface changed.
+补数处理器缺失或不唯一	The refill handler is missing or ambiguous.
+补数或宝箱入口契约已变化	The refill or chest interface changed.
+计数动作缺失	The counting action is missing.
+资源或接口无法确认	Could not verify the assets or interfaces.
+静默领取请求契约	Silent claim request interface mismatch.
+非桌宠主窗口	The selected window is not the desktop pet main window.
+只读用户接口	Read-only user query
+响应解码	Response decoder
+宝箱领取接口	Chest claim interface
+应用环境	Application environment
+更新锁	Update lock
+登录凭据读取接口	Sign-in credential interface
+背包查询接口	Inventory query interface
+计数状态	Click count state
+领取凭据读取接口	Claim credential interface
+领取错误提示接口	Claim error notification interface
+{0}缺失或不唯一	{0} is missing or ambiguous.
+本地消费状态已变化	Local click spending changed.
+本地计数异常	The local count is invalid.
+背包数量异常	The inventory quantity is invalid.
+背包查询异常	Could not read inventory.
+请求发送前条件已变化	Conditions changed before sending the request.
+账号或查询异常	Account or query error.
+应用环境不匹配	The application environment does not match.
+状态查询超时	The status request timed out.
+等待服务器查询重试	Waiting to retry the server query.
+账号已变化	The account changed.
+用户取消了系统权限确认。	The Windows permission prompt was cancelled.
+拒绝访问。	Access denied.
+拒绝访问	Access denied.

@@ -18,7 +18,7 @@ namespace Tappo {
             }
             if(args.Length==1&&args[0]=="--check") {
                 try {
-                    Resources.Text("Panel.xaml");Resources.Text("bridge.discover.js");Resources.Text("bridge.state.js");Resources.Text("bridge.boost.js");Resources.Text("bridge.claim.js");
+                    Resources.Text("Panel.xaml");Resources.Text("English.tsv");Resources.Text("bridge.discover.js");Resources.Text("bridge.state.js");Resources.Text("bridge.boost.js");Resources.Text("bridge.claim.js");
                     Resources.Text("bridge.pair.js");Resources.Text("bridge.claim-transport.js");Resources.Text("bridge.cooldown.js");
                     Resources.Text("bridge.cooldown-scope-105.js");Resources.Text("bridge.cooldown-scope-106.js");
                     using(var icon=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("helper.ico")) if(icon==null) return 1;
@@ -26,13 +26,17 @@ namespace Tappo {
                 } catch {return 1;}
             }
             var baseRoot=AppDomain.CurrentDomain.BaseDirectory;
-            if(UpdateInstaller.Installing(baseRoot)) {MessageBox.Show("助手正在更新，请稍后重新打开。");return 1;}
+            if(args.Length==0||args[0]=="--render"||args[0]=="--instance")
+                UiText.Language=AppearanceSettings.ReadInstalled(baseRoot).language;
+            if(UpdateInstaller.Installing(baseRoot)) {MessageBox.Show(UiText.Get("助手正在更新，请稍后重新打开。"));return 1;}
             UpdateInstaller.Cleanup(baseRoot);
             string instance=null;
             if(args.Length>=2&&args[args.Length-2]=="--instance") {instance=args[args.Length-1];args=args.Take(args.Length-2).ToArray();}
             RuntimeStore store;
-            try {store=Instances.Open(AppDomain.CurrentDomain.BaseDirectory,instance);}
-            catch(Exception error) {MessageBox.Show(error.Message);return 1;}
+            try {
+                store=Instances.Open(baseRoot,instance);
+            }
+            catch(Exception error) {MessageBox.Show(UiText.Display(error.Message));return 1;}
             bool headless=args.Length>0;
             try {
                 if(args.Length==1&&args[0]=="--worker") {
@@ -73,7 +77,7 @@ namespace Tappo {
                 }}catch { }
                 store.Write("launcher-status.json",new LauncherStatus {failedAt=DateTimeOffset.UtcNow.ToString("o"),error=error.Message});
                 RuntimeStore.Append(store.FilePath("panel-launcher-error.log"),DateTimeOffset.Now.ToString("o")+" "+error+"\n");
-                if(!headless) MessageBox.Show(error.Message,"Wuwa Tappo · 后台助手",MessageBoxButton.OK,MessageBoxImage.Error);
+                if(!headless) MessageBox.Show(UiText.Display(error.Message),UiText.Get("Wuwa Tappo · 后台助手"),MessageBoxButton.OK,MessageBoxImage.Error);
                 return 1;
             }
         }
