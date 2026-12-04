@@ -1395,6 +1395,7 @@
                     <ComboBox x:Name="ThemeSelect" DockPanel.Dock="Right" Style="{StaticResource ParameterSelect}" Width="148"
                               Height="28" VerticalAlignment="Center" AutomationProperties.Name="界面主题">
                       <ComboBoxItem Content="经典" Tag="warm"/><ComboBoxItem Content="现代" Tag="light"/><ComboBoxItem Content="夜间" Tag="dark"/>
+                      <ComboBoxItem Content="莉莉" Tag="Lily"/>
                     </ComboBox>
                     <TextBlock Text="界面主题" VerticalAlignment="Center"/>
                   </DockPanel>

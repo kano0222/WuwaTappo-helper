@@ -1176,7 +1176,7 @@ namespace Tappo {
                     var chineseThemes=string.Join("/",theme.Items.Cast<ComboBoxItem>().Select(x=>x.Content));
                     Check(window.Language.IetfLanguageTag=="zh-cn"&&autoRunDescription.FontSize==12&&
                         autoRunDescription.FontWeight==FontWeights.Normal&&theme.FontWeight==FontWeights.Normal&&
-                        chineseThemes=="经典/现代/夜间",
+                        chineseThemes=="经典/现代/夜间/莉莉",
                         "Chinese typography or labels did not use the shared resources: "+window.Language.IetfLanguageTag+
                         ", "+autoRunDescription.FontSize+", "+autoRunDescription.FontWeight+", "+theme.FontWeight+", "+chineseThemes);
                     window.WindowState=WindowState.Maximized;window.UpdateLayout();
@@ -1211,7 +1211,7 @@ namespace Tappo {
                             panel.E<TextBlock>("StatusLabel").FontWeight==FontWeights.Medium&&
                             window.UseLayoutRounding&&TextOptions.GetTextFormattingMode(window)==TextFormattingMode.Display&&
                             panel.E<TextBlock>("AvailableValue").FontFamily.Source=="Bahnschrift"&&
-                            string.Join("/",theme.Items.Cast<ComboBoxItem>().Select(x=>x.Content))=="Classic/Modern/Night",
+                            string.Join("/",theme.Items.Cast<ComboBoxItem>().Select(x=>x.Content))=="Classic/Modern/Night/Lily",
                             "live appearance lost shared typography, language, or the original metric face");
                         var menu=panel.E<Button>("SecondInstanceTab").ContextMenu;
                         menu.ApplyTemplate();
@@ -1227,6 +1227,21 @@ namespace Tappo {
                             ((SolidColorBrush)confirmation.PrimaryButton.Background).Color==
                             (Color)ColorConverter.ConvertFromString("#9EB7CF"),
                             "dark accent was not shared or replaced the running-state color");
+                        theme.SelectedIndex=3;
+                        var lily=UiTheme.For(window);
+                        var nativeMenu=((System.Windows.Forms.NotifyIcon)typeof(Panel).GetField("tray",
+                            System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(panel)).ContextMenuStrip;
+                        Check(AppearanceSettings.Read(store).theme=="Lily"&&
+                            ((SolidColorBrush)surface.Background).Color==(Color)ColorConverter.ConvertFromString("#F4F0F8")&&
+                            ((SolidColorBrush)menuFrame.Background).Color==(Color)ColorConverter.ConvertFromString("#FFFCFF")&&
+                            nativeMenu.BackColor==System.Drawing.ColorTranslator.FromHtml("#FFFCFF")&&
+                            ((SolidColorBrush)confirmation.PrimaryButton.Background).Color==(Color)ColorConverter.ConvertFromString("#9272B5"),
+                            "Lily did not propagate from appearance settings to the panel, popup, dialog and tray");
+                        Check(((SolidColorBrush)panel.E<Border>("StatusPill").Background).Color==(Color)ColorConverter.ConvertFromString("#E2EFDD")&&
+                            lily.Map("#FFF0D1")=="#FFF0D1"&&lily.Map("#F8E0D8")=="#F8E0D8"&&
+                            new[]{"#427349","#375F9C","#724B99","#88602D"}.All(color=>lily.Map(color)==color),
+                            "Lily replaced the existing success, warning, error or rarity colors");
+                        theme.SelectedIndex=2;
                         status.running=false;
                         panel.DispatchOverride=op=>{throw new InvalidOperationException("所选桌宠调试入口验证失败：调试端口归属不匹配。");};
                         panel.Refresh();
@@ -1275,6 +1290,11 @@ namespace Tappo {
                     panel.Render(Path.Combine(output,"dark-English-wallpaper.png"),1000,640);
                     theme.SelectedIndex=1;
                     panel.Render(Path.Combine(output,"light-English-wallpaper.png"),1000,640);
+                    theme.SelectedIndex=3;
+                    Check(((SolidColorBrush)panel.E<Border>("StatusArea").Background).Color==(Color)ColorConverter.ConvertFromString("#FFFCFF")&&
+                        Math.Abs(panel.E<Border>("StatusArea").Background.Opacity-0.84)<0.001,
+                        "Lily lost the wallpaper surface or saved opacity");
+                    panel.Render(Path.Combine(output,"Lily-wallpaper.png"),1000,640);
                     theme.SelectedIndex=0;language.SelectedIndex=0;
                     Check(window.Language.IetfLanguageTag=="zh-cn"&&(string)warm.Content=="经典"&&
                         warm.FontWeight==FontWeights.Normal&&autoRunDescription.FontSize==12,
@@ -1292,10 +1312,11 @@ namespace Tappo {
                     window.Width=760;window.Height=560;window.UpdateLayout();
                     nav.SelectedValue="HarvestPage";
                     panel.Render(Path.Combine(output,"harvest-English-minimum.png"),760,560);
+                    theme.SelectedIndex=3;
                 }
                 using(var panel=new Panel(store,preview:true,managed:true)) {
                     Settle(panel.InitialBackground,panel.Window.Dispatcher);
-                    Check(panel.E<ComboBox>("ThemeSelect").SelectedIndex==2&&panel.E<ComboBox>("LanguageSelect").SelectedIndex==1&&
+                    Check(panel.E<ComboBox>("ThemeSelect").SelectedIndex==3&&panel.E<ComboBox>("LanguageSelect").SelectedIndex==1&&
                         panel.E<Slider>("BackgroundOpacity").Value==84&&
                         panel.E<Border>("CustomBackground").Visibility==Visibility.Visible&&
                         (string)panel.E<Button>("ExportDiagnosticsButton").ToolTip=="Export logs","saved appearance did not reopen");
