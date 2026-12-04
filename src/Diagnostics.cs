@@ -263,7 +263,18 @@ namespace Tappo {
                 if(!session.EnumerateFileSystemInfos().Any())session.Delete();
             }
         }
-        internal void Export(string output) {
+        internal void Export(string output,bool overwrite=false) {
+            var target=Path.GetFullPath(output);
+            var temporary=Path.Combine(Path.GetDirectoryName(target),".tappo-logs-"+Guid.NewGuid().ToString("N")+".tmp");
+            try {
+                WriteBundle(temporary);
+                if(overwrite&&File.Exists(target))File.Replace(temporary,target,null);
+                else File.Move(temporary,target);
+            } finally {
+                if(File.Exists(temporary))File.Delete(temporary);
+            }
+        }
+        void WriteBundle(string output) {
             var manifest=new List<object>();int total=0;
             using(var stream=new FileStream(output,FileMode.CreateNew,FileAccess.Write,FileShare.None))
             using(var zip=new ZipArchive(stream,ZipArchiveMode.Create)) {
