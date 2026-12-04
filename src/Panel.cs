@@ -214,14 +214,13 @@ namespace Tappo {
         DispatcherTimer timer; Mutex mutex; EventWaitHandle showEvent; bool ownsMutex;
         public Func<Status> ReadStatus; public Action<string> DispatchOverride;
         internal Func<bool> ConfirmReset;
-        internal bool AutoCheckUpdates;
         internal bool AutoShowReleaseNotes;
         internal Func<CancellationToken,Task<UpdateInfo>> UpdateCheck=Updates.Check;
         internal Func<UpdateInfo,Action<int>,CancellationToken,Task<string>> UpdateDownload=(info,progress,token)=>UpdateInstaller.Download(info,AppDomain.CurrentDomain.BaseDirectory,progress,token);
         internal Action<string> InstallUpdate=UpdateInstaller.Launch;
         internal Action<string> OpenUpdatePage=url=>{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});};
-        readonly CancellationTokenSource updateCancellation=new CancellationTokenSource();
-        bool checkingUpdates,downloadingUpdate,launchingUpdate,disposed; long nextUpdateCheck; UpdateInfo update; string updateStage;
+        readonly CancellationTokenSource remoteCancellation=new CancellationTokenSource();
+        bool checkingUpdates,downloadingUpdate,launchingUpdate,disposed; UpdateInfo update; string updateStage;
         internal Func<long> ReadClock=()=>RuntimeStore.Now;
         internal int ControlTimeoutMs=40000;
         readonly UiTheme theme;
@@ -249,6 +248,7 @@ namespace Tappo {
             UpdateTitleIcon(VisualTreeHelper.GetDpi(Window));
             BindCloseBehavior();
             BindPages();
+            BindAnnouncements();
             Window.SourceInitialized+=(s,e)=>{
                 HwndSource.FromHwnd(new WindowInteropHelper(Window).Handle).AddHook(ResizeHitTest);
                 UpdateTitleIcon(VisualTreeHelper.GetDpi(Window));
@@ -328,7 +328,6 @@ namespace Tappo {
             Text("VersionLabel","v"+Updates.DisplayVersion);
             UpdateCaption("检查更新");
             E<Button>("UpdateButton").Click+=async(s,e)=>await UpdateAction();
-            E<Button>("MiniUpdateButton").Click+=async(s,e)=>await UpdateAction();
             E<Button>("ProjectHomeButton").Click+=(s,e)=>OpenProjectLink(Updates.ProjectUrl);
             E<Button>("ReleasesButton").Click+=(s,e)=>OpenProjectLink(Updates.ReleasesUrl);
             E<Button>("FeedbackButton").Click+=(s,e)=>OpenProjectLink(Updates.IssuesUrl);
@@ -344,14 +343,14 @@ namespace Tappo {
                 if(disposed)return;
                 Life("visible");
                 var warmRewards=PreloadRewardMetadata();
-                var startupUpdate=AutoCheckUpdates&&RuntimeStore.Now>=nextUpdateCheck?CheckForUpdates():Task.CompletedTask;
+                var startupAnnouncements=CheckAnnouncements();
                 if(!preview) {
                     FitCurrentMonitor();
                     if(AutoShowReleaseNotes)ShowReleaseNotes();
                     if(managed) {await DiscoverManagedOnOpen();if(!disposed)await AutoRunInstances();}
                     else await AutoRunOnOpen();
                 }
-                await Task.WhenAll(startupUpdate,warmRewards);
+                await Task.WhenAll(startupAnnouncements,warmRewards);
             };
             if(managed) {
                 var entries=Instances.Managed(install);
@@ -412,7 +411,8 @@ namespace Tappo {
             theme.Apply(updated.theme,updated.language);
             UpdateTrayAppearance();
             if(languageChanged) {
-                UpdateCaption(updateCaption,miniUpdateCaption);
+                UpdateCaption(updateCaption);
+                RenderAnnouncements();
                 ShowPageNotice();
                 var follow=E<Button>("FollowLog");
                 follow.ToolTip=UiText.Get(followLog?"暂停日志滚动":"恢复日志滚动");
@@ -812,6 +812,7 @@ namespace Tappo {
         }
         void ApplyView(bool compact) {
             mini=compact;
+            RefreshAnnouncementIndicators();
             E<RowDefinition>("ToolbarRow").Height=new GridLength(mini?46:51);
             E<Border>("RootSurface").CornerRadius=new CornerRadius(mini?20:18);
             E<Border>("ToolbarMaterialSurface").CornerRadius=mini?new CornerRadius(19,19,0,0):new CornerRadius(17,17,0,0);
@@ -1510,7 +1511,7 @@ namespace Tappo {
                     return;
                 }
                 if(showEvent!=null&&showEvent.WaitOne(0)) Show();
-                Refresh();UpdateInstanceDots();if(AutoCheckUpdates&&RuntimeStore.Now>=nextUpdateCheck)await CheckForUpdates();
+                Refresh();UpdateInstanceDots();await CheckAnnouncements();
             };timer.Start();
         }
         internal void SetStartup(bool enabled) {
@@ -1571,17 +1572,16 @@ namespace Tappo {
             var toggle=E<CheckBox>("StartupCheckBox");toggle.IsChecked=startupEnabled;toggle.IsEnabled=error==null;
             if(TrayStartup!=null) {TrayStartup.Checked=startupEnabled;TrayStartup.Enabled=error==null;}
         }
-        string updateCaption,miniUpdateCaption,updateCheckResult;
+        string updateCaption,updateCheckResult;
         void ShowUpdateCheckResult(string result) {
             updateCheckResult=result;
             Text("UpdateCheckResult",result);
             E<TextBlock>("UpdateCheckResult").Visibility=string.IsNullOrEmpty(result)?Visibility.Collapsed:Visibility.Visible;
         }
-        void UpdateCaption(string text,string miniText=null) {
-            updateCaption=text;miniUpdateCaption=miniText;
+        void UpdateCaption(string text) {
+            updateCaption=text;
             ShowUpdateCheckResult(updateCheckResult);
             var button=E<Button>("UpdateButton");button.Content=UiText.Display(text);
-            E<Button>("MiniUpdateButton").Content=E<TextBlock>("VersionLabel").Text+" · "+UiText.Display(miniText??text);
             button.ToolTip=updateStage==null?null:UiText.Get("更新会重启助手主窗口，桌宠保留。双服后台按“自动运行”设置启动。");
         }
         void OpenProjectLink(string url) {
@@ -1609,7 +1609,7 @@ namespace Tappo {
                 try {
                     updateStage=await UpdateDownload(update,percent=>Window.Dispatcher.BeginInvoke(new Action(()=>{
                         if(!disposed&&downloadingUpdate)UpdateCaption("下载 "+percent+"%");
-                    })),updateCancellation.Token);
+                    })),remoteCancellation.Token);
                     if(disposed)return;
                     UpdateCaption("重启更新");
                 } catch {
@@ -1620,21 +1620,20 @@ namespace Tappo {
         }
         internal async Task CheckForUpdates() {
             if(checkingUpdates||downloadingUpdate||launchingUpdate||updateStage!=null||disposed)return;
-            checkingUpdates=true;nextUpdateCheck=RuntimeStore.Now+6*60*60*1000L;
+            checkingUpdates=true;
             var button=E<Button>("UpdateButton");button.IsEnabled=false;ShowUpdateCheckResult(null);UpdateCaption("检查中…");
             try {
-                var result=await UpdateCheck(updateCancellation.Token);
+                var result=await UpdateCheck(remoteCancellation.Token);
                 if(disposed)return;
                 update=result;button.Tag=result.available?"update":null;
                 ShowUpdateCheckResult(result.available?"发现新版 v"+result.version:"已是最新");
-                UpdateCaption(result.available?"下载新版":"检查更新",result.available?null:"已是最新");
+                UpdateCaption(result.available?"下载新版":"检查更新");
             } catch {
                 if(disposed)return;
                 if(update!=null&&update.available)update=null;
                 button.Tag=null;
-                nextUpdateCheck=RuntimeStore.Now+15*60*1000L;
                 ShowUpdateCheckResult("无法检查更新");
-                UpdateCaption("检查更新",update==null?null:"已是最新");
+                UpdateCaption("检查更新");
             } finally {
                 checkingUpdates=false;
                 if(!disposed)button.IsEnabled=true;
@@ -2137,7 +2136,7 @@ namespace Tappo {
         }
         public void Dispose() {
             if(disposed)return;
-            disposed=true;updateCancellation.Cancel();updateCancellation.Dispose();
+            disposed=true;remoteCancellation.Cancel();remoteCancellation.Dispose();
             if(timer!=null)timer.Stop();
             AllowExit=true;
             try {Window.Close();}

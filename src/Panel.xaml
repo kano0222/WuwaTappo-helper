@@ -695,7 +695,11 @@
                   HorizontalAlignment="Left" HorizontalContentAlignment="Stretch" Padding="5,1,7,1"
                   Foreground="{DynamicResource Ink}" AutomationProperties.Name="全局设置">
             <DockPanel>
-              <Image x:Name="AppIcon" DockPanel.Dock="Left" Width="28" Height="28" Margin="0,0,9,0"/>
+              <Grid DockPanel.Dock="Left" Width="28" Height="28" Margin="0,0,9,0">
+                <Image x:Name="AppIcon" Width="28" Height="28"/>
+                <Ellipse x:Name="TitleAnnouncementsBadge" Width="7" Height="7" Fill="{DynamicResource AccentFocus}"
+                         HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed" ToolTip="有未读公告"/>
+              </Grid>
               <TextBlock x:Name="InstanceTitle" TextTrimming="CharacterEllipsis" FontSize="15" FontWeight="{DynamicResource UiHeadingWeight}" VerticalAlignment="Center"/>
             </DockPanel>
           </Button>
@@ -784,19 +788,9 @@
               <Grid Width="16" Height="16" Margin="0,0,9,0" VerticalAlignment="Center">
                 <Path Data="M7,2 H11 L12,4 L14,4 L16,7 L15,9 L16,11 L14,14 H12 L11,16 H7 L6,14 H4 L2,11 L3,9 L2,7 L4,4 H6 Z M11,9 A2,2 0 1 0 7,9 A2,2 0 1 0 11,9"
                       Style="{StaticResource NavIcon}" Margin="0"/>
-                <Ellipse x:Name="UpdateAvailableBadge" Width="7" Height="7" Margin="0,-3,-4,0" Fill="{DynamicResource AccentFocus}"
-                         HorizontalAlignment="Right" VerticalAlignment="Top" ToolTip="有新版可下载" AutomationProperties.Name="有新版可下载">
-                  <Ellipse.Style>
-                    <Style TargetType="Ellipse">
-                      <Setter Property="Visibility" Value="Collapsed"/>
-                      <Style.Triggers>
-                        <DataTrigger Binding="{Binding Tag, ElementName=UpdateButton}" Value="update">
-                          <Setter Property="Visibility" Value="Visible"/>
-                        </DataTrigger>
-                      </Style.Triggers>
-                    </Style>
-                  </Ellipse.Style>
-                </Ellipse>
+                <Ellipse x:Name="AnnouncementsBadge" Width="7" Height="7" Margin="0,-3,-4,0" Fill="{DynamicResource AccentFocus}"
+                         HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"
+                         ToolTip="有未读公告" AutomationProperties.Name="有未读公告"/>
               </Grid>
               <TextBlock Text="全局设置" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"/>
             </StackPanel>
@@ -1362,9 +1356,26 @@
             </Grid.Resources>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
             <TextBlock Text="全局设置" Style="{StaticResource Heading}" Margin="0,2,0,10" Effect="{DynamicResource WallpaperTitleHalo}"/>
-            <ScrollViewer Grid.Row="1" Style="{StaticResource RecordScroll}" VerticalScrollBarVisibility="Auto"
+            <ScrollViewer x:Name="GlobalSettingsScroll" Grid.Row="1" Style="{StaticResource RecordScroll}" VerticalScrollBarVisibility="Auto"
                           Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Grid}}" MaxWidth="720" HorizontalAlignment="Left">
              <StackPanel x:Name="GlobalSettingsColumn">
+              <app:FrostedBorder x:Name="AnnouncementsCard" Visibility="Collapsed" Style="{StaticResource OverviewCard}" Padding="16,10" Margin="0,0,0,8">
+                <StackPanel>
+                  <TextBlock Text="公告" Style="{StaticResource GroupHeading}"/>
+                  <ItemsControl x:Name="AnnouncementItems">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <StackPanel Margin="0,8,0,0">
+                          <TextBlock Text="{Binding title}" FontWeight="{DynamicResource UiLabelEmphasis}" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding body}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <Button x:Name="ReadAnnouncements" Content="标为已读" Visibility="Collapsed"
+                          Style="{StaticResource ButtonBase}" HorizontalAlignment="Right" Margin="0,8,0,0"/>
+                </StackPanel>
+              </app:FrostedBorder>
               <app:FrostedBorder Style="{StaticResource OverviewCard}" Padding="16,10" Margin="0,0,0,8">
                 <StackPanel>
                   <TextBlock Text="个性化" Style="{StaticResource GroupHeading}" Margin="0,0,0,4"/>
@@ -1533,24 +1544,8 @@
         </StackPanel>
       </ScrollViewer>
 
-      <Button x:Name="MiniUpdateButton" Grid.Row="2" Width="180" Height="28" Margin="0,0,0,10" Padding="10,0" FontSize="11"
-              IsEnabled="{Binding IsEnabled, ElementName=UpdateButton}"
-              Tag="{Binding Tag, ElementName=UpdateButton}" ToolTip="{Binding ToolTip, ElementName=UpdateButton}">
-        <Button.Style>
-          <Style TargetType="Button" BasedOn="{StaticResource UpdateAction}">
-            <Setter Property="Visibility" Value="Collapsed"/>
-            <Style.Triggers>
-              <MultiDataTrigger>
-                <MultiDataTrigger.Conditions>
-                  <Condition Binding="{Binding Visibility, ElementName=MiniViewport}" Value="Visible"/>
-                  <Condition Binding="{Binding Tag, ElementName=UpdateButton}" Value="update"/>
-                </MultiDataTrigger.Conditions>
-                <Setter Property="Visibility" Value="Visible"/>
-              </MultiDataTrigger>
-            </Style.Triggers>
-          </Style>
-        </Button.Style>
-      </Button>
+      <Button x:Name="MiniAnnouncementButton" Grid.Row="2" Height="28" Margin="0,0,0,10" Padding="10,0" FontSize="11"
+              Style="{StaticResource ButtonBase}" HorizontalAlignment="Center" Visibility="Collapsed" Content="有未读公告"/>
       <Border x:Name="ModalShade" Grid.RowSpan="3" Panel.ZIndex="10" Background="#1F302C28"
               CornerRadius="{Binding CornerRadius, ElementName=RootSurface}" IsHitTestVisible="False" Visibility="Collapsed"/>
     </Grid>

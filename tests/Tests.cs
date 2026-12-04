@@ -1049,16 +1049,14 @@ namespace Tappo {
                 RenderAboutLinks(panel);
                 panel.UpdateCheck=token=>Task.FromResult(new UpdateInfo {version="0.1.1",available=false});
                 panel.CheckForUpdates().GetAwaiter().GetResult();
-                Check(panel.E<Button>("UpdateButton").Content.ToString()=="检查更新"&&
-                    panel.E<Button>("MiniUpdateButton").Content.ToString()==versionLabel+" · 已是最新","up-to-date UI lost the check action or changed the Mini caption");
+                Check(panel.E<Button>("UpdateButton").Content.ToString()=="检查更新","up-to-date UI lost the check action");
                 Check(panel.E<TextBlock>("VersionLabel").Text==versionLabel,"up-to-date UI missing local version");
                 Check(resultLabel.Visibility==Visibility.Visible&&resultLabel.Text=="已是最新","successful check did not show its result");
                 Check(panel.E<Button>("UpdateButton").ToolTip==null,"normal update retains a tooltip");
                 panel.UpdateCheck=token=>{throw new IOException("offline");};
                 panel.CheckForUpdates().GetAwaiter().GetResult();
                 Check(resultLabel.Text=="无法检查更新","failed check did not report its actual result");
-                Check(panel.E<Button>("UpdateButton").Content.ToString()=="检查更新"&&
-                    panel.E<Button>("MiniUpdateButton").Content.ToString()==versionLabel+" · 已是最新","failed refresh changed the check action or lost the last confirmed Mini caption");
+                Check(panel.E<Button>("UpdateButton").Content.ToString()=="检查更新","failed refresh changed the check action");
                 panel.UpdateCheck=token=>Task.FromResult(new UpdateInfo {version="0.1.17",available=true,url="https://github.com/kano0222/WuwaTappo-helper/releases/tag/v0.1.17"});
                 panel.CheckForUpdates().GetAwaiter().GetResult();string opened=null;panel.OpenUpdatePage=url=>opened=url;
                 Check(resultLabel.Text=="发现新版 v0.1.17","available release version was not shown");
@@ -1169,8 +1167,7 @@ namespace Tappo {
                     other.Y>=position.Y+button.ActualHeight,"settings card or action rows lost their layout: "+name);
                 Check(Math.Abs(versionPosition.X-(position.X+button.ActualWidth))<=1&&versionPosition.Y<position.Y&&
                     version.Text=="v"+Updates.DisplayVersion&&
-                    panel.E<Button>("MiniUpdateButton").Content.ToString()==version.Text+" · "+button.Content&&
-                    (button.Content.ToString()=="重启更新"?button.ToolTip!=null:button.ToolTip==null),"version alignment, Mini caption or update tooltip changed");
+                    (button.Content.ToString()=="重启更新"?button.ToolTip!=null:button.ToolTip==null),"version alignment or update tooltip changed");
                 Check(position.X>=0&&position.X+button.ActualWidth<=size.Width-20&&other.X>=0&&
                     other.X+links.ActualWidth<=size.Width-20&&other.Y+links.ActualHeight<=size.Height,"update or link controls overflow: "+name);
                 var text=new TextBlock {Text=button.Content.ToString(),FontFamily=button.FontFamily,FontSize=button.FontSize,FontWeight=button.FontWeight};text.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));

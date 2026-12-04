@@ -42,7 +42,10 @@
 最近收获	Recent rewards
 最近活动	Recent activity
 最近记录	Recent records
-有新版可下载	Update available
+公告	Announcements
+有未读公告	Unread announcements
+打开全局设置查看公告。	Open Global Settings to read the announcements.
+标为已读	Mark as read
 未运行	Stopped
 本次运行领取	Chests this run
 来源	Source
@@ -62,6 +65,8 @@
 累计领取宝箱	Chests claimed
 自动运行	Run automatically
 恢复运行	Resume
+查看公告	View announcements
+查看公告（未读）	View announcements (unread)
 {0}/{1} 运行中	{0}/{1} running
 获取时间	Acquired
 补充速度	Refill rate

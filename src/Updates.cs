@@ -41,15 +41,21 @@ namespace Tappo {
             return new UpdateInfo {version=version.ToString(3),url=expected,available=version>local||(beta&&version==local),asset=asset};
         }
         internal static async Task<UpdateInfo> Check(HttpMessageHandler handler,string current,CancellationToken cancellation) {
+            var json=await GetFeed(handler,LatestUrl,current,"application/vnd.github+json",cancellation).ConfigureAwait(false);
+            return Parse(json,current);
+        }
+        internal static async Task<string> GetFeed(HttpMessageHandler handler,string url,string current,string mediaType,CancellationToken cancellation) {
             using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancellation))
             using(var http=new HttpClient(handler) {Timeout=TimeSpan.FromSeconds(8)})
-            using(var request=new HttpRequestMessage(HttpMethod.Get,LatestUrl)) {
+            using(var request=new HttpRequestMessage(HttpMethod.Get,url)) {
                 deadline.CancelAfter(8000);
                 request.Headers.UserAgent.ParseAdd("WuwaTappoHelper/"+current);
-                request.Headers.Accept.ParseAdd("application/vnd.github+json");
+                request.Headers.Accept.ParseAdd(mediaType);
                 using(var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,deadline.Token).ConfigureAwait(false)) {
-                    if(response.StatusCode==HttpStatusCode.Forbidden||(int)response.StatusCode==429)throw new InvalidOperationException("GitHub 暂时限制查询，请稍后重试");
-                    if(response.StatusCode==HttpStatusCode.NotFound)throw new InvalidOperationException("暂未找到正式版本");
+                    if(url==LatestUrl) {
+                        if(response.StatusCode==HttpStatusCode.Forbidden||(int)response.StatusCode==429)throw new InvalidOperationException("GitHub 暂时限制查询，请稍后重试");
+                        if(response.StatusCode==HttpStatusCode.NotFound)throw new InvalidOperationException("暂未找到正式版本");
+                    }
                     response.EnsureSuccessStatusCode();
                     if(response.Content.Headers.ContentLength>262144)throw new InvalidOperationException("版本信息过大");
                     using(var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
@@ -58,7 +64,7 @@ namespace Tappo {
                         while((count=await stream.ReadAsync(buffer,0,buffer.Length,deadline.Token).ConfigureAwait(false))>0) {
                             if(output.Length+count>262144)throw new InvalidOperationException("版本信息过大");output.Write(buffer,0,count);
                         }
-                        return Parse(System.Text.Encoding.UTF8.GetString(output.ToArray()),current);
+                        return System.Text.Encoding.UTF8.GetString(output.ToArray());
                     }
                 }
             }

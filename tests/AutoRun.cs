@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -97,7 +97,7 @@ namespace Tappo {
                     }
                     store.ClearPending();
                 }
-                StartupUpdate(root);
+                StartupAnnouncements(root);
                 var missing=new RuntimeStore(Path.Combine(root,"missing"),"missing-pet");missing.Write("preferences.json",new Preference {mode="clicker",autoRun=true});
                 using(var panel=new Panel(missing,true)) {
                     int calls=0;panel.DispatchOverride=action=>calls++;panel.AutoRunOnOpen().GetAwaiter().GetResult();
@@ -470,49 +470,61 @@ namespace Tappo {
             }
         }
 
-        static void StartupUpdate(string root) {
-            foreach(var scenario in new[]{"current","offline","available","current-mini","available-mini"}) {
-                var store=new RuntimeStore(Path.Combine(root,scenario));
-                store.Write("preferences.json",new Preference {autoRun=true});
-                bool mini=scenario.EndsWith("-mini"),available=scenario.StartsWith("available");
-                if(mini)store.Write("panel-mini.json",true);
-                using(WorkerOwnership.Acquire(store))
-                using(var panel=new Panel(store)) {
-                    var waiting=new TaskCompletionSource<UpdateInfo>();
-                    var identity=RuntimeIdentity.Create(store,"worker");
-                    var status=new Status {running=true,pid=identity.pid,identity=identity,connected=true,at=DateTimeOffset.UtcNow.ToString("o"),
-                        paused=mini,manuallyPaused=mini};
-                    int checksStarted=0,resumes=0;
-                    panel.AutoCheckUpdates=true;
-                    panel.UpdateCheck=token=>{checksStarted++;return waiting.Task;};
-                    panel.ReadStatus=()=>status;
-                    panel.DispatchOverride=action=>{
-                        Check(action=="resume"&&checksStarted==1,"startup update delayed resume or started too late");
-                        resumes++;status.paused=false;status.manuallyPaused=false;
-                    };
-                    panel.InitializeTray();panel.Window.Show();
-                    panel.Window.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
-                    Check(checksStarted==1&&resumes==(mini?1:0)&&panel.Window.IsVisible&&panel.Window.ShowInTaskbar,
-                        "startup check did not run alongside auto-run with a visible panel: "+scenario);
-                    if(scenario=="offline")waiting.SetException(new System.Net.Http.HttpRequestException("offline"));
-                    else waiting.SetResult(new UpdateInfo {version="9.8.7",available=available});
-                    panel.Window.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
-                    Check(panel.Window.IsVisible&&panel.Window.ShowInTaskbar,"startup update check hid the panel: "+scenario);
-                    if(available) {
-                        if(!mini) {
-                            Check(panel.E<FrameworkElement>("UpdateAvailableBadge").IsVisible,"overview does not indicate a new version");
-                            panel.E<ListBox>("Navigation").SelectedValue="GlobalSettingsPage";
-                            panel.Window.UpdateLayout();
-                        }
-                        var button=panel.E<Button>(mini?"MiniUpdateButton":"UpdateButton");
-                        Check(button.IsVisible&&button.IsEnabled&&button.Content.ToString().Contains("下载新版"),"new version action is not visible: "+scenario);
-                        if(mini) {
-                            panel.UpdateDownload=(info,progress,token)=>Task.FromResult("isolated-stage");
-                            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                            Check(button.Content.ToString().Contains("重启更新"),"mini update action did not use the shared download flow");
-                        }
-                    }
-                }
+        static void StartupAnnouncements(string root) {
+            var store=new RuntimeStore(Path.Combine(root,"announcements"));
+            store.Write("panel-mini.json",true);
+            var news=Announcements.Parse("[{\"id\":\"a\",\"minVersion\":\"1.2.3\",\"maxVersion\":\"1.2.3\",\"en\":{\"title\":\"Notice\",\"body\":\"Details\"}}]","1.2.3");
+            Check(news.Length==1&&news[0].Text("zh-Hans").title=="Notice","inclusive version bounds or language fallback");
+            Check(Announcements.Parse(Json.Encode(news),"1.2.4").Length==0,"out-of-range announcement visible");
+            long now=RuntimeStore.Now;
+            int checks=0,updates=0;
+            using(var panel=new Panel(store)) {
+                var waiting=new TaskCompletionSource<Announcement[]>();
+                panel.ReadClock=()=>now;
+                panel.AnnouncementCheck=token=>{checks++;return waiting.Task;};
+                panel.UpdateCheck=token=>{updates++;return Task.FromResult(new UpdateInfo());};
+                panel.InitializeTray();panel.Window.Show();
+                panel.Window.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
+                Check(checks==1&&updates==0&&panel.Window.IsVisible&&panel.Window.ShowInTaskbar,"startup did not check only announcements");
+                Check(panel.E<FrameworkElement>("AnnouncementsCard").Visibility==Visibility.Collapsed,"empty feed took space");
+                waiting.SetResult(news);
+                panel.Window.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                var mini=panel.E<Button>("MiniAnnouncementButton");
+                var fields=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                var tray=(System.Windows.Forms.NotifyIcon)typeof(Panel).GetField("tray",fields).GetValue(panel);
+                var baseIcon=(System.Drawing.Icon)typeof(Panel).GetField("icon",fields).GetValue(panel);
+                var entry=(System.Windows.Forms.ToolStripMenuItem)typeof(Panel).GetField("trayAnnouncements",fields).GetValue(panel);
+                Check(tray.Icon!=baseIcon&&entry.Available&&entry.Text=="查看公告（未读）","unread announcement did not update the shared tray icon and entry");
+                Check(checks==1&&mini.IsVisible&&store.Read<AnnouncementState>(Announcements.StateFile).notified.SequenceEqual(new[]{"a"}),"unread Mini indicator or durable notification missing");
+                mini.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(panel.E<ListBox>("Navigation").SelectedValue.ToString()=="GlobalSettingsPage","Mini did not open announcements");
+                panel.Window.UpdateLayout();
+                panel.E<Button>("ReadAnnouncements").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(panel.E<FrameworkElement>("AnnouncementsCard").Visibility==Visibility.Visible&&
+                    panel.E<FrameworkElement>("AnnouncementsBadge").Visibility==Visibility.Collapsed&&
+                    store.Read<AnnouncementState>(Announcements.StateFile).read.SequenceEqual(new[]{"a"}),"marking read hid valid content or left a badge");
+                Check(tray.Icon==baseIcon&&entry.Available&&entry.Text=="查看公告","read announcement did not restore the regular icon while keeping its entry");
+                panel.E<Button>("UpdateButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(updates==1,"manual update button did not check");
+                now+=6*60*60*1000L;
+                panel.AnnouncementCheck=token=>{throw new System.Net.Http.HttpRequestException("offline");};
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(panel.E<FrameworkElement>("AnnouncementsCard").Visibility==Visibility.Visible&&updates==1,"offline refresh erased feed or checked updates");
+            }
+            using(var panel=new Panel(store,true)) {
+                panel.ReadClock=()=>now;
+                panel.InitializeTray();
+                panel.AnnouncementCheck=token=>Task.FromResult(news);
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(panel.E<FrameworkElement>("AnnouncementsBadge").Visibility==Visibility.Collapsed,"read indicator returned after restart");
+                now+=6*60*60*1000L;
+                panel.AnnouncementCheck=token=>Task.FromResult(new Announcement[0]);
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(panel.E<FrameworkElement>("AnnouncementsCard").Visibility==Visibility.Collapsed,"withdrawn announcements remained visible");
+                var entry=(System.Windows.Forms.ToolStripMenuItem)typeof(Panel).GetField("trayAnnouncements",
+                    System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(panel);
+                Check(!entry.Available,"withdrawn announcement stayed in the tray menu");
             }
         }
         static void LauncherConflict(string root,string pet) {

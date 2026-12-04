@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Forms=System.Windows.Forms;
 
@@ -30,7 +31,8 @@ namespace Tappo {
         Forms.ContextMenuStrip menu;
         Forms.ToolStripMenuItem trayOpen,trayExit;
         Forms.ToolStripSeparator trayGlobalSeparator;
-        Icon icon;
+        Icon icon,unreadIcon;
+        string unreadIconColor;
         internal Forms.ToolStripMenuItem TrayStartup {get;private set;}
         internal Forms.ToolStripMenuItem TrayAutoRun {get{var item=CurrentTrayInstance();return item==null?null:item.autoRun;}}
         internal Forms.ToolStripMenuItem TrayRun {get{var item=CurrentTrayInstance();return item==null?null:item.run;}}
@@ -71,6 +73,7 @@ namespace Tappo {
         public void InitializeTray() {
             menu=new Forms.ContextMenuStrip();
             trayOpen=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("打开控制面板"),null,(s,e)=>Show());
+            trayAnnouncements=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("查看公告"),null,(s,e)=>OpenAnnouncements());
             trayGlobalSeparator=new Forms.ToolStripSeparator();
             menu.Items.Add(trayGlobalSeparator);
             TrayStartup=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("开机自启"),null,(s,e)=>SetStartup(!startupEnabled));
@@ -80,6 +83,7 @@ namespace Tappo {
                 icon=new Icon(stream,Forms.SystemInformation.SmallIconSize);
             tray=new Forms.NotifyIcon {Icon=icon,ContextMenuStrip=menu,Text=UiText.Get("Wuwa Tappo 助手"),Visible=true};
             tray.DoubleClick+=(s,e)=>Show();
+            tray.BalloonTipClicked+=(s,e)=>OpenAnnouncements();
             UpdateTrayAppearance();
             Refresh();
         }
@@ -93,6 +97,7 @@ namespace Tappo {
             menu.Renderer=new TrayRenderer(palette);
             menu.BackColor=palette.ToolStripDropDownBackground;
             menu.ForeColor=palette.Text;
+            RefreshAnnouncementIndicators();
             RefreshTray();
         }
 
@@ -200,9 +205,36 @@ namespace Tappo {
             return "运行中";
         }
 
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
+
+        void RefreshTrayIcon(bool unread) {
+            if(tray==null)return;
+            if(!unread) {if(!ReferenceEquals(tray.Icon,icon))tray.Icon=icon;return;}
+            var color=theme.AccentColor("AccentFocus");
+            if(unreadIcon==null||unreadIconColor!=color) {
+                Icon replacement;
+                using(var bitmap=icon.ToBitmap()) {
+                    using(var graphics=Graphics.FromImage(bitmap))
+                    using(var fill=new SolidBrush(ColorTranslator.FromHtml(color))) {
+                        graphics.SmoothingMode=SmoothingMode.AntiAlias;
+                        float size=Math.Max(6,bitmap.Width*0.39f),inset=Math.Max(1,bitmap.Width/16f);
+                        graphics.FillEllipse(Brushes.White,bitmap.Width-size,0,size,size);
+                        graphics.FillEllipse(fill,bitmap.Width-size+inset,inset,size-2*inset,size-2*inset);
+                    }
+                    var handle=bitmap.GetHicon();
+                    try {using(var temporary=Icon.FromHandle(handle))replacement=(Icon)temporary.Clone();}
+                    finally {DestroyIcon(handle);}
+                }
+                tray.Icon=replacement;
+                if(unreadIcon!=null)unreadIcon.Dispose();
+                unreadIcon=replacement;unreadIconColor=color;
+            } else if(!ReferenceEquals(tray.Icon,unreadIcon))tray.Icon=unreadIcon;
+        }
+
         void DisposeTray() {
             if(tray!=null) {tray.Visible=false;tray.Dispose();}
             if(menu!=null)menu.Dispose();
+            if(unreadIcon!=null)unreadIcon.Dispose();
             if(icon!=null)icon.Dispose();
         }
 
