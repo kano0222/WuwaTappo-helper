@@ -1,10 +1,11 @@
 using System;
+using System.ComponentModel;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
 namespace Tappo {
-    internal sealed class ActivityRecord {
+    internal sealed class ActivityRecord : INotifyPropertyChanged {
         public DateTimeOffset at,loggedAt;
         public string message,operationId;
         public string Module {get;set;}
@@ -13,12 +14,16 @@ namespace Tappo {
         public string Level {get {return error?"WARN":"INFO";}}
         internal static string FormatTime(DateTime local) {return local.ToString("MM-dd HH:mm:ss");}
         public string Time {get {return FormatTime(at.LocalDateTime);}}
-        public string ModuleLabel {get {return "["+Module+"]";}}
-        public string Message {get {return message;}}
+        public event PropertyChangedEventHandler PropertyChanged;
+        internal void RefreshLanguage() {
+            if(PropertyChanged!=null)PropertyChanged(this,new PropertyChangedEventArgs(null));
+        }
+        public string ModuleLabel {get {return "["+UiText.Get(Module)+"]";}}
+        public string Message {get {return UiText.Display(message);}}
         public System.Windows.Media.Brush Marker {get {return error?System.Windows.Media.Brushes.IndianRed:
             confirming||Module=="次数补充"?System.Windows.Media.Brushes.Peru:
             Module=="领取核验"?System.Windows.Media.Brushes.SeaGreen:System.Windows.Media.Brushes.DarkGray;}}
-        public string Line { get {return at.ToLocalTime().ToString("MM-dd HH:mm:ss")+"    "+message.Replace('\r',' ').Replace('\n',' ');} }
+        public string Line { get {return at.ToLocalTime().ToString("MM-dd HH:mm:ss")+"    "+Message.Replace('\r',' ').Replace('\n',' ');} }
     }
     // Keep the UI to user-facing messages; technical diagnostics remain in the log file.
     internal sealed class ActivityLog {
@@ -28,15 +33,34 @@ namespace Tappo {
         public List<ActivityRecord> Recent=new List<ActivityRecord>();
         public string ReadError;
         public ActivityLog(string path,int capacity=3) {this.path=path;this.capacity=capacity;}
-        public void Refresh() {
+        internal bool NeedsRead() {
+            var info=new FileInfo(path);
+            return ReadError!=null||(info.Exists?info.Length!=length||info.LastWriteTimeUtc!=written:
+                length!=-1||Directory.Exists(path));
+        }
+        internal sealed class ReadResult {
+            internal List<ActivityRecord> records;
+            internal string error;
+            internal long length;
+            internal DateTime written;
+        }
+        public void Refresh() {Publish(Read());}
+        internal bool Publish(ReadResult snapshot) {
+            if(snapshot==null)return false;
+            if(snapshot.records!=null)Recent=snapshot.records;
+            ReadError=snapshot.error;
+            if(ReadError==null) {length=snapshot.length;written=snapshot.written;}
+            return true;
+        }
+        internal ReadResult Read() {
             try {
                 var info=new FileInfo(path);
                 if(!info.Exists) {
-                    if(Directory.Exists(path)) {ReadError="日志暂时无法读取：日志路径是文件夹。";return;}
-                    if(Recent.Count!=0)Recent=new List<ActivityRecord>();
-                    length=-1;ReadError=null;return;
+                    if(Directory.Exists(path))return Failure("日志暂时无法读取：日志路径是文件夹。");
+                    return length==-1&&Recent.Count==0&&ReadError==null?null:
+                        new ReadResult {records=new List<ActivityRecord>(),length=-1};
                 }
-                if(info.Length==length&&info.LastWriteTimeUtc==written&&ReadError==null)return;
+                if(info.Length==length&&info.LastWriteTimeUtc==written&&ReadError==null)return null;
                 var recent=new List<ActivityRecord>();
                 var seenClaims=new HashSet<string>();
                 bool pendingResolved=false;
@@ -53,13 +77,13 @@ namespace Tappo {
                     recent.Insert(index<0?recent.Count:index,record);
                     if(recent.Count>capacity)recent.RemoveAt(capacity);
                 }
-                Recent=recent;ReadError=null;
-                length=info.Length;written=info.LastWriteTimeUtc;
+                return new ReadResult {records=recent,length=info.Length,written=info.LastWriteTimeUtc};
             } catch(Exception error) {
                 if(!(error is IOException)&&!(error is UnauthorizedAccessException))throw;
-                ReadError="日志暂时无法读取："+error.Message;
+                return Failure("日志暂时无法读取："+error.Message);
             }
         }
+        ReadResult Failure(string error) {return error==ReadError?null:new ReadResult {error=error};}
         static string Field(Dictionary<string,object> ev,string key) {object value;return ev.TryGetValue(key,out value)&&value!=null?Convert.ToString(value):null;}
         internal static ActivityRecord Parse(string row) {
             var ev=Json.Decode<Dictionary<string,object>>(row);var name=Field(ev,"event");string text=null;bool error=false;

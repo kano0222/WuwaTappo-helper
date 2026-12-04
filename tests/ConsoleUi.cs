@@ -1,6 +1,10 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Threading;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -24,12 +28,21 @@ namespace Tappo {
             try {
                 var store=new RuntimeStore(root);var now=RuntimeStore.Now;
                 ManagedRegions(Path.Combine(root,"managed-regions"),output);
+                HarvestPagination(Path.Combine(root,"harvest-pagination"),output);
+                RecentActivityLimit(new RuntimeStore(Path.Combine(root,"recent-limit")));
+                var context=System.Threading.SynchronizationContext.Current;
+                try {
+                    System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+                    Export(Path.Combine(root,"export"));
+                    PendingArt(Path.Combine(root,"pending-art"),output);
+                    Appearance(Path.Combine(root,"appearance"),output);
+                } finally {System.Threading.SynchronizationContext.SetSynchronizationContext(context);}
                 ResizeBorders(store,output);
                 CenterViewToggle(new RuntimeStore(Path.Combine(root,"center-view")));
                 ViewModes(Path.Combine(root,"view"),output);
                 using(var panel=new Panel(store,preview:true)) {
-                    Check(panel.Window.Width==1000&&panel.Window.Height==640,"default console size does not fit the tightened layout");
-                    panel.FitToWorkArea(1080);Check(panel.Window.Height==640,"startup overrides the compact default height");
+                    Check(panel.Window.Width==960&&panel.Window.Height==780,"default console does not use the ten-row layout");
+                    panel.FitToWorkArea(1080);Check(panel.Window.Height==780,"startup overrides the default height");
                     panel.FitToWorkArea(650);Check(panel.Window.Height==610,"startup does not fit a smaller work area");
                     panel.FitToWorkArea(600);Check(panel.Window.Height==560,"startup shrinks below the minimum height");
                     panel.Window.Height=640;
@@ -112,6 +125,13 @@ namespace Tappo {
                     Check(command==null&&!panel.E<Button>("StartButton").IsEnabled,"single button bypassed pending confirmation");
                     status.fault="领取结果仍无法确认";panel.Refresh();
                     Check(panel.E<Button>("ResetPendingButton").Visibility==Visibility.Visible&&panel.E<Button>("ResetPendingButton").IsEnabled,"blocked verification lacks a manual confirmation entry");
+                    status.recovering=true;panel.Refresh();
+                    Check(panel.E<TextBlock>("StatusLabel").Text=="检查中"&&
+                        panel.E<Button>("ResetPendingButton").Visibility==Visibility.Collapsed&&
+                        panel.E<Button>("MiniResetPendingButton").Visibility==Visibility.Collapsed&&
+                        !panel.E<TextBlock>("DetailMessage").Text.Contains("请核对桌宠"),
+                        "automatic recovery displayed a manual confirmation action");
+                    status.recovering=false;
                     Render(panel,output,"blocked-confirmation");status.fault=null;
                     status.paused=false;status.manuallyPaused=false;
                     panel.DispatchOverride=action=>{throw new Exception("Fixture dispatched automation");};
@@ -133,7 +153,7 @@ namespace Tappo {
                         store.Write("pending.json",new {historical=true});reopened.Refresh();
                         Check(reopened.E<TextBlock>("MainMessage").Text=="上次领取或补充需要确认"&&reopened.E<Button>("ResetPendingButton").Visibility==Visibility.Visible,"idle pending operation hidden by ready state");
                         status.fault="桌宠尚未退出";store.Write("status.json",status);reopened.Refresh();
-                        Check(reopened.E<TextBlock>("DetailMessage").Text==status.fault,"stop failure hidden by ready state");
+                        Check(reopened.E<TextBlock>("DetailMessage").Text.StartsWith(status.fault),"stop failure hidden by ready state");
                         store.ClearPending();status.fault=null;status.stoppedWithoutClose=false;status.running=true;status.pid=int.MaxValue;store.Write("status.json",status);reopened.Refresh();
                         Check(reopened.E<TextBlock>("MainMessage").Text=="后台已退出","unexpected worker exit presented as a normal stop");
                     }
@@ -147,6 +167,7 @@ namespace Tappo {
                     panel.Refresh();
                     var activities=Tests.ActivitySummary(panel).Split('\n');
                     Check(activities.Length>=6&&activities[0].Contains("105")&&activities[2].Contains("103"),"three activities are lost behind internal logs, malformed rows or UTF-8 block boundaries");
+                    CheckRecordCursor(panel.E<ItemsControl>("ActivityRecords"));
                     panel.E<Button>("RecordDetails").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     var logs=panel.E<ItemsControl>("LogEntries");
                     var navigation=panel.E<ListBox>("Navigation");
@@ -157,7 +178,8 @@ namespace Tappo {
                     var ledger=new ClaimHistory(store,null);
                     ledger.Record("legacy-undated");
                     panel.Refresh();
-                    Check(panel.E<TextBlock>("TodayHarvestCount").Text=="—","legacy undated claims were shown as zero today");
+                    Check(((string)panel.E<TextBlock>("HarvestHeading").ToolTip).Contains("1 笔旧记录无明细"),
+                        "legacy operation without a receipt was not disclosed");
                     var localDay=DateTimeOffset.FromUnixTimeMilliseconds(now).LocalDateTime.Date;
                     var noon=new DateTimeOffset(localDay.AddHours(12));
                     var reward=new RewardDetails {assetName="fixture",assetType="emote",rarity="rare"};
@@ -168,14 +190,18 @@ namespace Tappo {
                     panel.Refresh();
                     var tabs=panel.E<TabControl>("RecordTabs");tabs.SelectedValue="HarvestPage";
                     var recentHarvest=panel.E<ItemsControl>("HarvestRecords");
-                    Check(panel.E<TextBlock>("TotalValue").Text=="5"&&panel.E<TextBlock>("TodayHarvestCount").Text=="2"&&
+                    CheckRecordCursor(recentHarvest);
+                    Check(panel.E<TextBlock>("TotalValue").Text=="5"&&Rarity(panel,"Rare").Count=="3"&&
                         recentHarvest.Items.Count==4,"refresh reset legacy counts or lost a chest without reward details");
                     panel.E<Button>("RecordDetails").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     var rewardTable=panel.E<ItemsControl>("HarvestHistory");
                     var period=panel.E<ComboBox>("RewardPeriod");
-                    Check((string)navigation.SelectedValue=="HarvestPage"&&rewardTable.Items.Count==3,"harvest detail navigation failed");
+                    Check((string)navigation.SelectedValue=="HarvestPage"&&rewardTable.Items.Count==3&&
+                        ((Panel.HarvestRow)rewardTable.Items[0]).Source=="宝箱"&&Rarity(panel,"Rare").Actual=="占比 100%"&&
+                        Rarity(panel,"Uncommon").Actual=="占比 0%"&&
+                        Rarity(panel,"Rare").Expected=="概率 0.49%","harvest navigation or chest rarity failed");
                     period.SelectedIndex=1;Check(rewardTable.Items.Count==1,"today's reward filter failed");
-                    period.SelectedIndex=2;Check(rewardTable.Items.Count==2,"seven local calendar day filter failed");
+                    period.SelectedIndex=2;Check(rewardTable.Items.Count==2&&Rarity(panel,"Rare").Count=="2","seven local calendar day filter failed");
                     period.SelectedIndex=0;
                     var beforeRun=panel.E<TextBlock>("ClaimsValue").Text;
                     var first=ClaimEntry.FromReceipt("pair-left",noon.AddSeconds(1).ToUnixTimeMilliseconds(),
@@ -191,8 +217,9 @@ namespace Tappo {
                     pending.right.outcome="success";pending.right.receivedAt=second.receivedAt;
                     store.Write("pending.json",pending);panel.Refresh();
                     var right=(Panel.HarvestRow)recentHarvest.Items[0];
-                    Check(right.Name=="宝箱奖励"&&right.ConfirmationText=="确认中"&&rewardTable.Items.Count==3&&
-                        panel.E<TextBlock>("TotalValue").Text=="5"&&panel.E<TextBlock>("TodayHarvestCount").Text=="2"&&
+                    Check(right.Name=="宝箱奖励"&&right.ConfirmationText=="确认中"&&rewardTable.Items.Count==5&&
+                        ((Panel.HarvestRow)rewardTable.Items[0]).ConfirmationText=="确认中"&&
+                        panel.E<TextBlock>("TotalValue").Text=="5"&&Rarity(panel,"Rare").Count=="3"&&
                         panel.E<TextBlock>("ClaimsValue").Text==beforeRun,"pending rewards guessed details or entered official statistics");
                     navigation.SelectedValue="Overview";
                     Render(panel,output,"harvest-receipts-pending");
@@ -204,10 +231,21 @@ namespace Tappo {
                         ((Panel.HarvestRow)recentHarvest.Items[1]).RecentTime==left.RecentTime&&
                         ((Panel.HarvestRow)recentHarvest.Items[0]).ConfirmationText==""&&
                         ((Panel.HarvestRow)recentHarvest.Items[1]).ConfirmationText==""&&rewardTable.Items.Count==4&&
-                        panel.E<TextBlock>("TotalValue").Text=="7"&&panel.E<TextBlock>("TodayHarvestCount").Text=="4"&&
+                        panel.E<TextBlock>("TotalValue").Text=="7"&&Rarity(panel,"Rare").Count=="4"&&
                         panel.E<TextBlock>("ClaimsValue").Text==status.claimsThisRun.ToString("N0"),
                         "single refresh did not promote and deduplicate recent rewards while updating official statistics");
                     store.ClearPending();
+                    var legacy=ClaimEntry.FromReceipt("other-rarity",noon.ToUnixTimeMilliseconds(),
+                        new RewardDetails {assetName="future-tier",assetType="emote",rarity="mythic"});
+                    legacy.source=null;
+                    var synthesized=ClaimEntry.FromReceipt("synthesis",noon.ToUnixTimeMilliseconds(),reward);
+                    synthesized.source="same-tier-synthesis";
+                    ledger.Record(legacy,synthesized,ClaimEntry.FromReceipt("currency",noon.ToUnixTimeMilliseconds(),
+                        new RewardDetails {assetName="fixture-currency",assetType="currency",rarity="rare"}));
+                    panel.Refresh();
+                    Check(ledger.Total==9&&rewardTable.Items.Count==7&&Rarity(panel,"Rare").Count=="4"&&
+                        Rarity(panel,"Epic").Count=="0"&&rewardTable.Items.Cast<Panel.HarvestRow>().Any(row=>row.Source=="平阶合成"),
+                        "synthesis, non-collectible or unknown rarity entered the chest sample");
                     Render(panel,output,"harvest-receipts-confirmed");
                     tabs.SelectedIndex=0;navigation.SelectedValue="Overview";
                     store.Log("manual-paused");store.Log("manual-resumed");store.Log("paused-on-error");store.Log("stopped-on-error");panel.Refresh();
@@ -223,6 +261,128 @@ namespace Tappo {
                 }
             } finally {Directory.Delete(root,true);}
             return checks;
+        }
+        static void RecentActivityLimit(RuntimeStore store) {
+            for(int index=0;index<35;index++)store.Log("boost-confirmed",new {delta=index});
+            using(var panel=new Panel(store,preview:true)) {
+                Check(panel.E<ItemsControl>("ActivityRecords").Items.Count==30,"overview did not cap recent activities");
+                panel.E<ListBox>("Navigation").SelectedValue="ActivityPage";
+                Check(panel.E<ItemsControl>("LogEntries").Items.Count==35,"overview cap incorrectly reduced the log page");
+            }
+        }
+        static void HarvestPagination(string root,string output) {
+            var primary=Instances.Open(root,null);
+            var id=new string('B',64);
+            var other=Instances.Open(root,id);
+            primary.Write("managed-instances.json",new[]{
+                new Instances.ManagedEntry {id="",name="实例 1"},new Instances.ManagedEntry {id=id,name="实例 2"}});
+            var noon=new DateTimeOffset(DateTime.Now.Date.AddHours(12));
+            var reward=new RewardDetails {assetType="emote",assetName="fixture",rarity="rare"};
+            ClaimHistory primaryLedger=null;
+            foreach(var instance in new[]{primary,other}) {
+                var path=Path.Combine(instance.Root,"WuwaTappo.exe");
+                RuntimeStore.AtomicWrite(Path.Combine(instance.Root,"config.local.json"),new Settings {appPath=path});
+                var ledger=new ClaimHistory(instance,path);
+                if(instance==primary)primaryLedger=ledger;
+                ledger.Record(Enumerable.Range(0,instance==primary?125:52).Select(i=>ClaimEntry.FromReceipt(
+                    (instance==primary?"a":"b")+i,noon.AddDays(instance==primary&&i>=105?-8:0).AddSeconds(-i).ToUnixTimeMilliseconds(),reward)).ToArray());
+            }
+            using(var panel=new Panel(primary,preview:true,managed:true)) {
+                panel.ReadClock=()=>noon.ToUnixTimeMilliseconds();
+                var window=panel.Window;
+                window.Opacity=0;window.ShowActivated=false;window.ShowInTaskbar=false;window.Show();
+                panel.E<ListBox>("Navigation").SelectedValue="HarvestPage";
+                var history=panel.E<ItemsControl>("HarvestHistory");
+                var rarity=panel.E<ItemsControl>("RarityStatistics");
+                var period=panel.E<ComboBox>("RewardPeriod");
+                var pageSize=panel.E<ComboBox>("HarvestPageSize");
+                var previous=panel.E<Button>("PreviousHarvestPage");
+                var next=panel.E<Button>("NextHarvestPage");
+                Func<string> page=()=>panel.E<TextBlock>("HarvestPageNumber").Text;
+                Func<string> first=()=>((Panel.HarvestRow)history.Items[0]).Entry.operationId;
+                Action<Button> click=button=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var defaults=rarity.ItemsSource;
+                Check(page()=="1 / 7"&&history.Items.Count==20&&
+                    string.Join(",",pageSize.Items.Cast<ComboBoxItem>().Select(item=>item.Tag))=="10,20,50,100",
+                    "page size choices or backward-compatible default are wrong");
+                pageSize.SelectedIndex=0;
+                window.Dispatcher.Invoke(new Action(()=>window.UpdateLayout()),DispatcherPriority.ApplicationIdle);
+                var defaultViewport=(ScrollViewer)history.Template.FindName("HarvestHistoryViewport",history);
+                var last=history.ItemContainerGenerator.ContainerFromIndex(9) as FrameworkElement;
+                var visibleBottom=last==null?double.PositiveInfinity:
+                    last.TranslatePoint(new Point(0,last.ActualHeight),defaultViewport).Y;
+                Check(history.Items.Count==10&&visibleBottom<=defaultViewport.ViewportHeight+0.1&&
+                    defaultViewport.ScrollableHeight==0&&defaultViewport.ComputedVerticalScrollBarVisibility==Visibility.Collapsed&&
+                    panel.E<ColumnDefinition>("NavigationColumn").Width.Value==152&&window.ActualWidth==960&&window.ActualHeight==780,
+                    "the default full window clipped a reward row, scrolled ten rows, or lost its full sidebar: "+visibleBottom+
+                    " / "+defaultViewport.ViewportHeight);
+                panel.Render(Path.Combine(output,"harvest-default-ten.png"),960,780);
+                var navigation=panel.E<ListBox>("Navigation");
+                navigation.SelectedValue="GlobalSettingsPage";window.UpdateLayout();
+                var settings=panel.E<StackPanel>("GlobalSettingsColumn");
+                Check(settings.ActualWidth>680&&settings.ActualWidth<=720&&window.ActualWidth==960&&window.ActualHeight==780,
+                    "global settings did not use a bounded wider column or resized the window");
+                panel.Render(Path.Combine(output,"global-settings-default.png"),960,780);
+                navigation.SelectedValue="HarvestPage";
+                pageSize.SelectedIndex=2;
+                Check(page()=="1 / 3"&&history.Items.Count==50&&first()=="a0"&&Rarity(panel,"Rare").Count=="125"&&!previous.IsEnabled,
+                    "history did not start with its newest page and full-range sample");
+                Check(ReferenceEquals(defaults,rarity.ItemsSource),"changing the page size replaced the cached statistics");
+                var statistics=rarity.ItemsSource;
+                click(next);click(next);
+                Check(page()=="3 / 3"&&history.Items.Count==25&&first()=="a100"&&!next.IsEnabled&&ReferenceEquals(statistics,rarity.ItemsSource),
+                    "last page was miscounted or changed the statistics input");
+                period.SelectedIndex=1;click(next);window.UpdateLayout();
+                Check(page()=="2 / 3"&&first()=="a50"&&Rarity(panel,"Rare").Count=="105","filter did not reset pagination or constrain the full sample");
+                panel.SelectInstance(id);
+                Check(page()=="1 / 2"&&first()=="b0"&&period.SelectedIndex==0,"second instance inherited a history page or period");
+                period.SelectedIndex=2;click(next);
+                panel.SelectInstance("");
+                Check(page()=="2 / 3"&&first()=="a50"&&period.SelectedIndex==1,"returning to the first instance lost its filter and page");
+                window.Width=760;window.Height=560;window.UpdateLayout();
+                panel.Render(Path.Combine(output,"harvest-page-two.png"),760,560);
+                primaryLedger.Record(ClaimEntry.FromReceipt("a-new",noon.AddSeconds(1).ToUnixTimeMilliseconds(),reward));
+                panel.Refresh();
+                window.Dispatcher.Invoke(new Action(()=>window.UpdateLayout()),DispatcherPriority.ApplicationIdle);
+                var viewport=(ScrollViewer)history.Template.FindName("HarvestHistoryViewport",history);
+                Check(page()=="2 / 3"&&history.Items.Cast<Panel.HarvestRow>().Any(row=>row.Entry.operationId=="a50")&&viewport.VerticalOffset>0&&
+                    Rarity(panel,"Rare").Count=="106","new receipt jumped away from the history position or changed the sample scope");
+                panel.SelectInstance(id);
+                Check(page()=="2 / 2"&&first()=="b50"&&period.SelectedIndex==2,"returning to the second instance lost its independent pagination");
+                panel.SelectInstance("");
+                click(next);
+                Check(page()=="3 / 3","primary fixture did not reach the last page before size change");
+                panel.SelectInstance(id);
+                pageSize.SelectedIndex=3;
+                Check(page()=="1 / 1"&&history.Items.Count==52&&!previous.IsEnabled&&!next.IsEnabled,
+                    "changing the global size did not reset the active page");
+                panel.SelectInstance("");
+                Check(page()=="2 / 2"&&history.Items.Count==6&&period.SelectedIndex==1&&Rarity(panel,"Rare").Count=="106",
+                    "inactive instance's out-of-bounds page was not clamped or statistic scope changed");
+                var theme=panel.E<ComboBox>("ThemeSelect");
+                var language=panel.E<ComboBox>("LanguageSelect");
+                var footer=panel.E<DockPanel>("HarvestPager");
+                for(int i=0;i<3;i++) {
+                    theme.SelectedIndex=i;
+                    language.SelectedIndex=i%2;
+                    window.UpdateLayout();
+                    panel.Render(Path.Combine(output,"harvest-pager-"+i+".png"),760,560);
+                    var elements=new FrameworkElement[]{pageSize,previous,panel.E<TextBlock>("HarvestPageNumber"),next};
+                    Check(elements.Select(control=>control.TranslatePoint(new Point(),footer).X).SequenceEqual(
+                        elements.Select(control=>control.TranslatePoint(new Point(),footer).X).OrderBy(x=>x))&&
+                        elements.All(control=>control.TranslatePoint(new Point(control.ActualWidth,0),footer).X<=footer.ActualWidth+0.1)&&
+                        Math.Abs(pageSize.ActualHeight-previous.ActualHeight)<0.1&&previous.ActualHeight==next.ActualHeight&&
+                        previous.ToolTip==null&&next.ToolTip==null&&AutomationProperties.GetName(previous)==(i%2==0?"上一页":"Previous page"),
+                        "minimum-width footer lost single-row alignment, icon sizing or accessible arrow names");
+                }
+                pageSize.SelectedIndex=0;
+                Check(page()=="1 / 11"&&history.Items.Count==10&&first()=="a-new","ten-per-page did not reset to the newest rows");
+            }
+            using(var reopened=new Panel(primary,preview:true,managed:true)) {
+                reopened.E<ListBox>("Navigation").SelectedValue="HarvestPage";
+                Check(reopened.E<ComboBox>("HarvestPageSize").SelectedIndex==0&&reopened.E<ItemsControl>("HarvestHistory").Items.Count==10,
+                    "global page size did not survive reopening");
+            }
         }
         static void ManagedRegions(string root,string output) {
             var cn=Instances.Open(root,null);
@@ -286,6 +446,21 @@ namespace Tappo {
             panel.Render(Path.Combine(output,"instance-tabs-idle.png"));
             var tabPosition=tab.TranslatePoint(new Point(),tabs);
             var label=panel.E<TextBlock>("SecondInstanceLabel");
+            var opening=typeof(ToolTipEventArgs).GetConstructor(System.Reflection.BindingFlags.Instance|
+                System.Reflection.BindingFlags.NonPublic,null,new[]{typeof(bool)},null);
+            Func<bool> tooltipSuppressed=()=>{
+                var args=(ToolTipEventArgs)opening.Invoke(new object[]{true});
+                tab.RaiseEvent(args);
+                return args.Handled;
+            };
+            Check(tooltipSuppressed(),"fully visible instance name still showed a tooltip");
+            var maxWidth=label.MaxWidth;
+            label.MaxWidth=12;
+            panel.Render(Path.Combine(output,"instance-tooltip-clipped.png"));
+            Check(!tooltipSuppressed()&&(string)tab.ToolTip==label.Text&&AutomationProperties.GetName(tab)==label.Text,
+                "clipped instance label lost its full name or accessibility label");
+            label.MaxWidth=maxWidth;
+            panel.Render(Path.Combine(output,"instance-tabs-idle.png"));
             var labelPosition=label.TranslatePoint(new Point(),tabs);
             var tabWidth=tab.ActualWidth;
             var removePosition=remove.TranslatePoint(new Point(),tab);
@@ -324,6 +499,11 @@ namespace Tappo {
             Check(prompted&&panel.E<TextBlock>("AppPathText").Text==selectedPath,"remove click selected another instance or bypassed confirmation");
             panel.Window.Hide();
         }
+        static void CheckRecordCursor(ItemsControl list) {
+            var args=new QueryCursorEventArgs(Mouse.PrimaryDevice,0){RoutedEvent=Mouse.QueryCursorEvent};
+            list.RaiseEvent(args);
+            Check(args.Cursor==Cursors.Arrow,"non-interactive record area inherited a tab's hand cursor");
+        }
         static void AddTooltipToPreview(string file,ToolTip tip,Point position) {
             var frame=new BitmapImage();
             using(var stream=File.OpenRead(file)) {
@@ -360,14 +540,22 @@ namespace Tappo {
                 Check(panel.E<Grid>("MiniToolbar").Visibility==Visibility.Visible&&window.Width<820&&idleHeight<330,"mini mode did not compact the window");
                 Check(RuntimeStore.ReadText(store.FilePath("preferences.json"))==preferences,"switching views changes automation preferences");
                 var viewport=panel.E<ScrollViewer>("MiniViewport");
+                Check(viewport.ScrollableHeight==0&&Math.Abs(viewport.ViewportHeight-panel.E<StackPanel>("MiniSections").DesiredSize.Height)<1,
+                    "idle mini content is clipped or leaves a vertical gap in the native window: "+viewport.ScrollableHeight+
+                    " scroll, "+viewport.ViewportHeight+" viewport, "+panel.E<StackPanel>("MiniSections").DesiredSize.Height+" content");
                 RenderMini(panel,output,"idle");
+                var statusPresentation=typeof(Panel).GetMethod("PresentMiniStatus",
+                    System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+                statusPresentation.Invoke(panel,new object[]{"未运行",""," ",false,false,true,false});
+                window.UpdateLayout();
+                Check(panel.E<Border>("MiniAlert").Visibility==Visibility.Collapsed&&window.ActualHeight==idleHeight,
+                    "an empty Mini alert retained card height or margin");
                 foreach(var name in new[]{"MiniStatusLabel","MiniStartButton","MiniStatsCard","ChestArea","MiniSettingsCard","MiniViewModeButton"}) {
                     var element=panel.E<FrameworkElement>(name);
                     Check(element.Visibility==Visibility.Visible&&element.ActualHeight>0,"mini mode lost "+name);
                 }
                 foreach(var name in new[]{"FullToolbar","FullWorkspace","MiniAlert"})
                     Check(panel.E<FrameworkElement>(name).Visibility==Visibility.Collapsed,"mini mode still shows "+name);
-                Check(viewport.ScrollableHeight==0&&Math.Abs(viewport.ViewportHeight-panel.E<StackPanel>("MiniSections").DesiredSize.Height)<1,"idle mini content is clipped or leaves a vertical gap");
                 Check(panel.E<TextBlock>("LeftTime").Text=="--:--"&&panel.E<TextBlock>("RightTime").Text=="--:--","idle mini timers lack placeholders");
                 Check(panel.E<TextBlock>("ClaimsCaption").Text=="本次运行领取"&&panel.E<TextBlock>("MiniClaimsValue").Text=="—","fresh mini run count lost its caption or placeholder");
                 var run=panel.E<Button>("MiniStartButton");
@@ -376,7 +564,7 @@ namespace Tappo {
                 Check(expand.ActualWidth==panel.E<Button>("MiniCloseButton").Width&&((FrameworkElement)expand.Content).Width==14,
                     "mini switch lost its common hit area or compact icon");
                 Check(object.Equals(button.ToolTip,"迷你模式")&&object.Equals(expand.ToolTip,"完整模式"),"view switches do not show their target mode");
-                Check(object.Equals(run.ToolTip,"启动后台"),"mini start does not show its action");
+                Check(run.ToolTip==null&&AutomationProperties.GetName(run)=="启动后台","mini start lost its accessible name or shows a tooltip");
                 foreach(var name in new[]{"MiniMinimizeButton","MiniCloseButton"})
                     Check(panel.E<Button>(name).ToolTip==null,"routine toolbar button has a tooltip: "+name);
                 CheckTabFocus(run);
@@ -406,9 +594,10 @@ namespace Tappo {
                 RenderMini(panel,output,"running");
                 Check(window.ActualHeight==idleHeight&&AutomationProperties.GetName(run)=="停止运行"&&panel.E<TextBlock>("MiniAvailableValue").Text=="267,304",
                     "running changed the mini layout, accessible name or available count");
-                Check(object.Equals(run.ToolTip,"停止运行"),"mini stop does not show its action");
+                Check(run.ToolTip==null&&AutomationProperties.GetName(run)=="停止运行","mini stop lost its accessible name or shows a tooltip");
                 foreach(var name in new[]{"AvailableValue","TotalValue","ClaimsValue"})
-                    Check(panel.E<TextBlock>("Mini"+name).Foreground==panel.Window.FindResource("Ink"),"mini statistic changed its foreground");
+                    Check(panel.E<TextBlock>("Mini"+name).Foreground==panel.Window.FindResource(name=="AvailableValue"?"AccentInk":"Ink"),
+                        "mini statistic did not use its accent or neutral foreground");
                 run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(command=="pause","mini stop did not use the existing action");
                 var width=window.Width;window.Width=window.MinWidth;
@@ -444,7 +633,8 @@ namespace Tappo {
                 status.paused=true;status.fault="请核对桌宠内的结果。";panel.Refresh();
                 var confirm=panel.E<Button>("MiniResetPendingButton");
                 RenderMini(panel,output,"pending");
-                Check(panel.E<Border>("MiniAlert").Visibility==Visibility.Visible&&panel.E<TextBlock>("MiniDetailMessage").Text==status.fault&&confirm.Visibility==Visibility.Visible&&confirm.IsEnabled,
+                Check(panel.E<Border>("MiniAlert").Visibility==Visibility.Visible&&panel.E<TextBlock>("MiniDetailMessage").Text.StartsWith(status.fault)&&
+                    panel.E<TextBlock>("MiniDetailMessage").Text.Contains("不会重发")&&confirm.Visibility==Visibility.Visible&&confirm.IsEnabled,
                     "mini mode hides pending confirmation or its explanation");
                 Check(confirm.TranslatePoint(new Point(0,confirm.ActualHeight),viewport).Y<=viewport.ViewportHeight,"mini confirmation is clipped in the default window");
                 int prompts=0;panel.ConfirmReset=()=>{prompts++;return true;};
@@ -605,8 +795,11 @@ namespace Tappo {
             var activity=panel.E<Border>("ActivityArea");
             var defaultActivityWidth=activity.ActualWidth;
             panel.Render(Path.Combine(output,"scroll-wide.png"),1380,800);
-            Check(parameter.ActualWidth<=156&&activity.ActualWidth>defaultActivityWidth+150&&
-                panel.E<Border>("Statistics").ActualWidth==activity.ActualWidth,"wide right cards do not share their width or input stretched");
+            var pixel=1/VisualTreeHelper.GetDpi(surface).DpiScaleX;
+            var statisticsWidth=panel.E<Border>("Statistics").ActualWidth;
+            Check(parameter.ActualWidth<=156+pixel&&activity.ActualWidth>defaultActivityWidth+150&&
+                Math.Abs(statisticsWidth-activity.ActualWidth)<=pixel,
+                "wide right cards do not share their width or input stretched: "+parameter.ActualWidth+", "+statisticsWidth+", "+activity.ActualWidth);
             panel.Render(Path.Combine(output,"scroll-short.png"),720,430);
             Check(panel.E<Border>("Sidebar").Visibility==Visibility.Collapsed,"narrow layout did not hide the sidebar");
             panel.E<Button>("NavigationMenu").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -661,10 +854,16 @@ namespace Tappo {
                 for(int i=0;i<points.Length;i++)Check(HitTest(window,points[i])==10+i,"incorrect native resize hit at "+points[i]);
 
                 foreach(var name in new[]{"TitleGrip","ViewModeButton","CloseButton","MinimizeButton","ReserveTarget","UpdateButton"}) {
+                    if(name=="UpdateButton") {
+                        panel.E<ListBox>("Navigation").SelectedValue="GlobalSettingsPage";
+                        window.UpdateLayout();
+                    }
                     var control=panel.E<FrameworkElement>(name);
                     var center=control.TranslatePoint(new Point(control.ActualWidth/2,control.ActualHeight/2),window);
                     Check(HitTest(window,center)==1,"resize border interferes with "+name);
                 }
+                panel.E<ListBox>("Navigation").SelectedValue="Overview";
+                window.UpdateLayout();
                 Check(window.ResizeMode==ResizeMode.CanResizeWithGrip,"existing resize grip was removed");
                 CheckResizeMinimum(window,760,560);
                 panel.E<Button>("ViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -707,28 +906,395 @@ namespace Tappo {
                 Check(ToolTipService.GetShowOnDisabled(button),"disabled-button path hints unavailable");
             } finally {button.IsEnabled=wasEnabled;writeFlag.Invoke(button,new object[]{hoverFlag,wasHovered});}
         }
+        static Panel.RarityRow Rarity(Panel panel,string label) {
+            return panel.E<ItemsControl>("RarityStatistics").Items.Cast<Panel.RarityRow>().Single(row=>row.Label==label);
+        }
         static void RunButtonStates(Panel panel,string output,string name) {
-            var button=panel.E<Button>("StartButton");
+            var full=panel.E<Button>("StartButton");var mini=panel.E<Button>("MiniStartButton");
+            Check(ReferenceEquals(full.Style,mini.Style)&&full.Width==mini.Width&&full.Height==mini.Height&&
+                full.ToolTip==null&&mini.ToolTip==null&&AutomationProperties.GetName(full)==(string)full.Content,
+                "shared run control has inconsistent dimensions or accessible feedback");
             var flags=System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic;
-            // Exercise WPF template states without moving the user's pointer or clicking a live app.
             var hoverKey=(DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey",flags).GetValue(null);
             var pressedKey=(DependencyPropertyKey)typeof(System.Windows.Controls.Primitives.ButtonBase).GetField("IsPressedPropertyKey",flags).GetValue(null);
-            var wasHovered=button.IsMouseOver;var wasPressed=button.IsPressed;
             try {
                 foreach(var state in new[]{"default","hover","pressed"}) {
-                    var pressed=state=="pressed";
-                    button.SetValue(hoverKey,state!="default");
-                    button.SetValue(pressedKey,pressed);
+                    full.SetValue(hoverKey,state!="default");full.SetValue(pressedKey,state=="pressed");
                     panel.Render(Path.Combine(output,name+"-"+state+".png"));
-                    var surface=(Border)button.Template.FindName("RunSurface",button);
-                    var background=name=="stop"?(pressed?"#E4CBBE":state=="hover"?"#ECD9CE":"#F4EAE2"):(pressed?"#D4A05A":state=="hover"?"#DFAD66":"#E9BD7D");
-                    var border=name=="stop"?(pressed?"#BF8E7D":state=="hover"?"#CFA08E":"#DDB9A9"):(pressed?"#BC8541":state=="hover"?"#CA9249":"#D8A55D");
-                    var foreground=name=="stop"?(pressed?"#934B39":"#A45C49"):"#55391F";
-                    Check(((SolidColorBrush)surface.Background).Color==(Color)ColorConverter.ConvertFromString(background)&&surface.Opacity==1,"run button has incorrect state background");
-                    Check(((SolidColorBrush)surface.BorderBrush).Color==(Color)ColorConverter.ConvertFromString(border),"run button has incorrect state border");
-                    Check(((SolidColorBrush)button.Foreground).Color==(Color)ColorConverter.ConvertFromString(foreground),"run button has incorrect state foreground");
+                    var surface=(Border)full.Template.FindName("ToolbarSurface",full);
+                    var background=state=="default"?"Transparent":name=="stop"?
+                        (state=="pressed"?"#E7CFC5":"#F0E0DA"):(state=="pressed"?"#E8D0AB":"#F1E2C9");
+                    Check(((SolidColorBrush)surface.Background).Color==(Color)ColorConverter.ConvertFromString(background),
+                        "shared run control has incorrect activation feedback");
                 }
-            } finally {button.SetValue(pressedKey,wasPressed);button.SetValue(hoverKey,wasHovered);}
+            } finally {full.SetValue(pressedKey,false);full.SetValue(hoverKey,false);}
+        }
+        static void Settle(Task work,Dispatcher dispatcher) {
+            var deadline=DateTime.UtcNow.AddSeconds(10);
+            while(!work.IsCompleted&&DateTime.UtcNow<deadline) {
+                dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
+                System.Threading.Thread.Sleep(5);
+            }
+            Check(work.IsCompleted,"isolated asynchronous UI work did not finish");
+            work.GetAwaiter().GetResult();
+        }
+        static void Export(string root) {
+            var store=new RuntimeStore(root);
+            var path=Path.Combine(root,"Pet","WuwaTappo.exe");
+            var id=Instances.Key(path);
+            var pet=Instances.Open(root,id);
+            RuntimeStore.AtomicWrite(Path.Combine(pet.Root,"config.local.json"),new Settings {appPath=path});
+            store.Write("managed-instances.json",new[]{new Instances.ManagedEntry {id="",name="未配置实例"},
+                new Instances.ManagedEntry {id=id,name="导出测试实例"}});
+            using(var panel=new Panel(store,preview:true,managed:true)) {
+                var button=panel.E<Button>("ExportDiagnosticsButton");
+                Check(!button.IsEnabled,"unconfigured export state changed");
+                panel.SelectInstance(id);
+                Check(button.IsEnabled&&(string)button.ToolTip=="导出日志"&&panel.E<TextBox>("LogSearch").IsEnabled&&
+                    panel.E<CheckBox>("AutoRunCheckBox").IsEnabled,"configured instance did not restore its controls");
+                var output=Path.Combine(root,"logs, fixture.zip");
+                File.WriteAllText(output,"prior contents");
+                string revealed=null;
+                panel.RevealLogExport=file=>{
+                    using(var archive=ZipFile.OpenRead(file)) {
+                        if(archive.GetEntry("manifest.json")==null)throw new IOException("Explorer called before ZIP was committed");
+                    }
+                    revealed=file;
+                };
+                panel.ChooseLogExportPath=()=>output;
+                pet.Write("pending.json",new Journal {id="fixture"});
+                File.WriteAllText(pet.FilePath("events.jsonl"),"PRIVATE-RAW-COOKIE");
+                panel.Refresh();
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var deadline=DateTime.UtcNow.AddSeconds(10);
+                while(!button.IsEnabled&&DateTime.UtcNow<deadline) {
+                    button.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
+                    System.Threading.Thread.Sleep(5);
+                }
+                panel.Refresh();
+                Check(button.IsEnabled&&panel.E<TextBlock>("PageNotice").Text=="日志已保存。","export completion disappeared in a pending state");
+                Check(revealed==output,"export did not reveal the committed ZIP");
+                using(var zip=ZipFile.OpenRead(output)) {
+                    Check(zip.GetEntry("collector.json")!=null&&zip.GetEntry("assessment.json")!=null&&zip.GetEntry("manifest.json")!=null&&
+                        zip.GetEntry("pending.json")==null&&zip.GetEntry("events.jsonl")==null,
+                        "diagnostic archive contents invalid");
+                    Check(zip.Entries.All(entry=>{using(var reader=new StreamReader(entry.Open()))return !reader.ReadToEnd().Contains("PRIVATE-RAW-COOKIE");}),
+                        "raw activity payload entered diagnostic export");
+                }
+                panel.RevealLogExport=file=>{throw new IOException("fixture Explorer failure");};
+                Settle(panel.ExportLogs(),button.Dispatcher);
+                Check(panel.E<TextBlock>("PageNotice").Text=="日志已保存，未能在资源管理器中定位。"&&File.Exists(output)&&button.IsEnabled,
+                    "Explorer failure changed a successful export");
+                panel.ChooseLogExportPath=()=>Path.Combine(root,"missing","cannot-write.zip");
+                Settle(panel.ExportLogs(),button.Dispatcher);
+                Check(panel.E<TextBlock>("PageNotice").Text.StartsWith("日志保存失败：")&&button.IsEnabled,
+                    "failed export did not report the write failure or restore the button");
+            }
+        }
+        static void PendingArt(string root,string output) {
+            var store=new RuntimeStore(root);
+            var path=Path.Combine(root,"WuwaTappo.exe");
+            File.WriteAllText(path,"com.kuro.wuwatappo.global");
+            RuntimeStore.AtomicWrite(Path.Combine(root,"config.local.json"),new Settings {appPath=path});
+            var bitmap=BitmapSource.Create(8,8,96,96,PixelFormats.Bgra32,null,
+                Enumerable.Repeat(new byte[]{160,129,75,255},64).SelectMany(pixel=>pixel).ToArray(),32);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            byte[] image;
+            using(var stream=new MemoryStream()) {encoder.Save(stream);image=stream.ToArray();}
+            var art=new TaskCompletionSource<byte[]>();
+            int downloads=0;
+            using(var panel=new Panel(store,preview:true)) {
+                panel.UseRewardResources=true;
+                var pet=new Status {petLocale="en"};
+                panel.ReadStatus=()=>pet;
+                panel.Refresh();
+                panel.DownloadRewardResource=(url,limit)=>{
+                    object document;
+                    switch(url.AbsolutePath) {
+                        case "/app/json-host/dict_host.json":
+                            document=new {url=new {en="/app/dict/en.json",jp="/app/dict/jp.json",zh="/app/dict/zh.json"}};break;
+                        case "/app/dict/zh.json":
+                            document=new {character=new {},emote=new {known="国服表情"}};break;
+                        case "/app/dict/en.json":
+                            document=new {character=new {},emote=new {known="Demo emote"}};break;
+                        case "/app/dict/jp.json":
+                            document=new {character=new {},emote=new {known="デモ表情"}};break;
+                        case "/api/common/atlas":
+                            document=new {code=0,data=new[]{new {asset_id=7,asset_name="known.png",asset_type="emote_atlas"}}};break;
+                        case "/app/asset-json/appearance_asset.json":
+                            document=new System.Collections.Generic.Dictionary<string,object> {
+                                {"character_skin_atlas",new{}},{"emote_atlas",new System.Collections.Generic.Dictionary<string,object> {
+                                    {"7",new {url="/emote_atlas/known.png"}}
+                                }}
+                            };break;
+                        case "/emote_atlas/known.png":
+                            System.Threading.Interlocked.Increment(ref downloads);
+                            return art.Task;
+                        default:throw new InvalidOperationException("Unexpected reward resource "+url);
+                    }
+                    return Task.FromResult(System.Text.Encoding.UTF8.GetBytes(Json.Encode(document)));
+                };
+                var entry=ClaimEntry.FromReceipt("known-reward",RuntimeStore.Now,
+                    new RewardDetails {assetId=7,assetName="原版旧显示名",assetType="emote",rarity="uncommon"});
+                store.Write("pending.json",new Journal {id=entry.operationId,action=new Plan {kind="claim"},claimReceipt=entry});
+                panel.Window.ShowActivated=false;panel.Window.ShowInTaskbar=false;panel.Window.Opacity=0;
+                panel.Window.Width=760;panel.Window.Height=560;panel.Window.Show();
+                var navigation=panel.E<ListBox>("Navigation");
+                navigation.SelectedValue="HarvestPage";
+                var history=panel.E<ItemsControl>("HarvestHistory");
+                var recent=panel.E<ItemsControl>("HarvestRecords");
+                panel.Render(Path.Combine(output,"harvest-pending-placeholder.png"),760,560);
+                Check(panel.Window.ActualWidth==760&&panel.E<Border>("RootSurface").ActualWidth==760&&
+                    panel.Window.FindName("RarityCoverage")==null,"harvest header contains the removed count or exceeds minimum width");
+                var pending=(Panel.HarvestRow)history.Items[0];
+                Check(history.Items.Count==1&&pending.ConfirmationText=="确认中"&&pending.Thumbnail==null&&
+                    Rarity(panel,"Uncommon").Actual=="占比 -"&&Rarity(panel,"Uncommon").Count=="0",
+                    "cold pending claim lacks placeholder or entered statistics");
+                art.SetResult(image);
+                WaitForArt(panel,pending);
+                panel.Render(Path.Combine(output,"harvest-pending-art.png"),760,560);
+                navigation.SelectedValue="Overview";
+                panel.Window.Width=1000;panel.Window.Height=640;
+                panel.E<TabControl>("RecordTabs").SelectedValue="HarvestPage";
+                panel.Window.UpdateLayout();
+                var recentPending=(Panel.HarvestRow)recent.Items[0];
+                WaitForArt(panel,recentPending);
+                Check(ReferenceEquals(pending.Thumbnail,recentPending.Thumbnail)&&downloads==1&&
+                    pending.Name=="Demo emote"&&recentPending.Name==pending.Name&&recentPending.Source==pending.Source&&pending.Source=="宝箱",
+                    "pending art, client language or source differs across views");
+                panel.Render(Path.Combine(output,"recent-harvest-pending-art.png"));
+                new ClaimHistory(store,path).Record(entry);
+                panel.Refresh();
+                var confirmed=(Panel.HarvestRow)history.Items[0];
+                Check(history.Items.Count==1&&recent.Items.Count==1&&ReferenceEquals(confirmed,pending)&&
+                    ReferenceEquals(pending.Thumbnail,confirmed.Thumbnail)&&confirmed.ConfirmationText==""&&downloads==1&&
+                    Rarity(panel,"Uncommon").Actual=="占比 100%"&&Rarity(panel,"Uncommon").Count=="1",
+                    "confirmation lost the image or duplicated the in-flight record");
+                navigation.SelectedValue="HarvestPage";
+                panel.Window.Width=760;panel.Window.Height=560;panel.Window.UpdateLayout();
+                panel.Render(Path.Combine(output,"harvest-confirmed-art.png"),760,560);
+                store.ClearPending();
+                pet.petLocale="jp";
+                panel.Refresh();
+                var japanese=(Panel.HarvestRow)history.Items[0];
+                WaitForArt(panel,japanese);
+                Check(japanese.Name=="デモ表情"&&downloads==1&&UiText.Language=="zh-Hans",
+                    "changing the pet language did not preserve its image or used Helper language");
+                var receiptIdDiffers=new RewardResources(path,store.FilePath("reward-resources"),panel.DownloadRewardResource,"en");
+                var exact=receiptIdDiffers.Resolve(new RewardDetails {assetId=999,assetName="known.png",assetType="emote"});
+                Settle(Task.WhenAll(exact.Name,exact.Thumbnail.Value),panel.Window.Dispatcher);
+                Check(exact.Name.Result=="Demo emote"&&exact.Thumbnail.Value.Result!=null&&downloads==1,
+                    "a receipt ID outside the atlas prevented the unique resource name from resolving");
+                var domesticPath=Path.Combine(root,"domestic.exe");
+                File.WriteAllText(domesticPath,"com.kuro.wuwatappo.cn");
+                var domestic=new RewardResources(domesticPath,store.FilePath("reward-resources"),panel.DownloadRewardResource,"jp");
+                var domesticReward=domestic.Resolve(entry.reward);
+                Settle(Task.WhenAll(domesticReward.Name,domesticReward.Thumbnail.Value),panel.Window.Dispatcher);
+                Check(domesticReward.Name.Result=="国服表情"&&domesticReward.Thumbnail.Value.Result!=null&&downloads==2&&
+                    japanese.Name=="デモ表情","client catalogs or image caches crossed between regions");
+            }
+            using(var panel=new Panel(new RuntimeStore(Path.Combine(root,"empty")),preview:true)) {
+                panel.E<ListBox>("Navigation").SelectedValue="HarvestPage";
+                panel.Render(Path.Combine(output,"harvest-empty.png"),760,560);
+            }
+        }
+        static void WaitForArt(Panel panel,Panel.HarvestRow row) {
+            var deadline=DateTime.UtcNow.AddSeconds(8);
+            while(row.Thumbnail==null&&DateTime.UtcNow<deadline) {
+                panel.Window.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
+                System.Threading.Thread.Sleep(5);
+            }
+            Check(row.Thumbnail!=null,"a visible pending row did not load art on a cold cache");
+        }
+        static void Appearance(string root,string output) {
+            var store=new RuntimeStore(root);
+            var picture=Path.Combine(root,"fixture.png");
+            RenderBackgroundFixture(picture);
+            var previous=UiText.Language;
+            try {
+                var path=Path.Combine(root,"Pet","WuwaTappo.exe");
+                var id=Instances.Key(path);
+                var pet=Instances.Open(root,id);
+                RuntimeStore.AtomicWrite(Path.Combine(pet.Root,"config.local.json"),new Settings {appPath=path});
+                store.Write("managed-instances.json",new[]{new Instances.ManagedEntry {id="",name="桌宠 1"},
+                    new Instances.ManagedEntry {id=id,name="桌宠 2",generatedName=true}});
+                using(var panel=new Panel(store,preview:true,managed:true)) {
+                    var theme=panel.E<ComboBox>("ThemeSelect");var language=panel.E<ComboBox>("LanguageSelect");
+                    var nav=panel.E<ListBox>("Navigation");
+                    var surface=panel.E<Border>("RootSurface");
+                    var opacity=panel.E<Slider>("BackgroundOpacity");
+                    var search=panel.E<TextBox>("LogSearch");
+                    panel.DispatchOverride=action=>{throw new Exception("Appearance dispatched a worker action");};
+                    panel.SelectInstance(id);
+                    var now=RuntimeStore.Now;
+                    panel.ReadClock=()=>now;
+                    var status=new Status {at=DateTimeOffset.FromUnixTimeMilliseconds(now).ToString("o"),
+                        running=true,connected=true,pid=Process.GetCurrentProcess().Id,state=new Snapshot {
+                            time=now,available=3200,loggedIn=true}};
+                    panel.ReadStatus=()=>status;
+                    panel.InitializeTray();
+                    search.Text="321";
+                    nav.SelectedValue="GlobalSettingsPage";
+                    Check(theme.SelectedIndex==0&&language.SelectedIndex==0&&
+                        panel.E<StackPanel>("BackgroundOpacityRow").Visibility==Visibility.Collapsed,"old install did not get default appearance");
+                    var window=panel.Window;
+                    var autoRunDescription=panel.E<TextBlock>("AutoRunDescription");
+                    var warm=(ComboBoxItem)theme.Items[0];
+                    window.Width=1000;window.Height=640;
+                    window.ShowInTaskbar=false;window.ShowActivated=false;window.Opacity=0;window.Show();window.UpdateLayout();
+                    var chineseThemes=string.Join("/",theme.Items.Cast<ComboBoxItem>().Select(x=>x.Content));
+                    Check(window.Language.IetfLanguageTag=="zh-cn"&&autoRunDescription.FontSize==12&&
+                        autoRunDescription.FontWeight==FontWeights.Normal&&theme.FontWeight==FontWeights.Normal&&
+                        chineseThemes=="经典/现代/夜间",
+                        "Chinese typography or labels did not use the shared resources: "+window.Language.IetfLanguageTag+
+                        ", "+autoRunDescription.FontSize+", "+autoRunDescription.FontWeight+", "+theme.FontWeight+", "+chineseThemes);
+                    window.WindowState=WindowState.Maximized;window.UpdateLayout();
+                    var hwnd=new WindowInteropHelper(window).Handle;
+                    var release=new ReleaseNotesDialog(window,"0.3.3",new[]{new ReleaseNote {version="0.3.3",body="Version notes"}});
+                    release.Window.ShowActivated=false;release.Window.Opacity=0;release.Window.Show();
+                    var confirmation=ConfirmationDialog.ForPending(window);
+                    try {
+                        theme.SelectedIndex=2;language.SelectedIndex=1;
+                        Check(ReferenceEquals(window,panel.Window)&&new WindowInteropHelper(window).Handle==hwnd&&
+                            window.WindowState==WindowState.Maximized&&
+                            (string)nav.SelectedValue=="GlobalSettingsPage"&&search.Text=="321"&&
+                            (string)panel.E<Button>("StartButton").Content=="Stop worker"&&
+                            panel.E<TextBlock>("StatusLabel").Text=="Running"&&
+                            (string)panel.E<Button>("ExportDiagnosticsButton").ToolTip=="Export logs"&&
+                            panel.E<TextBlock>("FirstInstanceLabel").Text=="桌宠 1"&&
+                            panel.E<TextBlock>("SecondInstanceLabel").Text=="Pet 2"&&
+                            panel.TrayAutoRun.Text=="Run automatically"&&
+                            ((MenuItem)panel.E<Button>("SecondInstanceTab").ContextMenu.Items[0]).Header.ToString()=="Rename",
+                            "live appearance lost view state or left old labels on a running instance");
+                        Check(!pet.Exists("control.json")&&panel.ReadStatus()==status&&status.running&&
+                            release.Window.Title=="Release notes"&&
+                            ((TextBlock)release.Window.FindName("Heading")).Text=="Updated to v0.3.3"&&
+                            (string)confirmation.PrimaryButton.Content=="Confirm and continue"&&
+                            ((SolidColorBrush)surface.Background).Color==(Color)ColorConverter.ConvertFromString("#191C21"),
+                            "live resources missed dialog chrome or affected the running worker fixture");
+                        Check(window.Language.IetfLanguageTag=="en-us"&&autoRunDescription.Language==window.Language&&
+                            confirmation.Window.Language==window.Language&&release.Window.Language==window.Language&&
+                            confirmation.PrimaryButton.FontWeight==FontWeights.Normal&&
+                            panel.E<Button>("BackgroundChoose").FontWeight==FontWeights.Normal&&
+                            panel.E<TextBlock>("ChestHeading").FontWeight==FontWeights.SemiBold&&
+                            panel.E<TextBlock>("StatusLabel").FontWeight==FontWeights.Medium&&
+                            window.UseLayoutRounding&&TextOptions.GetTextFormattingMode(window)==TextFormattingMode.Display&&
+                            panel.E<TextBlock>("AvailableValue").FontFamily.Source=="Bahnschrift"&&
+                            string.Join("/",theme.Items.Cast<ComboBoxItem>().Select(x=>x.Content))=="Classic/Modern/Night",
+                            "live appearance lost shared typography, language, or the original metric face");
+                        var menu=panel.E<Button>("SecondInstanceTab").ContextMenu;
+                        menu.ApplyTemplate();
+                        var menuFrame=(Border)menu.Template.FindName("MenuFrame",menu);
+                        Check(menuFrame!=null&&menuFrame.Child is ItemsPresenter&&menuFrame.CornerRadius.TopLeft>0&&
+                            ((SolidColorBrush)menuFrame.Background).Color==(Color)ColorConverter.ConvertFromString("#242830")&&
+                            menu.Language==window.Language&&menu.UseLayoutRounding,
+                            "instance menu used system chrome or lost popup theme and typography");
+                        Check(((SolidColorBrush)panel.E<Button>("SecondInstanceTab").Background).Color==
+                            (Color)ColorConverter.ConvertFromString("#344B61")&&
+                            ((SolidColorBrush)panel.E<Border>("StatusPill").Background).Color==
+                            (Color)ColorConverter.ConvertFromString("#2A4634")&&
+                            ((SolidColorBrush)confirmation.PrimaryButton.Background).Color==
+                            (Color)ColorConverter.ConvertFromString("#9EB7CF"),
+                            "dark accent was not shared or replaced the running-state color");
+                        status.running=false;
+                        panel.DispatchOverride=op=>{throw new InvalidOperationException("所选桌宠调试入口验证失败：调试端口归属不匹配。");};
+                        panel.Refresh();
+                        var action=typeof(Panel).GetMethod("UserAction",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+                        Settle((Task)action.Invoke(panel,new object[]{"start"}),window.Dispatcher);
+                        Check(panel.E<TextBlock>("DetailMessage").Text==
+                            "Could not verify the selected desktop pet debug endpoint: Debug port ownership did not match.",
+                            "nested startup failure leaked untranslated Helper text");
+                        window.WindowState=WindowState.Normal;
+                        nav.SelectedValue="Overview";window.UpdateLayout();
+                        panel.Render(Path.Combine(output,"English-startup-error.png"));
+                        nav.SelectedValue="GlobalSettingsPage";
+                        panel.DispatchOverride=op=>{throw new Exception("Appearance dispatched a worker action");};
+                        status.running=true;status.at=DateTimeOffset.FromUnixTimeMilliseconds(now+1).ToString("o");panel.Refresh();
+                        pet.Write("pending.json",new Journal {id="appearance-check"});
+                        var pending=File.ReadAllText(pet.FilePath("pending.json"));
+                        status.recovering=true;
+                        language.SelectedIndex=0;
+                        Check(panel.E<TextBlock>("StatusLabel").Text=="检查中"&&release.Window.Title=="更新内容"&&
+                            (string)confirmation.PrimaryButton.Content=="确认并继续","reversing live language left stale presentation");
+                        language.SelectedIndex=1;
+                        Check(panel.E<TextBlock>("StatusLabel").Text=="Verifying"&&
+                            File.ReadAllText(pet.FilePath("pending.json"))==pending&&!pet.Exists("control.json"),
+                            "switching language affected the pending operation");
+                        pet.ClearPending();status.recovering=false;panel.Refresh();
+                    } finally {confirmation.Window.Close();release.Window.Close();}
+                    window.WindowState=WindowState.Normal;window.UpdateLayout();
+                    Settle(panel.ChangeBackground(picture),window.Dispatcher);
+                    opacity.Value=84;
+                    var material=panel.E<Border>("StatusArea").Background as SolidColorBrush;
+                    Check(panel.E<StackPanel>("BackgroundOpacityRow").Visibility==Visibility.Visible&&
+                        ((ImageBrush)panel.E<Border>("CustomBackground").Background).Opacity==1&&
+                        Math.Abs(material.Opacity-0.84)<0.001&&panel.E<TextBlock>("StatusLabel").Opacity==1,
+                        "wallpaper blended content opacity instead of its brush");
+                    panel.Render(Path.Combine(output,"dark-English-settings.png"),1000,640);
+                    foreach(var name in new[]{"BackgroundChoose","UpdateButton"}) {
+                        var button=panel.E<Button>(name);
+                        var label=new TextBlock {Text=button.Content.ToString(),FontFamily=button.FontFamily,
+                            FontWeight=button.FontWeight,FontSize=button.FontSize};
+                        label.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+                        Check(button.ActualWidth+1>=label.DesiredSize.Width+button.Padding.Left+button.Padding.Right,
+                            "live translation clipped "+name+" at "+button.ActualWidth+" for text width "+label.DesiredSize.Width);
+                    }
+                    nav.SelectedValue="Overview";
+                    panel.Render(Path.Combine(output,"dark-English-wallpaper.png"),1000,640);
+                    theme.SelectedIndex=1;
+                    panel.Render(Path.Combine(output,"light-English-wallpaper.png"),1000,640);
+                    theme.SelectedIndex=0;language.SelectedIndex=0;
+                    Check(window.Language.IetfLanguageTag=="zh-cn"&&(string)warm.Content=="经典"&&
+                        warm.FontWeight==FontWeights.Normal&&autoRunDescription.FontSize==12,
+                        "switching back lost Chinese typography or reset the theme label");
+                    panel.Render(Path.Combine(output,"warm-wallpaper.png"),1000,640);
+                    theme.SelectedIndex=2;language.SelectedIndex=1;
+                    panel.E<Button>("ViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var width=390;
+                    window.Width=width;window.UpdateLayout();
+                    surface.Measure(new Size(width,double.PositiveInfinity));
+                    panel.Render(Path.Combine(output,"dark-English-mini.png"),width,(int)Math.Ceiling(surface.DesiredSize.Height));
+                    Check(panel.E<TextBlock>("MiniStatusLabel").Text=="Running"&&
+                        Math.Abs(panel.E<Border>("MiniStatsCard").Background.Opacity-0.84)<0.001,"Mini lost live appearance");
+                    panel.E<Button>("MiniViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    window.Width=760;window.Height=560;window.UpdateLayout();
+                    nav.SelectedValue="HarvestPage";
+                    panel.Render(Path.Combine(output,"harvest-English-minimum.png"),760,560);
+                }
+                using(var panel=new Panel(store,preview:true,managed:true)) {
+                    Settle(panel.InitialBackground,panel.Window.Dispatcher);
+                    Check(panel.E<ComboBox>("ThemeSelect").SelectedIndex==2&&panel.E<ComboBox>("LanguageSelect").SelectedIndex==1&&
+                        panel.E<Slider>("BackgroundOpacity").Value==84&&
+                        panel.E<Border>("CustomBackground").Visibility==Visibility.Visible&&
+                        (string)panel.E<Button>("ExportDiagnosticsButton").ToolTip=="Export logs","saved appearance did not reopen");
+                    File.Delete(picture);
+                }
+                using(var panel=new Panel(store,preview:true,managed:true)) {
+                    Settle(panel.InitialBackground,panel.Window.Dispatcher);
+                    Check(panel.E<Border>("CustomBackground").Visibility==Visibility.Collapsed&&
+                        panel.E<StackPanel>("BackgroundOpacityRow").Visibility==Visibility.Collapsed&&
+                        panel.E<Border>("StatusArea").Background.Opacity==1,"missing wallpaper did not restore solid theme surfaces");
+                    panel.E<Button>("BackgroundReset").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(AppearanceSettings.Read(store).background==null,"reset did not erase the background path");
+                }
+            } finally {UiText.Language=previous;}
+        }
+        static void RenderBackgroundFixture(string path) {
+            const int width=1000,height=640;
+            var visual=new DrawingVisual();
+            using(var drawing=visual.RenderOpen()) {
+                drawing.DrawRectangle(new LinearGradientBrush(Color.FromRgb(29,101,161),Color.FromRgb(245,176,106),45),
+                    null,new Rect(0,0,width,height));
+                drawing.DrawEllipse(new SolidColorBrush(Color.FromRgb(255,215,154)),null,new Point(720,198),102,102);
+                var ridge=Geometry.Parse("M0,415 L130,350 236,438 385,313 540,403 721,301 1000,426 V640 H0 Z");
+                drawing.DrawGeometry(new LinearGradientBrush(Color.FromRgb(31,100,118),Color.FromRgb(21,44,75),90),null,ridge);
+                drawing.DrawGeometry(new SolidColorBrush(Color.FromRgb(18,52,85)),null,
+                    Geometry.Parse("M0,516 L157,439 318,518 471,449 632,525 913,451 1000,494 V640 H0 Z"));
+            }
+            var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using(var stream=File.Create(path))encoder.Save(stream);
         }
         static void Render(Panel panel,string output,string name) {
             panel.Render(Path.Combine(output,name+".png"));

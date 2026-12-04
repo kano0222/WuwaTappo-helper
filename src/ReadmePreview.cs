@@ -60,14 +60,16 @@ namespace Tappo {
                         if(panel.E<TextBlock>("StatusLabel").Text!=(status.paused?"已暂停":confirming?"检查中":"运行中"))
                             throw new InvalidOperationException("模拟状态渲染失败。");
                         if(frame==counts.Length-1) {
-                            panel.Render(Path.Combine(output,"overview-small.png"),820,560);
+                            panel.Render(Path.Combine(output,"overview-small.png"),760,560);
                             panel.Render(Path.Combine(output,"overview-wide.png"),1380,800);
-                            status.paused=true;status.fault="上次领取结果不明，请核对到账后继续。";
+                            status.paused=true;status.manuallyPaused=true;
+                            panel.Render(Path.Combine(output,"overview-stopped.png"));
+                            status.fault="上次领取结果不明，请核对到账后继续。";
                             store.Write("pending.json",new Journal {id="preview-blocked"});
                             panel.Render(Path.Combine(output,"overview-confirmation.png"));
                             if(panel.E<Button>("ResetPendingButton").Visibility!=Visibility.Visible)
                                 throw new InvalidOperationException("待确认入口未显示。");
-                            store.ClearPending();status.paused=false;status.fault=null;
+                            store.ClearPending();status.paused=false;status.manuallyPaused=false;status.fault=null;
                             var navigation=panel.E<ListBox>("Navigation");
                             foreach(var page in new[]{"ActivityPage","HarvestPage","SettingsPage","GlobalSettingsPage"}) {
                                 navigation.SelectedValue=page;
@@ -78,9 +80,9 @@ namespace Tappo {
                             tabs.SelectedValue="HarvestPage";
                             panel.Render(Path.Combine(output,"overview-harvest.png"));
                             tabs.SelectedIndex=0;
-                            panel.Render(Path.Combine(output,"overview-narrow.png"),720,540);
+                            panel.Render(Path.Combine(output,"overview-narrow.png"),775,560);
                             panel.E<Button>("NavigationMenu").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                            panel.Render(Path.Combine(output,"overview-menu.png"),720,540);
+                            panel.Render(Path.Combine(output,"overview-menu.png"),760,560);
                         }
                         if(frame==4) {
                             panel.E<Button>("ViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

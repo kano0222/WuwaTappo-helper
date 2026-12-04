@@ -114,24 +114,25 @@ namespace Tappo {
                             case "update":status.state.locked=true;expected="更新完成后自动继续";break;
                             case "incompatible":status.connectionFailure="incompatible";expected="请检查助手是否有新版本";break;
                             case "pending":notices.Write("pending.json",new {historical=true});status.paused=true;expected="核对完成后会自动继续";break;
-                            case "recovering":notices.Write("pending.json",new {historical=true});status.recovering=true;expected="无需重复操作";break;
+                            case "recovering":notices.Write("pending.json",new {historical=true});status.recovering=true;expected="正在核对上次操作结果";break;
                             case "manual-pause":status.paused=true;status.manuallyPaused=true;expected="";break;
                             case "retry":status.readRetryAt=now+5000;status.readRetryError="test query retry";expected="test query retry";break;
                             case "fault":status.fault="test operation fault";expected=status.fault;break;
                             default:status.at=DateTimeOffset.UtcNow.AddMinutes(-2).ToString("o");expected="当前显示的是上次记录";break;
                         }
                         panel.Refresh();
+                        var statusText=panel.E<TextBlock>(scenario=="recovering"?"MainMessage":"DetailMessage");
                         if(expected.Length==0?panel.E<StackPanel>("RunDetails").Visibility!=Visibility.Collapsed:
-                            !panel.E<TextBlock>("DetailMessage").Text.Contains(expected))throw new Exception("parameter save changed status: "+scenario);count++;
+                            !statusText.Text.Contains(expected))throw new Exception("parameter save changed status: "+scenario);count++;
                         // Saving another target while attention is required must not hide it.
                         panel.E<ComboBox>("ReserveTarget").SelectedIndex=2;
-                        if(!panel.E<TextBlock>("DetailMessage").Text.Contains(expected))throw new Exception("new success notice hid status: "+scenario);count++;
+                        if(!statusText.Text.Contains(expected))throw new Exception("new success notice hid status: "+scenario);count++;
                         if(scenario=="disconnect") {
                             panel.E<ComboBox>("ReserveTarget").Text="invalid";panel.SaveParameters();
                             if(!AutomationProperties.GetHelpText(panel.E<ComboBox>("ReserveTarget")).Contains("请输入")||
-                                !panel.E<TextBlock>("DetailMessage").Text.Contains(expected))throw new Exception("parameter validation displaced the connection error");count++;
+                                !statusText.Text.Contains(expected))throw new Exception("parameter validation displaced the connection error");count++;
                             panel.E<ComboBox>("ReserveTarget").SelectedIndex=1;
-                            if(!panel.E<TextBlock>("DetailMessage").Text.Contains(expected))throw new Exception("success did not clear previous operation error");count++;
+                            if(!statusText.Text.Contains(expected))throw new Exception("success did not clear previous operation error");count++;
                         }
                         if(notices.Exists("pending.json"))File.Delete(notices.FilePath("pending.json"));
                         status.connected=true;status.disconnectedSince=null;status.connectionFailure=null;status.state.locked=false;

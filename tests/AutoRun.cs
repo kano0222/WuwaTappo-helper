@@ -43,6 +43,7 @@ namespace Tappo {
                 }
                 var store=new RuntimeStore(root);Platform.SavePath(store,pet);
                 GuardedAutoRun(root,pet);
+                StartupKeepsSelection(root,pet);
                 using(var panel=new Panel(store,true)) {
                     int calls=0;panel.DispatchOverride=action=>calls++;
                     panel.InitializeTray();
@@ -126,7 +127,40 @@ namespace Tappo {
                 Check(action=="start","first-open discovery did not reach the normal start action");
             }
         }
+        static void EnglishDefaultInstance(string root,string pet) {
+            var store=new RuntimeStore(Path.Combine(root,"english-instance"));
+            var first=Path.Combine(store.Root,"WuwaTappo.exe");
+            var second=Path.Combine(store.Root,"other","WuwaTappo.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(second));
+            File.Copy(pet,first);File.Copy(pet,second);
+            Platform.SavePath(store,first);
+            store.Write(AppearanceSettings.FileName,new AppearanceSettings {language="en"});
+            var previous=UiText.Language;
+            try {
+                using(var panel=new Panel(store,preview:true,managed:true)) {
+                    panel.Window.ShowActivated=false;panel.Window.ShowInTaskbar=false;panel.Window.Opacity=0;panel.Window.Show();
+                    RuntimeStore added=null;
+                    var dialog=panel.MakeAdditionDialog(Instances.Managed(store)[0],second,result=>added=result);
+                    Check(((TextBox)dialog.Window.FindName("NewInstanceName")).Text=="Pet 2","English default name is not localized");
+                    dialog.Window.ContentRendered+=(s,e)=>dialog.Window.Dispatcher.BeginInvoke(new Action(()=>{
+                        Tests.RenderConfirmation(dialog.Window,"add-instance-English.png");
+                        dialog.PrimaryButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        if(dialog.Window.IsVisible)dialog.Window.Close();
+                    }));
+                    Check(dialog.Show()==ConfirmationChoice.Primary&&added!=null,"could not save the default name through the form");
+                    var entry=Instances.Managed(store)[1];
+                    Check(entry.name=="桌宠 2"&&entry.generatedName&&entry.DisplayName=="Pet 2","default name lost its stable identity");
+                    panel.E<ComboBox>("LanguageSelect").SelectedIndex=0;
+                    Check(entry.DisplayName=="桌宠 2","generated name did not follow language");
+                    Instances.Rename(store,added,"桌宠 2");
+                    panel.E<ComboBox>("LanguageSelect").SelectedIndex=1;
+                    entry=Instances.Managed(store)[1];
+                    Check(!entry.generatedName&&entry.DisplayName=="桌宠 2","custom name was translated");
+                }
+            } finally {UiText.Language=previous;}
+        }
         static void InstanceAdditionForm(string root,string pet) {
+            EnglishDefaultInstance(root,pet);
             var install=new RuntimeStore(Path.Combine(root,"instance-addition-form"));
             var first=Path.Combine(install.Root,"WuwaTappo.exe");
             var second=Path.Combine(install.Root,"other","WuwaTappo.exe");
@@ -289,6 +323,42 @@ namespace Tappo {
                 status.identity=current;store.Write("status.json",status);
                 using(var child=Process.Start(new ProcessStartInfo(exe,"--control pause") {UseShellExecute=false,CreateNoWindow=true}))
                     Check(child.WaitForExit(10000)&&child.ExitCode==0&&store.Read<Command>("control.json").targetSession==current.session,"CLI failed to bind control to the current session");
+            }
+        }
+        static void StartupKeepsSelection(string root,string pet) {
+            var install=new RuntimeStore(Path.Combine(root,"switch-during-start"));
+            Platform.SavePath(install,pet);
+            var otherPath=Path.Combine(install.Root,"other","WuwaTappo.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(otherPath));
+            File.Copy(pet,otherPath);
+            var other=Instances.Add(install,otherPath);
+            using(var panel=new Panel(install,preview:true,managed:true)) {
+                var launches=0;
+                panel.LaunchWorker=info=>{
+                    Check(info.WorkingDirectory==install.Root,"launch was addressed to the other instance");
+                    launches++;
+                };
+                var start=panel.Act("start");
+                Check(!start.IsCompleted&&panel.Busy&&launches==1,"startup did not enter the worker wait");
+                panel.SelectInstance(other.InstanceId);
+                Check(!panel.Busy&&panel.E<TextBlock>("AppPathText").Text==otherPath&&
+                    !panel.E<Button>("StartButton").IsEnabled,"startup blocked viewing the other instance or allowed a second launch");
+                panel.Act("start").GetAwaiter().GetResult();
+                using(WorkerOwnership.Acquire(install)) {
+                    var owner=RuntimeIdentity.Create(install,"worker");
+                    install.Write("status.json",new Status {at=DateTimeOffset.UtcNow.AddSeconds(1).ToString("o"),
+                        running=true,connected=true,pid=owner.pid,identity=owner});
+                    var frame=new DispatcherFrame();
+                    var timeout=new DispatcherTimer {Interval=TimeSpan.FromSeconds(3)};
+                    timeout.Tick+=(s,e)=>frame.Continue=false;
+                    start.ContinueWith(_=>panel.Window.Dispatcher.BeginInvoke(new Action(()=>frame.Continue=false)));
+                    timeout.Start();
+                    Dispatcher.PushFrame(frame);
+                    timeout.Stop();
+                    Check(start.IsCompleted&&launches==1&&panel.E<TextBlock>("AppPathText").Text==otherPath&&
+                        !other.Exists("control.json"),"startup completion changed selection or wrote to the other instance");
+                    start.GetAwaiter().GetResult();
+                }
             }
         }
         static void GuardedAutoRun(string root,string pet) {

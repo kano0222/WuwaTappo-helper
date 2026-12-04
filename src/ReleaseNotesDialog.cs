@@ -3,22 +3,22 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Markup;
 
 namespace Tappo {
     internal sealed class ReleaseNotesDialog {
         public readonly Window Window;
         public ReleaseNotesDialog(Window owner,string version,ReleaseNote[] notes) {
-            Window=(Window)XamlReader.Parse(@"
+            var theme=UiTheme.For(owner);
+            Window=theme.Parse(@"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
         Title='更新内容' Width='480' SizeToContent='Height' MinWidth='360'
         WindowStyle='None' AllowsTransparency='True' Background='Transparent' ShowInTaskbar='False'
-        ResizeMode='CanResizeWithGrip' FontFamily='Microsoft YaHei UI' FontSize='13' Foreground='#302C28'>
+        ResizeMode='CanResizeWithGrip' FontFamily='{DynamicResource UiFontFamily}' FontSize='{DynamicResource UiBodySize}' Foreground='#302C28'>
   <Window.Resources>
     <Style TargetType='Button'>
-      <Setter Property='Background' Value='#EDB65E'/><Setter Property='Foreground' Value='#382917'/>
-      <Setter Property='BorderBrush' Value='#DDD7CE'/><Setter Property='BorderThickness' Value='1'/>
+      <Setter Property='Background' Value='{DynamicResource AccentFill}'/><Setter Property='Foreground' Value='{DynamicResource AccentOnFill}'/>
+      <Setter Property='BorderBrush' Value='{DynamicResource AccentFill}'/><Setter Property='BorderThickness' Value='1'/>
       <Setter Property='Padding' Value='18,0'/><Setter Property='Height' Value='40'/>
       <Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>
       <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
@@ -38,10 +38,10 @@ namespace Tappo {
       <Grid.RowDefinitions><RowDefinition Height='Auto'/><RowDefinition Height='Auto'/><RowDefinition Height='*'/><RowDefinition Height='Auto'/></Grid.RowDefinitions>
       <Grid x:Name='TitleGrip' Background='Transparent' Margin='0,0,0,12'>
         <TextBlock Text='WUWA TAPPO  /  更新内容' Foreground='#918678' FontSize='12' VerticalAlignment='Center'/>
-        <Button x:Name='CloseButton' Content='×' HorizontalAlignment='Right' Width='30' Height='30' Padding='0' Background='Transparent' BorderThickness='0' FontSize='20' AutomationProperties.Name='关闭更新内容'/>
+        <Button x:Name='CloseButton' Content='×' HorizontalAlignment='Right' Width='30' Height='30' Padding='0' Background='Transparent' Foreground='{DynamicResource Ink}' BorderThickness='0' FontSize='20' AutomationProperties.Name='关闭更新内容'/>
       </Grid>
       <StackPanel Grid.Row='1' Margin='0,0,0,18'>
-        <TextBlock x:Name='Heading' FontSize='21' FontWeight='SemiBold' TextWrapping='Wrap'/>
+        <TextBlock x:Name='Heading' FontSize='21' FontWeight='{DynamicResource UiHeadingWeight}' TextWrapping='Wrap'/>
         <TextBlock x:Name='Summary' Foreground='#81796F' Margin='0,8,0,0' TextWrapping='Wrap'/>
       </StackPanel>
       <ScrollViewer x:Name='NotesScroll' Grid.Row='2' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled' CanContentScroll='False' FocusVisualStyle='{x:Null}'>
@@ -54,11 +54,15 @@ namespace Tappo {
             Window.MaxHeight=Math.Min(560,SystemParameters.WorkArea.Height-40);
             Window.WindowStartupLocation=owner==null?WindowStartupLocation.CenterScreen:WindowStartupLocation.CenterOwner;
             if(owner!=null)Window.Owner=owner;
-            ((TextBlock)Window.FindName("Heading")).Text="已更新至 v"+version;
-            ((TextBlock)Window.FindName("Summary")).Text=notes.Length>1?"以下是你尚未查看的 "+notes.Length+" 个版本的更新内容。":"本次更新内容";
+            theme.Localize(Window,()=>{
+                ((TextBlock)Window.FindName("Heading")).Text=UiText.Format("已更新至 v{0}",version);
+                ((TextBlock)Window.FindName("Summary")).Text=notes.Length>1?UiText.Format("以下是你尚未查看的 {0} 个版本的更新内容。",notes.Length):UiText.Get("本次更新内容");
+            });
             var entries=(StackPanel)Window.FindName("Entries");
             foreach(var note in notes) {
-                entries.Children.Add(new TextBlock {Text="v"+note.version,FontSize=15,FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,entries.Children.Count==0?0:16,0,10)});
+                var versionLabel=new TextBlock {Text="v"+note.version,FontSize=15,Margin=new Thickness(0,entries.Children.Count==0?0:16,0,10)};
+                versionLabel.SetResourceReference(TextBlock.FontWeightProperty,"UiHeadingWeight");
+                entries.Children.Add(versionLabel);
                 foreach(var line in note.body.Split('\n').Select(s=>s.TrimEnd()).Where(s=>!string.IsNullOrWhiteSpace(s)))
                     entries.Children.Add(new TextBlock {Text=line.StartsWith("- ")?"• "+line.Substring(2):line,TextWrapping=TextWrapping.Wrap,LineHeight=23,Margin=new Thickness(0,0,0,8)});
             }

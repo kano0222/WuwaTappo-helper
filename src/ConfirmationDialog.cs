@@ -2,7 +2,6 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Markup;
 
 namespace Tappo {
     internal enum ConfirmationChoice {Cancel,Primary}
@@ -13,7 +12,8 @@ namespace Tappo {
         Func<bool> accept;
 
         internal static ConfirmationDialog ForRemoval(Window owner,string name) {
-            var dialog=new ConfirmationDialog(owner,"删除实例","确定删除「"+name+"」及其历史数据？","删除");
+            var dialog=new ConfirmationDialog(owner,"删除实例","","删除",()=>
+                UiText.Format("将删除助手中「{0}」的配置和历史记录。原版桌宠安装和账号数据会保留。",name));
             var warmRed=(System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString("#A54E3D");
             dialog.PrimaryButton.Background=dialog.PrimaryButton.BorderBrush=warmRed;
             dialog.PrimaryButton.Foreground=System.Windows.Media.Brushes.White;
@@ -48,10 +48,10 @@ namespace Tappo {
             };
             dialog.accept=()=>{
                 try {create(nameInput.Text,pathInput.Text.Trim());return true;}
-                catch(InvalidOperationException problem) {error.Text=problem.Message;}
-                catch(ArgumentException) {error.Text="请选择已安装的 WuwaTappo.exe。";}
-                catch(System.IO.IOException problem) {error.Text="无法保存实例："+problem.Message;}
-                catch(UnauthorizedAccessException) {error.Text="无法保存实例，请检查助手目录的写入权限。";}
+                catch(InvalidOperationException problem) {error.Text=UiText.Display(problem.Message);}
+                catch(ArgumentException) {error.Text=UiText.Get("请选择已安装的 WuwaTappo.exe。");}
+                catch(System.IO.IOException problem) {error.Text=UiText.Format("无法保存实例：{0}",problem.Message);}
+                catch(UnauthorizedAccessException) {error.Text=UiText.Get("无法保存实例，请检查助手目录的写入权限。");}
                 error.Visibility=Visibility.Visible;
                 return false;
             };
@@ -59,21 +59,26 @@ namespace Tappo {
         }
         internal static ConfirmationDialog ForPending(Window owner) {
             return new ConfirmationDialog(owner,"确认并继续",
-                "已核对桌宠，要继续运行吗？\n上次操作不会重发，记录会保留。后台未运行时，请再点击启动后台。","确认并继续");
+                "请先核对桌宠中的奖励到账情况或次数变化。\n确认后保留原记录，不会重发上次操作。后台已退出时，请手动启动。","确认并继续");
         }
-        ConfirmationDialog(Window owner,string title,string message,string primary) {
-            Window=(Window)XamlReader.Parse(@"
+        ConfirmationDialog(Window owner,string title,string message,string primary,Func<string> messageText=null) {
+            var theme=UiTheme.For(owner);
+            Window=theme.Parse(@"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
         Width='388' SizeToContent='Height' ResizeMode='NoResize'
         WindowStyle='None' AllowsTransparency='True' Background='Transparent' ShowInTaskbar='False'
-        FontFamily='Microsoft YaHei UI' FontSize='13' Foreground='#302C28'>
+        FontFamily='{DynamicResource UiFontFamily}' FontSize='{DynamicResource UiBodySize}' Foreground='#302C28'>
   <Window.Resources>
+    <Style TargetType='TextBox'>
+      <Setter Property='Foreground' Value='#302C28'/>
+      <Setter Property='CaretBrush' Value='#302C28'/>
+    </Style>
     <Style TargetType='Button'>
       <Setter Property='Background' Value='White'/><Setter Property='Foreground' Value='#4D443B'/>
       <Setter Property='BorderBrush' Value='#E6E0D8'/><Setter Property='BorderThickness' Value='1'/>
       <Setter Property='Height' Value='32'/><Setter Property='Padding' Value='13,0'/>
-      <Setter Property='FontWeight' Value='SemiBold'/><Setter Property='Cursor' Value='Hand'/>
+      <Setter Property='FontWeight' Value='Normal'/><Setter Property='Cursor' Value='Hand'/>
       <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
       <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
         <Border x:Name='Surface' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'
@@ -91,7 +96,7 @@ namespace Tappo {
     <StackPanel>
       <DockPanel x:Name='TitleGrip' Background='Transparent'>
         <Button x:Name='CancelButton' DockPanel.Dock='Right' Content='×' Width='24' Height='24' Padding='0' Background='Transparent' BorderThickness='0' FontSize='17' FontWeight='Normal' AutomationProperties.Name='关闭弹窗'/>
-        <TextBlock x:Name='Heading' FontSize='16' FontWeight='SemiBold' VerticalAlignment='Center'/>
+        <TextBlock x:Name='Heading' FontSize='16' FontWeight='{DynamicResource UiHeadingWeight}' VerticalAlignment='Center'/>
       </DockPanel>
       <TextBlock x:Name='Message' Foreground='#655A4E' TextWrapping='Wrap' LineHeight='20' Margin='0,7,0,13'/>
       <TextBox x:Name='Input' Visibility='Collapsed' Height='32' Margin='0,7,0,13' MaxLength='24'
@@ -108,27 +113,29 @@ namespace Tappo {
             <Button x:Name='BrowseProgram' DockPanel.Dock='Right' Content='选择…' VerticalAlignment='Center'
                     Margin='6,0,0,0' Style='{DynamicResource PathPickerAction}' AutomationProperties.Name='选择桌宠程序'/>
             <TextBox x:Name='NewInstancePath' BorderThickness='0' Background='Transparent' Padding='0'
-                     FontSize='12' VerticalContentAlignment='Center' AutomationProperties.Name='桌宠程序路径'/>
+                     FontSize='{DynamicResource UiCaptionSize}' VerticalContentAlignment='Center' AutomationProperties.Name='桌宠程序路径'/>
           </DockPanel>
         </Border>
         <TextBlock x:Name='AdditionError' Visibility='Collapsed' Margin='0,6,0,0' Foreground='#A35243' TextWrapping='Wrap'/>
       </StackPanel>
       <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
         <Button x:Name='SecondaryButton'/>
-        <Button x:Name='PrimaryButton' Margin='8,0,0,0' Background='#EDB65E' BorderBrush='#EDB65E' Foreground='#382917'/>
+        <Button x:Name='PrimaryButton' Margin='8,0,0,0' Background='{DynamicResource AccentFill}' BorderBrush='{DynamicResource AccentFill}' Foreground='{DynamicResource AccentOnFill}'/>
       </StackPanel>
     </StackPanel>
   </Border>
 </Window>");
             Window.WindowStartupLocation=owner==null?WindowStartupLocation.CenterScreen:WindowStartupLocation.CenterOwner;
             if(owner!=null)Window.Owner=owner;
-            Window.Title=title;
-            ((TextBlock)Window.FindName("Heading")).Text=title;
-            ((TextBlock)Window.FindName("Message")).Text=message;
             PrimaryButton=(Button)Window.FindName("PrimaryButton");
-            PrimaryButton.Content=primary;
             SecondaryButton=(Button)Window.FindName("SecondaryButton");
-            SecondaryButton.Content="取消";
+            theme.ReferenceText(Window,Window.TitleProperty,title);
+            theme.ReferenceText((TextBlock)Window.FindName("Heading"),TextBlock.TextProperty,title);
+            theme.ReferenceText(PrimaryButton,ContentControl.ContentProperty,primary);
+            theme.ReferenceText(SecondaryButton,ContentControl.ContentProperty,"取消");
+            var body=(TextBlock)Window.FindName("Message");
+            if(messageText==null)theme.ReferenceText(body,TextBlock.TextProperty,message);
+            else theme.Localize(Window,()=>body.Text=messageText());
             ((Button)Window.FindName("CancelButton")).Click+=(s,e)=>Window.Close();
             ((DockPanel)Window.FindName("TitleGrip")).MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==MouseButtonState.Pressed)Window.DragMove();};
             PrimaryButton.Click+=(s,e)=>{

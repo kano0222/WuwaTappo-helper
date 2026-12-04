@@ -991,6 +991,7 @@ namespace Tappo {
                 pauseCommand=null;trayRun.PerformClick();Check(pauseCommand=="pause","pending tray requested resume instead of manual pause");panel.DispatchOverride=null;
                 status.manuallyPaused=true;panel.Refresh();Check(!panel.E<Button>("StartButton").IsEnabled&&!trayRun.Enabled&&panel.E<TextBlock>("DetailMessage").Text.Contains("检查后也不会自动继续"),"pending manual pause allowed resume or hid intent");
                 status.recovering=false;
+                panel.ReadActivityInBackground=false;
                 store.Log("started");store.Log("boost-confirmed",new {delta=100});store.Log("claim-confirmed",new {side="left"});panel.Render(Path.Combine(images,"paused.png"));
                 Check(Tests.ActivitySummary(panel).Split('\n').Length==3,"activity history");
                 foreach(var overwritten in new[]{false,true}) {
@@ -1001,7 +1002,7 @@ namespace Tappo {
                 status.chestTimes.error="timeout";panel.Refresh();Check(panel.E<TextBlock>("LeftTime").Text=="等待同步"&&panel.E<Border>("LeftFill").Width==0,"failed API displayed live time");
                 status.chestTimes.error=null;status.chestTimes.updatedAt=RuntimeStore.Now-100000;panel.Refresh();Check(panel.E<TextBlock>("LeftTime").Text=="等待同步","expired time");
                 status.running=false;guard.Dispose();panel.Render(Path.Combine(images,"disconnected.png"));Check(panel.E<TextBlock>("LeftTime").Text=="未连接","disconnected view");
-                status.fault="桌宠主窗口尚未就绪";panel.Refresh();Check(panel.E<TextBlock>("DetailMessage").Text==status.fault,"stopped failure hidden behind restart hint");status.fault=null;
+                status.fault="桌宠主窗口尚未就绪";panel.Refresh();Check(panel.E<TextBlock>("DetailMessage").Text.StartsWith(status.fault)&&panel.E<TextBlock>("DetailMessage").Text.Contains("请核对桌宠中的奖励或次数"),"stopped failure or confirmation guidance hidden");status.fault=null;
                 panel.SetPath(@"C:\Long installation path\Long installation path\Long installation path\WuwaTappo.exe");panel.Render(Path.Combine(images,"minimum.png"),820,660);
                 var surface=panel.E<Border>("RootSurface");var start=panel.E<Button>("StartButton").TranslatePoint(new Point(),surface);
                 Check(start.X+panel.E<Button>("StartButton").ActualWidth<796&&panel.Window.FindName("PauseButton")==null&&panel.Window.FindName("StopButton")==null,"single run control missing or overflowing");
@@ -1122,7 +1123,7 @@ namespace Tappo {
                 var column=panel.E<StackPanel>("GlobalSettingsColumn");
                 var version=panel.E<TextBlock>("VersionLabel");
                 var versionPosition=version.TranslatePoint(new Point(0,version.ActualHeight/2),surface);
-                Check(column.ActualWidth==424&&button.ActualWidth>=90&&button.ActualHeight>=28&&feedback.ActualWidth>=380&&
+                Check(column.ActualWidth>=424&&column.ActualWidth<=720&&button.ActualWidth>=90&&button.ActualHeight>=28&&feedback.ActualWidth>=380&&
                     other.Y>=position.Y+button.ActualHeight,"settings card or action rows lost their layout: "+name);
                 Check(versionPosition.X<position.X&&Math.Abs(versionPosition.Y-(position.Y+button.ActualHeight/2))<=1&&
                     version.Text=="v"+Updates.DisplayVersion&&

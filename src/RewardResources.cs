@@ -17,17 +17,19 @@ namespace Tappo {
     internal sealed class RewardResources {
         internal sealed class Presentation {
             internal Task<string> Name;
-            internal Lazy<Task<BitmapSource>> CachedThumbnail,Thumbnail;
+            internal Lazy<Task<BitmapSource>> Thumbnail;
         }
         sealed class AtlasResponse { public int code; public AtlasItem[] data; }
-        sealed class AtlasItem { public int asset_id; public string asset_name,asset_type; }
+        sealed class AtlasItem { public long asset_id; public string asset_name,asset_type; }
         sealed class Asset { public string url; }
+        sealed class DictionaryIndex {public Dictionary<string,string> url;}
         sealed class NameDictionary {
             public Dictionary<string,string> character,series,emote,accessory;
         }
         sealed class Catalog {
             internal Dictionary<string,Dictionary<string,Asset>> Assets;
             internal Dictionary<string,AtlasItem> Atlas;
+            internal Dictionary<long,AtlasItem> ById;
         }
         static readonly HttpClient Http=new HttpClient(new HttpClientHandler {
             AllowAutoRedirect=false,UseCookies=false,AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate
@@ -37,40 +39,68 @@ namespace Tappo {
         readonly ConcurrentDictionary<string,Lazy<Presentation>> resolved=new ConcurrentDictionary<string,Lazy<Presentation>>();
         readonly ConcurrentDictionary<Uri,Lazy<Task<BitmapSource>>> cachedThumbnails=new ConcurrentDictionary<Uri,Lazy<Task<BitmapSource>>>();
         readonly ConcurrentDictionary<Uri,Lazy<Task<BitmapSource>>> thumbnails=new ConcurrentDictionary<Uri,Lazy<Task<BitmapSource>>>();
+        readonly Func<Uri,int,Task<byte[]>> downloadResource;
+        readonly string locale;
         readonly Lazy<Task<bool>> package;
         readonly Lazy<Task<Dictionary<string,Dictionary<string,string>>>> names;
         readonly Lazy<Task<Catalog>> catalog;
         string directory;
         Uri host;
         WebViewImageCache webViewCache;
-        internal RewardResources(string appPath,string cacheRoot) {
+        internal RewardResources(string appPath,string cacheRoot,Func<Uri,int,Task<byte[]>> downloadResource=null,string locale=null) {
+            this.downloadResource=downloadResource??Download;this.locale=NormalizeLocale(locale);
             package=new Lazy<Task<bool>>(()=>Task.Run(()=>LoadPackage(appPath,cacheRoot)));
             names=new Lazy<Task<Dictionary<string,Dictionary<string,string>>>>(()=>Task.Run(()=>LoadNames()));
             catalog=new Lazy<Task<Catalog>>(()=>Task.Run(()=>LoadCatalog()));
         }
         internal Task PreloadMetadata() {return Task.WhenAll(names.Value,catalog.Value);}
         internal Presentation Resolve(RewardDetails reward) {
-            var key=Key(reward.assetType,reward.assetName);
+            var key=reward.assetId.ToString(System.Globalization.CultureInfo.InvariantCulture)+"/"+Key(reward.assetType,reward.assetName);
             return resolved.GetOrAdd(key,_=>new Lazy<Presentation>(()=>new Presentation {
                 Name=ResolveName(reward),
-                CachedThumbnail=new Lazy<Task<BitmapSource>>(()=>Task.Run(()=>ResolveThumbnail(reward,cacheOnly:true))),
-                Thumbnail=new Lazy<Task<BitmapSource>>(()=>Task.Run(()=>ResolveThumbnail(reward,cacheOnly:false)))})).Value;
+                Thumbnail=new Lazy<Task<BitmapSource>>(()=>Task.Run(()=>ResolveThumbnail(reward)))})).Value;
         }
-        static string Key(string type,string name) {return type.ToLowerInvariant()+"/"+StripPng(name).ToLowerInvariant();}
+        static string Key(string type,string name) {return (type??"").ToLowerInvariant()+"/"+StripPng(name??"").ToLowerInvariant();}
         static string StripPng(string name) {return name.EndsWith(".png",StringComparison.OrdinalIgnoreCase)?name.Substring(0,name.Length-4):name;}
-        async Task<string> ResolveName(RewardDetails reward) {
-            return DisplayName(await names.Value.ConfigureAwait(false),reward.assetType.ToLowerInvariant(),reward.assetName);
+        internal static string NormalizeLocale(string value) {
+            if(value=="pt")return "pt_br";
+            return Array.IndexOf(new[]{"zh","en","tw","jp","kr","fr","de","es","pt_br","th"},value)>=0?value:null;
         }
-        async Task<BitmapSource> ResolveThumbnail(RewardDetails reward,bool cacheOnly) {
+        static AtlasItem FindItem(Catalog data,RewardDetails reward) {
+            if(data==null)return null;
+            AtlasItem item;
+            // Receipt and display-atlas IDs can refer to different ID spaces.
+            // A typed resource key must match the unique catalog entry when supplied.
+            if(!string.IsNullOrEmpty(reward.assetType)&&!string.IsNullOrEmpty(reward.assetName)) {
+                if(data.Atlas.TryGetValue(Key(reward.assetType,reward.assetName),out item))return item;
+                if(Regex.IsMatch(StripPng(reward.assetName),@"^(role_|emote_|accessory_)[a-z0-9_]+$",RegexOptions.IgnoreCase))
+                    return null;
+            }
+            if(reward.assetId>0) {
+                if(!data.ById.TryGetValue(reward.assetId,out item))return null;
+                return string.IsNullOrEmpty(reward.assetType)||
+                    string.Equals(item.asset_type,reward.assetType+"_atlas",StringComparison.OrdinalIgnoreCase)?item:null;
+            }
+            return null;
+        }
+        async Task<string> ResolveName(RewardDetails reward) {
+            var words=await names.Value.ConfigureAwait(false);
+            var item=reward.assetId>0?FindItem(await catalog.Value.ConfigureAwait(false),reward):null;
+            var type=item==null?reward.assetType:item.asset_type.Substring(0,item.asset_type.Length-6);
+            var original=item==null?reward.assetName:item.asset_name;
+            if(string.IsNullOrEmpty(original))return null;
+            var localized=DisplayName(words,(type??"").ToLowerInvariant(),original);
+            return localized==original&&!string.IsNullOrEmpty(reward.assetName)?reward.assetName:localized;
+        }
+        async Task<BitmapSource> ResolveThumbnail(RewardDetails reward) {
             try {
                 var data=await catalog.Value.ConfigureAwait(false);
-                if(data==null)return null;
-                var type=reward.assetType.ToLowerInvariant();
-                AtlasItem item;
+                var item=FindItem(data,reward);
+                if(item==null)return null;
                 Dictionary<string,Asset> assets;
                 Asset asset;
                 Uri image;
-                if(data.Atlas.TryGetValue(Key(type,reward.assetName),out item)&&data.Assets!=null&&
+                if(data.Assets!=null&&
                     data.Assets.TryGetValue(item.asset_type,out assets)&&assets!=null&&assets.TryGetValue(item.asset_id.ToString(System.Globalization.CultureInfo.InvariantCulture),out asset)&&
                     asset!=null&&Uri.TryCreate(host,asset.url,out image)&&image.Scheme=="https"&&image.Authority==host.Authority&&
                     Regex.IsMatch(image.AbsolutePath,@"^/(character|accessory|emote)_atlas/[a-zA-Z0-9_.-]+\.png$")) {
@@ -79,7 +109,7 @@ namespace Tappo {
                         return await downloaded.Value.ConfigureAwait(false);
                     var local=await cachedThumbnails.GetOrAdd(image,url=>new Lazy<Task<BitmapSource>>(()=>LoadThumbnail(url,download:false)))
                         .Value.ConfigureAwait(false);
-                    if(local!=null||cacheOnly)return local;
+                    if(local!=null)return local;
                     return await thumbnails.GetOrAdd(image,url=>new Lazy<Task<BitmapSource>>(()=>LoadThumbnail(url,download:true)))
                         .Value.ConfigureAwait(false);
                 }
@@ -132,8 +162,17 @@ namespace Tappo {
         }
         async Task<Dictionary<string,Dictionary<string,string>>> LoadNames() {
             if(!await package.Value.ConfigureAwait(false))return null;
-            var words=await LoadJson<NameDictionary>("names.json",new Uri(host,"/app/dict/zh.json"),
-                json=>json!=null&&json.character!=null&&json.emote!=null).ConfigureAwait(false);
+            var language=host.Host.StartsWith("mc-",StringComparison.Ordinal)?"zh":locale;
+            if(language==null)return null;
+            var index=await LoadJson<DictionaryIndex>("dict-index.json",new Uri(host,"/app/json-host/dict_host.json"),
+                json=>json!=null&&json.url!=null&&json.url.Count>0).ConfigureAwait(false);
+            string address;
+            Uri dictionary=null;
+            if(index!=null&&index.url.TryGetValue(language,out address)&&Uri.TryCreate(host,address,out dictionary)&&
+                (dictionary.Scheme!="https"||dictionary.Authority!=host.Authority||dictionary.UserInfo!=""||
+                 dictionary.AbsolutePath!="/app/dict/"+language+".json"))dictionary=null;
+            var words=await LoadJson<NameDictionary>("names-"+language+".json",dictionary,
+                json=>json!=null&&(json.character!=null||json.emote!=null||json.accessory!=null)).ConfigureAwait(false);
             return words==null?null:new Dictionary<string,Dictionary<string,string>> {
                 {"character",words.character},{"series",words.series},{"emote",words.emote},{"accessory",words.accessory}};
         }
@@ -146,10 +185,13 @@ namespace Tappo {
             await Task.WhenAll(assets,atlasData).ConfigureAwait(false);
             var items=atlasData.Result==null?new AtlasItem[0]:atlasData.Result.data;
             var entries=items.Where(item=>item!=null&&item.asset_id>0&&!string.IsNullOrEmpty(item.asset_name)&&
-                new[]{"character_skin_atlas","accessory_atlas","emote_atlas"}.Contains(item.asset_type));
+                new[]{"character_skin_atlas","accessory_atlas","emote_atlas"}.Contains(item.asset_type)).ToArray();
             return new Catalog {Assets=assets.Result,Atlas=entries
                 .GroupBy(item=>Key(item.asset_type.Substring(0,item.asset_type.Length-6),item.asset_name))
-                .Where(group=>group.Select(item=>item.asset_id).Distinct().Count()==1).ToDictionary(group=>group.Key,group=>group.First())};
+                .Where(group=>group.Select(item=>item.asset_id).Distinct().Count()==1).ToDictionary(group=>group.Key,group=>group.First()),
+                ById=entries.GroupBy(item=>item.asset_id)
+                    .Where(group=>group.Select(item=>Key(item.asset_type,item.asset_name)).Distinct().Count()==1)
+                    .ToDictionary(group=>group.Key,group=>group.First())};
         }
         static string PackageRegion(string path) {
             using(var file=File.OpenRead(path)) {
@@ -176,8 +218,9 @@ namespace Tappo {
                 }
                 if(cached!=null&&File.GetLastWriteTimeUtc(path)>DateTime.UtcNow.AddDays(-1))return cached;
             } catch(Exception) { }
+            if(url==null)return cached;
             try {
-                var bytes=await Download(url,MaxJson).ConfigureAwait(false);
+                var bytes=await downloadResource(url,MaxJson).ConfigureAwait(false);
                 var value=Json.Decode<T>(Encoding.UTF8.GetString(bytes));
                 if(valid(value)) {Save(path,bytes);return value;}
             } catch(Exception) { }
@@ -191,7 +234,7 @@ namespace Tappo {
                 var local=Decode(ReadFile(path,MaxPng));
                 if(local!=null)return local;
             }
-            var bytes=download?await Download(url,MaxPng).ConfigureAwait(false):webViewCache.Read(url,MaxPng);
+            var bytes=download?await downloadResource(url,MaxPng).ConfigureAwait(false):webViewCache.Read(url,MaxPng);
             var image=Decode(bytes);
             if(image!=null)Save(path,bytes);
             return image;
