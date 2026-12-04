@@ -1265,7 +1265,6 @@
                         <ComboBoxItem Content="10 条/页" Tag="10"/>
                         <ComboBoxItem Content="20 条/页" Tag="20"/>
                         <ComboBoxItem Content="50 条/页" Tag="50"/>
-                        <ComboBoxItem Content="100 条/页" Tag="100"/>
                       </ComboBox>
                       <Button x:Name="PreviousHarvestPage" Style="{StaticResource HarvestPageArrow}" AutomationProperties.Name="上一页">
                         <Path Style="{StaticResource WindowControlGlyph}" Width="7" Height="10" Data="M7,0 L0,5 L7,10"/>

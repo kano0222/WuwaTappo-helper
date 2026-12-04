@@ -1318,7 +1318,7 @@ namespace Tappo {
             var confirming=new HashSet<ClaimEntry>(pending.Where(entry=>
                 entry.receivedAt>0&&!string.IsNullOrEmpty(entry.operationId)&&confirmed.Add(entry.operationId)));
             var recent=receipts.Concat(confirming).OrderByDescending(entry=>entry.receivedAt)
-                .ThenBy(entry=>entry.operationId,StringComparer.Ordinal).Take(10).ToArray();
+                .ThenBy(entry=>entry.operationId,StringComparer.Ordinal).Take(20).ToArray();
             var filtered=rewards.Concat(confirming).Where(inPeriod).OrderByDescending(entry=>entry.receivedAt)
                 .ThenBy(entry=>entry.operationId,StringComparer.Ordinal).ToArray();
             BindHarvest("HarvestRecords","RecentHarvestEmpty",ref active.recentHarvest,recent,source,readError?"暂时无法读取收获记录":"暂无收获记录",confirming);

@@ -15,7 +15,8 @@ namespace Tappo {
         public int? harvestPageSize;
         internal int HarvestPageSize {get {
             var value=harvestPageSize??20;
-            return value==10||value==20||value==50||value==100?value:20;
+            if(value==100)return 50;
+            return value==10||value==20||value==50?value:20;
         }}
         internal const int MinimumOpacity=82, DefaultOpacity=88;
         internal int Opacity {get{return Math.Max(MinimumOpacity,Math.Min(100,opacity??DefaultOpacity));}}

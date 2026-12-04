@@ -306,8 +306,11 @@ namespace Tappo {
                 Action<Button> click=button=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var defaults=rarity.ItemsSource;
                 Check(page()=="1 / 7"&&history.Items.Count==20&&
-                    string.Join(",",pageSize.Items.Cast<ComboBoxItem>().Select(item=>item.Tag))=="10,20,50,100",
+                    string.Join(",",pageSize.Items.Cast<ComboBoxItem>().Select(item=>item.Tag))=="10,20,50",
                     "page size choices or backward-compatible default are wrong");
+                var recent=panel.E<ItemsControl>("HarvestRecords").Items.Cast<Panel.HarvestRow>().ToArray();
+                Check(recent.Length==20&&recent.First().Entry.operationId=="a0"&&recent.Last().Entry.operationId=="a19",
+                    "overview did not keep the twenty newest rewards");
                 pageSize.SelectedIndex=0;
                 // Measure the default layout before the system can constrain a native window to the monitor.
                 Check(window.Width==960&&window.Height==780,"full window no longer requests its default size");
@@ -355,14 +358,15 @@ namespace Tappo {
                 panel.SelectInstance(id);
                 Check(page()=="2 / 2"&&first()=="b50"&&period.SelectedIndex==2,"returning to the second instance lost its independent pagination");
                 panel.SelectInstance("");
-                click(next);
-                Check(page()=="3 / 3","primary fixture did not reach the last page before size change");
+                pageSize.SelectedIndex=1;
+                for(int i=0;i<5;i++)click(next);
+                Check(page()=="6 / 6","primary fixture did not reach the last page before size change");
                 panel.SelectInstance(id);
-                pageSize.SelectedIndex=3;
-                Check(page()=="1 / 1"&&history.Items.Count==52&&!previous.IsEnabled&&!next.IsEnabled,
+                pageSize.SelectedIndex=2;
+                Check(page()=="1 / 2"&&history.Items.Count==50&&!previous.IsEnabled&&next.IsEnabled,
                     "changing the global size did not reset the active page");
                 panel.SelectInstance("");
-                Check(page()=="2 / 2"&&history.Items.Count==6&&period.SelectedIndex==1&&Rarity(panel,"Rare").Count=="106",
+                Check(page()=="3 / 3"&&history.Items.Count==6&&period.SelectedIndex==1&&Rarity(panel,"Rare").Count=="106",
                     "inactive instance's out-of-bounds page was not clamped or statistic scope changed");
                 var theme=panel.E<ComboBox>("ThemeSelect");
                 var language=panel.E<ComboBox>("LanguageSelect");
@@ -387,6 +391,14 @@ namespace Tappo {
                 reopened.E<ListBox>("Navigation").SelectedValue="HarvestPage";
                 Check(reopened.E<ComboBox>("HarvestPageSize").SelectedIndex==0&&reopened.E<ItemsControl>("HarvestHistory").Items.Count==10,
                     "global page size did not survive reopening");
+            }
+            var oldAppearance=AppearanceSettings.Read(primary);
+            oldAppearance.harvestPageSize=100;
+            primary.Write(AppearanceSettings.FileName,oldAppearance);
+            using(var legacy=new Panel(primary,preview:true,managed:true)) {
+                legacy.E<ListBox>("Navigation").SelectedValue="HarvestPage";
+                Check(legacy.E<ComboBox>("HarvestPageSize").SelectedIndex==2&&legacy.E<ItemsControl>("HarvestHistory").Items.Count==50,
+                    "legacy 100-per-page preference did not fall back to 50");
             }
         }
         static void ManagedRegions(string root,string output) {
