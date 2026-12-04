@@ -290,7 +290,7 @@ namespace Tappo {
             using(var panel=new Panel(primary,preview:true,managed:true)) {
                 panel.ReadClock=()=>noon.ToUnixTimeMilliseconds();
                 var window=panel.Window;
-                window.Opacity=0;window.ShowActivated=false;window.ShowInTaskbar=false;window.Show();
+                var surface=panel.E<Border>("RootSurface");
                 panel.E<ListBox>("Navigation").SelectedValue="HarvestPage";
                 var history=panel.E<ItemsControl>("HarvestHistory");
                 var rarity=panel.E<ItemsControl>("RarityStatistics");
@@ -306,24 +306,26 @@ namespace Tappo {
                     string.Join(",",pageSize.Items.Cast<ComboBoxItem>().Select(item=>item.Tag))=="10,20,50,100",
                     "page size choices or backward-compatible default are wrong");
                 pageSize.SelectedIndex=0;
-                window.Dispatcher.Invoke(new Action(()=>window.UpdateLayout()),DispatcherPriority.ApplicationIdle);
+                // Measure the default layout before the system can constrain a native window to the monitor.
+                Check(window.Width==960&&window.Height==780,"full window no longer requests its default size");
+                panel.Render(Path.Combine(output,"harvest-default-ten.png"),960,780);
                 var defaultViewport=(ScrollViewer)history.Template.FindName("HarvestHistoryViewport",history);
                 var last=history.ItemContainerGenerator.ContainerFromIndex(9) as FrameworkElement;
                 var visibleBottom=last==null?double.PositiveInfinity:
                     last.TranslatePoint(new Point(0,last.ActualHeight),defaultViewport).Y;
                 Check(history.Items.Count==10&&visibleBottom<=defaultViewport.ViewportHeight+0.1&&
                     defaultViewport.ScrollableHeight==0&&defaultViewport.ComputedVerticalScrollBarVisibility==Visibility.Collapsed&&
-                    panel.E<ColumnDefinition>("NavigationColumn").Width.Value==152&&window.ActualWidth==960&&window.ActualHeight==780,
+                    panel.E<ColumnDefinition>("NavigationColumn").Width.Value==152&&surface.ActualWidth==960&&surface.ActualHeight==780,
                     "the default full window clipped a reward row, scrolled ten rows, or lost its full sidebar: "+visibleBottom+
-                    " / "+defaultViewport.ViewportHeight);
-                panel.Render(Path.Combine(output,"harvest-default-ten.png"),960,780);
+                    " / "+defaultViewport.ViewportHeight+" at "+surface.ActualWidth+" × "+surface.ActualHeight+" DIP");
                 var navigation=panel.E<ListBox>("Navigation");
-                navigation.SelectedValue="GlobalSettingsPage";window.UpdateLayout();
-                var settings=panel.E<StackPanel>("GlobalSettingsColumn");
-                Check(settings.ActualWidth>680&&settings.ActualWidth<=720&&window.ActualWidth==960&&window.ActualHeight==780,
-                    "global settings did not use a bounded wider column or resized the window");
+                navigation.SelectedValue="GlobalSettingsPage";
                 panel.Render(Path.Combine(output,"global-settings-default.png"),960,780);
+                var settings=panel.E<StackPanel>("GlobalSettingsColumn");
+                Check(settings.ActualWidth>680&&settings.ActualWidth<=720&&window.Width==960&&window.Height==780,
+                    "global settings did not use a bounded wider column or resized the window");
                 navigation.SelectedValue="HarvestPage";
+                window.Opacity=0;window.ShowActivated=false;window.ShowInTaskbar=false;window.Show();
                 pageSize.SelectedIndex=2;
                 Check(page()=="1 / 3"&&history.Items.Count==50&&first()=="a0"&&Rarity(panel,"Rare").Count=="125"&&!previous.IsEnabled,
                     "history did not start with its newest page and full-range sample");
