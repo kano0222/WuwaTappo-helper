@@ -47,7 +47,7 @@ namespace Tappo {
         }
     }
 
-    internal sealed class Panel : IDisposable {
+    internal sealed partial class Panel : IDisposable {
         const string ViewModeFile="panel-mini.json";
         const double MiniMinimumWidth=390;
         int HarvestPageSize {get{return appearance.HarvestPageSize;}}
@@ -211,10 +211,7 @@ namespace Tappo {
         internal Window ReleaseNotesWindow {get {return releaseNotesDialog==null?null:releaseNotesDialog.Window;}}
         internal Func<bool> ReadStartup=()=>false;
         internal Action<bool> WriteStartup=enabled=>{};
-        internal Forms.ToolStripMenuItem TrayStartup {get;private set;}
-        internal Forms.ToolStripMenuItem TrayAutoRun {get;private set;}
-        Forms.NotifyIcon tray; Forms.ContextMenuStrip menu; Forms.ToolStripMenuItem trayRun,trayExit,trayStatus,trayOpen;
-        DispatcherTimer timer; Mutex mutex; EventWaitHandle showEvent; bool ownsMutex; System.Drawing.Icon icon;
+        DispatcherTimer timer; Mutex mutex; EventWaitHandle showEvent; bool ownsMutex;
         public Func<Status> ReadStatus; public Action<string> DispatchOverride;
         internal Func<bool> ConfirmReset;
         internal bool AutoCheckUpdates;
@@ -545,7 +542,6 @@ namespace Tappo {
             unconfigured=managed&&Instances.SavedPath(target.Root)==null&&!target.Exists("pending.json");
             ReadStatus=()=>target.ReadWorkerStatus("status.json");
             E<CheckBox>("AutoRunCheckBox").IsChecked=autoRun;
-            if(TrayAutoRun!=null)TrayAutoRun.Checked=autoRun;
             RestoreSelection();
             SetPath(Instances.SavedPath(target.Root));
             var follow=E<Button>("FollowLog");
@@ -615,14 +611,17 @@ namespace Tappo {
                     var target=entries[index].Open(install);
                     var status=string.Equals(target.Root,store.Root,StringComparison.OrdinalIgnoreCase)
                         ?ReadStatus():target.ReadWorkerStatus("status.json");
-                    if(status==null||!WorkerOwnership.MayBeRunning(target,status,InspectIdentity))continue;
-                    DateTimeOffset at;
-                    var current=DateTimeOffset.TryParse(status.at,out at)&&Math.Abs(ReadClock()-at.ToUnixTimeMilliseconds())<=45000;
-                    dot.Fill=current&&!status.paused&&status.connected!=false&&!status.recovering&&status.fault==null?Brushes.SeaGreen:Brushes.Peru;
+                    dot.Fill=InstanceDotBrush(status,WorkerOwnership.MayBeRunning(target,status,InspectIdentity));
                 } catch(IOException) { }
                 catch(UnauthorizedAccessException) { }
                 catch(InvalidOperationException) { }
             }
+        }
+        SolidColorBrush InstanceDotBrush(Status status,bool alive) {
+            if(!alive)return Brushes.Gray;
+            DateTimeOffset at;
+            var current=DateTimeOffset.TryParse(status.at,out at)&&Math.Abs(ReadClock()-at.ToUnixTimeMilliseconds())<=45000;
+            return current&&!status.paused&&status.connected!=false&&!status.recovering&&status.fault==null?Brushes.SeaGreen:Brushes.Peru;
         }
         void RefreshUnconfigured() {
             foreach(var name in new[]{"AvailableValue","ClaimsValue","TotalValue","LeftTime","RightTime"})Text(name,"—");
@@ -648,7 +647,6 @@ namespace Tappo {
             E<FrameworkElement>("FullParameters").Visibility=Visibility.Collapsed;
             E<FrameworkElement>("MiniSettingsCard").Visibility=Visibility.Collapsed;
             E<Button>("ExportDiagnosticsButton").IsEnabled=false;
-            if(trayRun!=null) {trayRun.Enabled=false;TrayAutoRun.Enabled=false;trayStatus.Text=UiText.Get("后台：未配置");}
             PresentMiniStatus("未配置","尚未选择桌宠程序","",false,false,false,false);
         }
         internal async Task RemoveSelectedInstance(Func<string,bool> confirm,string id=null) {
@@ -755,6 +753,7 @@ namespace Tappo {
                 if(name==null||name==entry.DisplayName)return;
                 Instances.Rename(install,entry.Open(install),name);
                 PaintInstances();
+                RefreshTray();
             } catch(Exception error) {SetNotice(error.Message);}
             finally {choosingInstance=false;}
         }
@@ -1140,10 +1139,10 @@ namespace Tappo {
                 default:return "操作结果尚未确认。请等待状态更新或导出日志。";
             }
         }
-        string PresentationIdentity(Status status) {
-            var identity=WorkerOwnership.Inspect(store,status,InspectIdentity);
+        string PresentationIdentity(InstanceView target,Status status) {
+            var identity=WorkerOwnership.Inspect(target.store,status,InspectIdentity);
             if(identity=="identity-unavailable"&&!verifyIdentity)return "matched";
-            if(identity=="matched"&&!diagnostics.StatusBelongs(status))return "identity-unverifiable";
+            if(identity=="matched"&&!target.diagnostics.StatusBelongs(status))return "identity-unverifiable";
             return identity;
         }
         string RecordTime(string at) {DateTimeOffset value;return DateTimeOffset.TryParse(at,out value)?value.ToLocalTime().ToString("MM-dd HH:mm:ss"):"时间未知";}
@@ -1450,13 +1449,8 @@ namespace Tappo {
             foreach(var row in rows)row.Load();
         }
         public void SetPath(string path) {E<TextBlock>("AppPathText").Text=path??UiText.Get("选择桌宠程序");E<Button>("BrowseAppButton").ToolTip=path;
-            var label=path==null?null:new DirectoryInfo(Path.GetDirectoryName(path)).Name;
             Window.Title="Wuwa Tappo Helper";
             Text("InstanceTitle","Wuwa Tappo Helper");
-            if(tray!=null) {
-                var caption="Wuwa Tappo · "+(label??UiText.Get("助手"));
-                tray.Text=caption.Substring(0,Math.Min(63,caption.Length));
-            }
         }
         void Life(string phase) { RuntimeStore.Append(store.FilePath("panel-lifecycle.log"),DateTimeOffset.Now.ToString("o")+" pid="+Process.GetCurrentProcess().Id+" "+phase+"\n"); }
         public static string InstanceKey(string root) {
@@ -1507,54 +1501,6 @@ namespace Tappo {
             HideToTray();
             return Task.CompletedTask;
         }
-        public void InitializeTray() {
-            menu=new Forms.ContextMenuStrip();trayStatus=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("后台：未运行"));trayStatus.Enabled=false;
-            trayOpen=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("打开控制面板"),null,(s,e)=>Show());
-            trayRun=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("启动后台"),null,async(s,e)=>{if(trayRun.Enabled)await UserAction(runAction);});
-            menu.Items.Add(new Forms.ToolStripSeparator());
-            TrayStartup=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("开机自启"),null,(s,e)=>SetStartup(!startupEnabled));
-            TrayAutoRun=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("自动运行"),null,(s,e)=>SetAutoRun(!autoRun));TrayAutoRun.Checked=autoRun;
-            menu.Opening+=(s,e)=>Refresh();RefreshStartup();
-            menu.Items.Add(new Forms.ToolStripSeparator());trayExit=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("退出助手"),null,async(s,e)=>await Exit());
-            using(var stream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("helper.ico"))
-                icon=new System.Drawing.Icon(stream,Forms.SystemInformation.SmallIconSize);
-            tray=new Forms.NotifyIcon {Icon=icon,ContextMenuStrip=menu,Text=UiText.Get("Wuwa Tappo 助手"),Visible=true};tray.DoubleClick+=(s,e)=>Show();UpdateTrayAppearance();if(!managed)SetPath(Platform.Discover(store));Refresh();
-        }
-        void UpdateTrayAppearance() {
-            if(menu==null)return;
-            tray.Text=UiText.Get("Wuwa Tappo 助手");
-            trayOpen.Text=UiText.Get("打开控制面板");
-            trayExit.Text=UiText.Get("退出助手");
-            TrayStartup.Text=UiText.Get("开机自启");
-            TrayAutoRun.Text=UiText.Get("自动运行");
-            var palette=new TrayPalette(theme);
-            menu.Renderer=new Forms.ToolStripProfessionalRenderer(palette);
-            menu.BackColor=palette.ToolStripDropDownBackground;
-            menu.ForeColor=palette.Text;
-        }
-        sealed class TrayPalette : Forms.ProfessionalColorTable {
-            readonly System.Drawing.Color surface,line,selected,pressed;
-            internal readonly System.Drawing.Color Text;
-            internal TrayPalette(UiTheme theme) {
-                UseSystemColors=false;
-                surface=System.Drawing.ColorTranslator.FromHtml(theme.Map("#FFFEFB"));
-                line=System.Drawing.ColorTranslator.FromHtml(theme.Map("#DDD7CE"));
-                selected=System.Drawing.ColorTranslator.FromHtml(theme.AccentColor("AccentTint"));
-                pressed=System.Drawing.ColorTranslator.FromHtml(theme.AccentColor("AccentPressed"));
-                Text=System.Drawing.ColorTranslator.FromHtml(theme.Map("#302C28"));
-            }
-            public override System.Drawing.Color ToolStripDropDownBackground {get{return surface;}}
-            public override System.Drawing.Color ImageMarginGradientBegin {get{return surface;}}
-            public override System.Drawing.Color ImageMarginGradientMiddle {get{return surface;}}
-            public override System.Drawing.Color ImageMarginGradientEnd {get{return surface;}}
-            public override System.Drawing.Color MenuBorder {get{return line;}}
-            public override System.Drawing.Color SeparatorLight {get{return surface;}}
-            public override System.Drawing.Color SeparatorDark {get{return line;}}
-            public override System.Drawing.Color MenuItemBorder {get{return selected;}}
-            public override System.Drawing.Color MenuItemSelected {get{return selected;}}
-            public override System.Drawing.Color MenuItemPressedGradientBegin {get{return pressed;}}
-            public override System.Drawing.Color MenuItemPressedGradientEnd {get{return pressed;}}
-        }
         public void StartTimer() {
             timer=new DispatcherTimer {Interval=TimeSpan.FromSeconds(1)};
             timer.Tick+=async(s,e)=>{
@@ -1578,14 +1524,16 @@ namespace Tappo {
             catch {startupEnabled=previous;SetNotice("未能保存开机自启设置，请重试。");}
             Refresh();
         }
-        internal void SetAutoRun(bool enabled) {
+        internal void SetAutoRun(bool enabled) {SetAutoRun(active,enabled);}
+        void SetAutoRun(InstanceView target,bool enabled) {
             try {
-                var preference=store.Read<Preference>("preferences.json")??new Preference {mode=Preference.UnifiedMode};
+                var preference=target.store.Read<Preference>("preferences.json")??new Preference {mode=Preference.UnifiedMode};
                 preference.autoRun=enabled;
-                store.Write("preferences.json",preference);
-                autoRun=enabled;
-            } catch {SetNotice("未能保存自动运行设置，请重试。");}
-            E<CheckBox>("AutoRunCheckBox").IsChecked=autoRun;if(TrayAutoRun!=null)TrayAutoRun.Checked=autoRun;Refresh();
+                target.store.Write("preferences.json",preference);
+                target.autoRun=enabled;
+            } catch {SetNotice(target,"未能保存自动运行设置，请重试。");}
+            if(ReferenceEquals(target,active))E<CheckBox>("AutoRunCheckBox").IsChecked=autoRun;
+            Refresh();
         }
         internal async Task AutoRunOnOpen() {
             if(autoRunAttempted)return;autoRunAttempted=true;
@@ -1803,51 +1751,57 @@ namespace Tappo {
         internal static void PrepareStart(RuntimeStore store) {
             using(WorkerOwnership.Acquire(store)) WorkerOwnership.CheckReservation(store);
         }
-        public async Task Act(string action,string pendingHash=null) {
+        public Task Act(string action,string pendingHash=null) {return Act(active,action,pendingHash,false);}
+        async Task Act(InstanceView target,string action,string pendingHash,bool useSavedPath) {
             if(action=="start") {
                 if(startupInProgress||commandDepth!=0)return;
                 startupInProgress=true;
-                try {await ActCore(action,pendingHash);}
+                try {await ActCore(target,action,pendingHash,useSavedPath);}
                 finally {startupInProgress=false;if(!disposed)Refresh();}
                 return;
             }
             commandDepth++;
-            try {await ActCore(action,pendingHash);}
-            finally {commandDepth--;}
+            try {await ActCore(target,action,pendingHash,useSavedPath);}
+            finally {commandDepth--;if(!disposed)RefreshTray();}
         }
         internal Action<ProcessStartInfo> LaunchWorker=info=>{
             using(var process=Process.Start(info))
                 if(process==null)throw new InvalidOperationException("后台未启动。");
         };
-        async Task ActCore(string action,string pendingHash) {
-            if(managed&&unconfigured)throw new InvalidOperationException("请先选择桌宠程序。");
+        async Task ActCore(InstanceView target,string action,string pendingHash,bool useSavedPath) {
+            var targetStore=target.store;
+            if(managed&&Instances.SavedPath(targetStore.Root)==null&&!targetStore.Exists("pending.json"))
+                throw new InvalidOperationException("请先选择桌宠程序。");
             if(UpdateInstaller.Requested(AppDomain.CurrentDomain.BaseDirectory))throw new InvalidOperationException("助手正在退出以安装更新，请稍候。");
-            if(Busy) return;
+            if(target.busy) return;
             if(DispatchOverride!=null) {DispatchOverride(action);return;}
             if(action=="start") {
-                commandDepth++;
-                try {if(!await ChoosePath(false))return;}
-                finally {commandDepth--;}
-                startupError=null;
+                if(useSavedPath) {
+                    if(!Platform.ValidPath(Instances.SavedPath(targetStore.Root)))throw new InvalidOperationException("请先选择桌宠程序。");
+                } else {
+                    commandDepth++;
+                    try {if(!await ChoosePath(false))return;}
+                    finally {commandDepth--;}
+                }
+                target.startupError=null;
             }
-            var target=active;
-            var targetStore=target.store;
-            var readTarget=ReadStatus;
+            var readTarget=StatusReader(target);
             var session=target.diagnostics;
             string commandId=Guid.NewGuid().ToString();
-            busyAction=action;busyCommandId=commandId;startupElevation=false;
-            target.busy=true;SetNotice(null);Refresh();var requested=DateTimeOffset.UtcNow;
+            target.busyAction=action;target.busyCommandId=commandId;target.startupElevation=false;
+            target.busy=true;SetNotice(target,null);Refresh();var requested=DateTimeOffset.UtcNow;
             var commandStarted=RuntimeStore.Now;string commandResult="completed";
             string targetSession=null;
             var diagnosticCommand=new Command {id=commandId,action=action,pendingHash=pendingHash};
             session.Command("command-requested",diagnosticCommand);
             try {
-                if(action=="reset"&&!Alive(ReadStatus())) {
-                    using(WorkerOwnership.Acquire(store)) {
-                        WorkerOwnership.CheckReservation(store);
-                        store.ResolvePending(pendingHash);
+                if(action=="reset"&&!WorkerOwnership.MayBeRunning(targetStore,readTarget(),InspectIdentity)) {
+                    using(WorkerOwnership.Acquire(targetStore)) {
+                        WorkerOwnership.CheckReservation(targetStore);
+                        targetStore.ResolvePending(pendingHash);
+                        SetNotice(target,"记录已保留，请点击启动后台。",true);
                     }
-                    SetNotice("记录已保留，请点击启动后台。",true);return;
+                    return;
                 }
                 if(action=="start") {
                     PrepareStart(targetStore);
@@ -1855,11 +1809,11 @@ namespace Tappo {
                     if(!Platform.Administrator) {info.Verb="runas";target.startupElevation=true;}
                     LaunchWorker(info);
                 } else {
-                    WorkerOwnership.BindControl(store,ReadStatus(),diagnosticCommand,InspectIdentity);
+                    WorkerOwnership.BindControl(targetStore,readTarget(),diagnosticCommand,InspectIdentity);
                     targetSession=diagnosticCommand.targetSession;
-                    if(action=="resume"&&store.Exists("pending.json")) throw new InvalidOperationException("存在结果未确认的操作，已阻止恢复。");
-                    store.Write("control.json",diagnosticCommand);
-                    diagnostics.Command("command-sent",diagnosticCommand);
+                    if(action=="resume"&&targetStore.Exists("pending.json")) throw new InvalidOperationException("存在结果未确认的操作，已阻止恢复。");
+                    targetStore.Write("control.json",diagnosticCommand);
+                    session.Command("command-sent",diagnosticCommand);
                 }
                 var until=RuntimeStore.Now+(action=="start"?75000:ControlTimeoutMs);
                 string displayedResumeStage=null;
@@ -1881,12 +1835,13 @@ namespace Tappo {
                         if(status.resetError!=null) throw new InvalidOperationException(status.resetError);
                         return;
                     }
-                    if(action=="start"&&WorkerOwnership.MayBeRunning(targetStore,status,InspectIdentity)||action=="pause"&&Alive(status)&&status.manuallyPaused||action=="resume"&&Alive(status)&&!status.paused&&!status.retrying) return;
+                    if((action=="start"||action=="pause"&&status.manuallyPaused||action=="resume"&&!status.paused&&!status.retrying)&&
+                        WorkerOwnership.MayBeRunning(targetStore,status,InspectIdentity))return;
                     if((action=="stop"||action=="stop-background"||action=="disconnect")&&!status.running) {
-                        if(!WorkerOwnership.Exited(WorkerOwnership.Inspect(store,status,InspectIdentity))) continue;
+                        if(!WorkerOwnership.Exited(WorkerOwnership.Inspect(targetStore,status,InspectIdentity))) continue;
                         if(action=="disconnect"&&!status.automationDisconnected) throw new InvalidOperationException("自动化停止尚未确认。");
                         if(action=="stop"&&!status.petClosed&&!status.stoppedWithoutClose) throw new InvalidOperationException(status.fault??"后台已停止，但桌宠关闭尚未确认。");
-                        SetNotice(null);
+                        SetNotice(target,null);
                         return;
                     }
                     if(action=="start"&&!status.running&&status.fault!=null) throw new InvalidOperationException(status.fault);
@@ -1904,16 +1859,16 @@ namespace Tappo {
             finally {
                 session.Record("command-wait-ended",action,commandId,commandResult,elapsed:Math.Max(0,RuntimeStore.Now-commandStarted));
                 target.busy=false;target.busyCommandId=null;
-                if(!disposed&&ReferenceEquals(target,active))Refresh();
+                if(!disposed)Refresh();
             }
         }
-        async Task UserAction(string action) {
-            var target=active;
-            try {await Act(action);}
+        Task UserAction(string action) {return UserActionFor(active,action,false);}
+        async Task UserActionFor(InstanceView target,string action,bool useSavedPath) {
+            try {await Act(target,action,null,useSavedPath);}
             catch(Exception error) {
                 SetActionFailure(target,action,error);
                 try {target.store.Log("panel-action-failed",new {action=action,errorType=error.GetType().Name,message=error.Message});} catch { }
-                if(!disposed&&ReferenceEquals(target,active))Refresh();
+                if(!disposed)Refresh();
             }
         }
         void SetActionFailure(InstanceView view,string action,Exception error) {
@@ -1952,6 +1907,10 @@ namespace Tappo {
             } finally {exiting=false;}
         }
         public void Refresh() {
+            try {RefreshPanel();}
+            finally {RefreshTray();}
+        }
+        void RefreshPanel() {
             RefreshStartup();
             if(notice!=null&&noticeUntil>0&&ReadClock()>=noticeUntil)SetNotice(null);
             if(managed&&unconfigured) { RefreshUnconfigured();return; }
@@ -1960,17 +1919,17 @@ namespace Tappo {
             E<TextBox>("LogSearch").IsEnabled=true;
             E<FrameworkElement>("FullParameters").Visibility=Visibility.Visible;
             E<FrameworkElement>("MiniSettingsCard").Visibility=Visibility.Visible;
-            if(TrayAutoRun!=null)TrayAutoRun.Enabled=true;
             try {
                 Status s;
                 try {s=ReadStatus();}
                 catch {RefreshTotal();throw;}
-                var identity=PresentationIdentity(s);DateTimeOffset at;
+                var runtime=InspectInstance(active,s);
+                var identity=runtime.identity;
                 var exited=WorkerOwnership.Exited(identity);
-                var alive=s!=null&&s.running&&!exited;
-                var canStart=!alive&&WorkerOwnership.CanStart(store);
-                var stale=alive&&(verifyIdentity&&s.identity==null||!diagnostics.StatusBelongs(s)||!DateTimeOffset.TryParse(s.at,out at)||(DateTimeOffset.FromUnixTimeMilliseconds(ReadClock())-at).TotalSeconds>45);
-                var unknown=(s!=null&&identity!="matched"&&!exited)||(!alive&&!canStart);
+                var alive=runtime.alive;
+                var canStart=runtime.canStart;
+                var stale=runtime.stale;
+                var unknown=runtime.unknown;
                 var history=s!=null&&(!alive||stale||unknown||exited);
                 if(alive&&!history)startupError=null;
                 var state=s==null?null:s.state;
@@ -1984,8 +1943,8 @@ namespace Tappo {
                         unconfirmedCommand=null;unconfirmedAction=null;unconfirmedSession=null;SetNotice(null);
                     }
                 }
-                var pending=store.Exists("pending.json");
-                var pathUnavailable=managed&&verifyIdentity&&!alive&&!Platform.ValidPath(Instances.SavedPath(store.Root));
+                var pending=runtime.pending;
+                var pathUnavailable=runtime.pathUnavailable;
                 if(noticeActionFailure&&unconfirmedCommand==null&&!history&&s!=null&&s.at!=noticeStatusAt&&!pending&&s.fault==null&&!s.readRetryAt.HasValue&&!s.paused)SetNotice(null);
                 string label="未运行",color="#EAE7E1",message="",detail="";
                 bool connectionNeedsUserAction=false;
@@ -2041,11 +2000,10 @@ namespace Tappo {
                 var statusNeedsAttention=operationalIssue||alive&&(s.paused||s.manuallyPaused);
                 if(statusNeedsAttention&&noticeIsSuccess) SetNotice(null);
                 var displayedDetail=Busy||showStartupError||unknown||exited||stale||unconfirmedCommand!=null||!noticeActionFailure?detail:notice??detail;
-                var pauseAction=alive?PauseAction(s,pending):"pause";var pauseEnabled=alive&&!Busy&&(!pending||!s.manuallyPaused);
-                runAction=alive?pauseAction:"start";
+                runAction=runtime.action;
                 E<Button>("StartButton").Content=UiText.Get(runAction=="pause"?"停止运行":"启动后台");
                 E<Button>("StartButton").Tag=runAction;
-                E<Button>("StartButton").IsEnabled=!Busy&&!pathUnavailable&&(alive?pauseEnabled:canStart&&!startupInProgress)&&!(runAction=="resume"&&stale);
+                E<Button>("StartButton").IsEnabled=CanRunInstance(active,s,runtime);
                 if(pathUnavailable&&!pending&&!Busy&&!unknown) {
                     runAction="choose";
                     E<Button>("StartButton").Content=UiText.Get("选择程序");
@@ -2077,11 +2035,6 @@ namespace Tappo {
                 Text("SnapshotLabel",history||s!=null&&s.connected==false?"上次记录 "+RecordTime(chestAt):!alive?"启动后同步":clock!=null&&clock.error!=null?"宝箱时间查询失败":valid?"上次同步 "+DateTimeOffset.FromUnixTimeMilliseconds(clock.updatedAt.Value).ToLocalTime().ToString("HH:mm:ss"):"等待接口同步");
                 Chest("Left","left",s,snapshotCurrent,valid);Chest("Right","right",s,snapshotCurrent,valid);
                 Activity(s,identity);
-                if(tray!=null) {
-                    tray.Text=UiText.Get("Wuwa Tappo 助手")+" · "+UiText.Get(label);trayStatus.Text=UiText.Format("后台：{0}",UiText.Get(label));
-                    trayRun.Text=E<Button>("StartButton").Content.ToString();trayRun.Enabled=E<Button>("StartButton").IsEnabled;
-                    trayExit.Enabled=true;trayExit.Text=UiText.Get("退出助手");
-                }
             } catch(Exception) {
                 Text("StatusLabel","状态未知");ShowRunDetails("无法确认后台状态","暂时无法读取运行记录。请勿重复启动；请导出日志。");
                 PresentMiniStatus("状态未知",E<TextBlock>("MainMessage").Text,E<TextBlock>("DetailMessage").Text,false,false,true,
@@ -2090,7 +2043,6 @@ namespace Tappo {
                 Chest("Left","left",lastDisplayedStatus,false,false);Chest("Right","right",lastDisplayedStatus,false,false);
                 E<Button>("StartButton").IsEnabled=false;
                 E<Button>("ResetPendingButton").IsEnabled=false;
-                if(tray!=null) {trayRun.Enabled=false;trayExit.Enabled=true;trayStatus.Text=UiText.Get("后台：状态读取失败");}
             }
         }
         void Chest(string prefix,string side,Status s,bool alive,bool valid) {
@@ -2195,7 +2147,7 @@ namespace Tappo {
             foreach(var view in views.Values)view.diagnostics.Dispose();
             if(releaseNotesDialog!=null)releaseNotesDialog.Window.Close();
             if(releaseNotes!=null){releaseNotes.Dispose();releaseNotes=null;}
-            if(timer!=null) timer.Stop();if(tray!=null) {tray.Visible=false;tray.Dispose();} if(menu!=null) menu.Dispose();if(icon!=null) icon.Dispose();
+            if(timer!=null) timer.Stop();DisposeTray();
             if(showEvent!=null) showEvent.Dispose();if(ownsMutex) {mutex.ReleaseMutex();ownsMutex=false;}if(mutex!=null) mutex.Dispose();
         }
     }

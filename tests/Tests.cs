@@ -159,7 +159,7 @@ namespace Tappo {
                 var now=RuntimeStore.Now;Status status=null;string command=null;
                 panel.ReadStatus=()=>status;panel.ReadClock=()=>now;panel.DispatchOverride=action=>command=action;panel.InitializeTray();
                 var menu=(System.Windows.Forms.ContextMenuStrip)typeof(Panel).GetField("menu",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(panel);
-                var run=(System.Windows.Forms.ToolStripMenuItem)typeof(Panel).GetField("trayRun",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(panel);
+                var run=panel.TrayRun;
                 var exit=(System.Windows.Forms.ToolStripMenuItem)typeof(Panel).GetField("trayExit",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(panel);
                 Check(!menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Any(item=>item.Text.Contains("暂停")||item.Text.Contains("停止并")||item.Text=="停止后台"),"tray retains obsolete pause/stop entries");
                 Check(run.Text=="启动后台"&&run.Enabled&&exit.Text=="退出助手","idle tray actions do not match the panel");
@@ -167,9 +167,9 @@ namespace Tappo {
                 status=new Status {running=true,pid=Process.GetCurrentProcess().Id,at=DateTimeOffset.FromUnixTimeMilliseconds(now).ToString("o"),connected=true};panel.Refresh();command=null;
                 Check(run.Text=="停止运行"&&run.Enabled==panel.E<Button>("StartButton").IsEnabled&&exit.Text=="退出助手","running tray actions do not match the panel");
                 status.paused=true;status.manuallyPaused=true;
-                run.PerformClick();Check(command=="pause","changed status reverses the rendered tray stop action");
+                run.PerformClick();Check(command==null,"a stale tray action changed direction when clicked");
                 panel.Refresh();command=null;
-                Check(run.Text=="启动后台"&&run.Enabled,"stopped tray action does not offer start");
+                Check(run.Text=="恢复运行"&&run.Enabled,"paused tray action does not offer resume");
                 run.PerformClick();Check(command=="resume","stopped tray action does not resume the existing background");
                 store.Write("pending.json",new {historical=true});panel.Refresh();command=null;
                 run.PerformClick();Check(!run.Enabled&&!panel.E<Button>("StartButton").IsEnabled&&command==null,"tray bypasses pending-operation safeguards");
@@ -988,7 +988,7 @@ namespace Tappo {
                 status.paused=true;panel.Refresh();Check((string)panel.E<Button>("StartButton").Content=="启动后台","resume label");
                 File.WriteAllText(store.FilePath("pending.json"),"{\"historical\":true}");status.manuallyPaused=true;panel.Refresh();Check(!panel.E<Button>("StartButton").IsEnabled,"pending controls");
                 status.recovering=true;status.manuallyPaused=false;panel.Refresh();
-                var trayRun=(System.Windows.Forms.ToolStripMenuItem)typeof(Panel).GetField("trayRun",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(panel);
+                var trayRun=panel.TrayRun;
                 Check(panel.E<Button>("StartButton").IsEnabled&&(string)panel.E<Button>("StartButton").Content=="停止运行"&&trayRun.Enabled&&trayRun.Text=="停止运行","automatic recovery disabled stop");
                 string pauseCommand=null;panel.DispatchOverride=action=>pauseCommand=action;
                 panel.E<Button>("StartButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(pauseCommand=="pause","pending panel requested resume instead of manual pause");

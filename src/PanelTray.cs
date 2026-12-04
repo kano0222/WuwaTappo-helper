@@ -1,0 +1,286 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using Forms=System.Windows.Forms;
+
+namespace Tappo {
+    internal sealed partial class Panel {
+        sealed class InstanceRuntime {
+            internal string identity,action;
+            internal bool alive,canStart,stale,unknown,pending,pathUnavailable,unconfigured;
+        }
+
+        sealed class TrayInstance {
+            internal readonly string id;
+            internal readonly Forms.ToolStripSeparator separator=new Forms.ToolStripSeparator();
+            internal readonly TrayStatusItem status=new TrayStatusItem {Enabled=false};
+            internal readonly Forms.ToolStripMenuItem run=new Forms.ToolStripMenuItem();
+            internal readonly Forms.ToolStripMenuItem autoRun=new Forms.ToolStripMenuItem();
+            internal string action;
+            internal TrayInstance(string id) {this.id=id;}
+            internal Forms.ToolStripItem[] Items {get{return new Forms.ToolStripItem[]{separator,status,run,autoRun};}}
+        }
+
+        readonly List<TrayInstance> trayInstances=new List<TrayInstance>();
+        Forms.NotifyIcon tray;
+        Forms.ContextMenuStrip menu;
+        Forms.ToolStripMenuItem trayOpen,trayExit;
+        Forms.ToolStripSeparator trayGlobalSeparator;
+        Icon icon;
+        internal Forms.ToolStripMenuItem TrayStartup {get;private set;}
+        internal Forms.ToolStripMenuItem TrayAutoRun {get{var item=CurrentTrayInstance();return item==null?null:item.autoRun;}}
+        internal Forms.ToolStripMenuItem TrayRun {get{var item=CurrentTrayInstance();return item==null?null:item.run;}}
+
+        TrayInstance CurrentTrayInstance() {
+            return trayInstances.FirstOrDefault(item=>item.id==(store.InstanceId??""));
+        }
+
+        Func<Status> StatusReader(InstanceView target) {
+            if(ReferenceEquals(target,active))return ReadStatus;
+            return ()=>target.store.ReadWorkerStatus("status.json");
+        }
+
+        InstanceRuntime InspectInstance(InstanceView target,Status status) {
+            var targetStore=target.store;
+            var identity=PresentationIdentity(target,status);
+            bool exited=WorkerOwnership.Exited(identity);
+            bool alive=status!=null&&status.running&&!exited;
+            bool canStart=!alive&&WorkerOwnership.CanStart(targetStore);
+            DateTimeOffset at;
+            bool stale=alive&&(verifyIdentity&&status.identity==null||!target.diagnostics.StatusBelongs(status)||
+                !DateTimeOffset.TryParse(status.at,out at)||(DateTimeOffset.FromUnixTimeMilliseconds(ReadClock())-at).TotalSeconds>45);
+            bool pending=targetStore.Exists("pending.json");
+            var path=managed?Instances.SavedPath(targetStore.Root):null;
+            return new InstanceRuntime {identity=identity,alive=alive,canStart=canStart,stale=stale,pending=pending,
+                unknown=status!=null&&identity!="matched"&&!exited||!alive&&!canStart,
+                action=alive?PauseAction(status,pending):"start",
+                pathUnavailable=managed&&verifyIdentity&&!alive&&!Platform.ValidPath(path),
+                unconfigured=managed&&path==null&&!pending};
+        }
+
+        bool CanRunInstance(InstanceView target,Status status,InstanceRuntime runtime) {
+            return !target.busy&&!runtime.unconfigured&&!runtime.pathUnavailable&&
+                (runtime.alive?(!runtime.pending||!status.manuallyPaused):runtime.canStart&&!startupInProgress)&&
+                !(runtime.action=="resume"&&runtime.stale);
+        }
+
+        public void InitializeTray() {
+            menu=new Forms.ContextMenuStrip();
+            trayOpen=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("打开控制面板"),null,(s,e)=>Show());
+            trayGlobalSeparator=new Forms.ToolStripSeparator();
+            menu.Items.Add(trayGlobalSeparator);
+            TrayStartup=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("开机自启"),null,(s,e)=>SetStartup(!startupEnabled));
+            trayExit=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("退出助手"),null,async(s,e)=>await Exit());
+            menu.Opening+=(s,e)=>{RefreshStartup();RefreshTray();};
+            using(var stream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("helper.ico"))
+                icon=new Icon(stream,Forms.SystemInformation.SmallIconSize);
+            tray=new Forms.NotifyIcon {Icon=icon,ContextMenuStrip=menu,Text=UiText.Get("Wuwa Tappo 助手"),Visible=true};
+            tray.DoubleClick+=(s,e)=>Show();
+            UpdateTrayAppearance();
+            Refresh();
+        }
+
+        void UpdateTrayAppearance() {
+            if(menu==null)return;
+            trayOpen.Text=UiText.Get("打开控制面板");
+            trayExit.Text=UiText.Get("退出助手");
+            TrayStartup.Text=UiText.Get("开机自启");
+            var palette=new TrayPalette(theme);
+            menu.Renderer=new TrayRenderer(palette);
+            menu.BackColor=palette.ToolStripDropDownBackground;
+            menu.ForeColor=palette.Text;
+            RefreshTray();
+        }
+
+        Instances.ManagedEntry[] TrayEntries() {
+            return managed?Instances.Managed(install):new[]{new Instances.ManagedEntry {id=store.InstanceId??"",name="桌宠 1",generatedName=true}};
+        }
+
+        InstanceView TrayTarget(string id) {
+            var entry=TrayEntries().FirstOrDefault(item=>item.id==id);
+            return entry==null?null:managed?GetView(entry.Open(install)):active;
+        }
+
+        bool TrayCanRun(InstanceView target,Status status,InstanceRuntime runtime) {
+            return commandDepth==0&&!startingInstances&&!choosingInstance&&!exiting&&CanRunInstance(target,status,runtime)&&
+                (!managed||runtime.action!="start"||Platform.ValidPath(Instances.SavedPath(target.store.Root)));
+        }
+
+        async Task RunFromTray(TrayInstance item) {
+            if(!item.run.Enabled)return;
+            InstanceView target;
+            try {
+                target=TrayTarget(item.id);
+                if(target==null)return;
+                var status=StatusReader(target)();
+                var runtime=InspectInstance(target,status);
+                if(item.action!=runtime.action||!TrayCanRun(target,status,runtime)) {RefreshTray();return;}
+            } catch(IOException) {RefreshTray();return;}
+            catch(UnauthorizedAccessException) {RefreshTray();return;}
+            catch(InvalidOperationException) {RefreshTray();return;}
+            catch(ArgumentException) {RefreshTray();return;}
+            await UserActionFor(target,item.action,managed);
+        }
+
+        void RefreshTray() {
+            if(tray==null||disposed)return;
+            Instances.ManagedEntry[] entries;
+            try {entries=TrayEntries();}
+            catch(IOException) {entries=Array.Empty<Instances.ManagedEntry>();}
+            catch(UnauthorizedAccessException) {entries=Array.Empty<Instances.ManagedEntry>();}
+            catch(InvalidOperationException) {entries=Array.Empty<Instances.ManagedEntry>();}
+            catch(ArgumentException) {entries=Array.Empty<Instances.ManagedEntry>();}
+            if(!trayInstances.Select(item=>item.id).SequenceEqual(entries.Select(entry=>entry.id))) {
+                foreach(var item in trayInstances.SelectMany(group=>group.Items))item.Dispose();
+                trayInstances.Clear();
+                foreach(var entry in entries) {
+                    var item=new TrayInstance(entry.id);
+                    item.run.Click+=async(s,e)=>await RunFromTray(item);
+                    item.autoRun.Click+=(s,e)=>{
+                        if(!item.autoRun.Enabled||choosingInstance||exiting)return;
+                        var target=TrayTarget(item.id);
+                        if(target!=null)SetAutoRun(target,!target.autoRun);
+                    };
+                    foreach(var control in item.Items)menu.Items.Insert(menu.Items.IndexOf(trayGlobalSeparator),control);
+                    trayInstances.Add(item);
+                }
+            }
+            int running=0;
+            string label="后台：状态读取失败";
+            for(int index=0;index<entries.Length;index++) {
+                var entry=entries[index];
+                var item=trayInstances[index];
+                item.run.Enabled=item.autoRun.Enabled=false;
+                item.autoRun.Text=UiText.Get("自动运行");
+                item.autoRun.Checked=false;
+                item.action="start";
+                label="后台：状态读取失败";
+                var dot=System.Windows.Media.Colors.Gray;
+                try {
+                    var target=managed?GetView(entry.Open(install)):active;
+                    var status=StatusReader(target)();
+                    var runtime=InspectInstance(target,status);
+                    dot=InstanceDotBrush(status,runtime.alive).Color;
+                    label=TrayRuntimeLabel(target,status,runtime);
+                    if(label=="运行中")running++;
+                    item.action=runtime.action;
+                    item.run.Enabled=TrayCanRun(target,status,runtime);
+                    item.autoRun.Enabled=!runtime.unconfigured&&!choosingInstance&&!exiting;
+                    item.autoRun.Checked=target.autoRun;
+                } catch(IOException) {} catch(UnauthorizedAccessException) {} catch(InvalidOperationException) {} catch(ArgumentException) {}
+                item.status.SetDot(Color.FromArgb(dot.R,dot.G,dot.B));
+                item.status.Text=entry.DisplayName.Replace("&","&&")+" · "+UiText.Get(label);
+                item.run.Text=UiText.Get(item.action=="pause"?"停止运行":item.action=="resume"?"恢复运行":"启动后台");
+            }
+            var summary=entries.Length==2?UiText.Format("{0}/{1} 运行中",running,entries.Length):UiText.Get(label);
+            var caption=UiText.Get("Wuwa Tappo 助手")+" · "+summary;
+            tray.Text=caption.Substring(0,Math.Min(63,caption.Length));
+        }
+
+        string TrayRuntimeLabel(InstanceView target,Status status,InstanceRuntime runtime) {
+            if(target.busy)return "处理中";
+            if(runtime.unconfigured)return "未配置";
+            if(runtime.unknown)return "状态未知";
+            if(runtime.stale)return "响应异常";
+            if(runtime.pending)return status!=null&&status.recovering?"检查中":!runtime.alive||status.fault!=null?"需处理":"处理中";
+            if(runtime.pathUnavailable)return "程序不可用";
+            if(!runtime.alive)return target.startupError!=null||status!=null&&status.fault!=null?"启动或运行失败":
+                status!=null&&status.running?"已退出":"未运行";
+            if(status.fault!=null)return "需处理";
+            if(status.manuallyPaused||status.paused)return status.manuallyPaused?"已停止":"已暂停";
+            if(status.recovering)return "检查中";
+            if(status.readRetryAt.HasValue)return "等待重试";
+            if(status.state!=null&&status.state.locked)return "等待更新";
+            if(status.connected==false)return "等待连接";
+            if(status.state!=null&&!status.state.loggedIn)return "等待登录";
+            return "运行中";
+        }
+
+        void DisposeTray() {
+            if(tray!=null) {tray.Visible=false;tray.Dispose();}
+            if(menu!=null)menu.Dispose();
+            if(icon!=null)icon.Dispose();
+        }
+
+        sealed class TrayStatusItem : Forms.ToolStripMenuItem {
+            internal Color Dot {get;private set;}
+            internal void SetDot(Color color) {
+                if(Dot==color)return;
+                Dot=color;
+                Invalidate();
+            }
+        }
+
+        sealed class TrayPalette : Forms.ProfessionalColorTable {
+            readonly Color surface,line;
+            internal readonly Color Text,Muted,Hover,Pressed,Check;
+            internal TrayPalette(UiTheme theme) {
+                UseSystemColors=false;
+                surface=ColorTranslator.FromHtml(theme.Map("#FFFEFB"));
+                line=ColorTranslator.FromHtml(theme.Map("#DDD7CE"));
+                Text=ColorTranslator.FromHtml(theme.Map("#302C28"));
+                Muted=ColorTranslator.FromHtml(theme.Map("#716557"));
+                Hover=ColorTranslator.FromHtml(theme.AccentColor("AccentHover"));
+                Pressed=ColorTranslator.FromHtml(theme.AccentColor("AccentPressed"));
+                Check=ColorTranslator.FromHtml(theme.AccentColor("AccentFocus"));
+            }
+            public override Color ToolStripDropDownBackground {get{return surface;}}
+            public override Color ImageMarginGradientBegin {get{return surface;}}
+            public override Color ImageMarginGradientMiddle {get{return surface;}}
+            public override Color ImageMarginGradientEnd {get{return surface;}}
+            public override Color MenuBorder {get{return line;}}
+            public override Color SeparatorLight {get{return surface;}}
+            public override Color SeparatorDark {get{return line;}}
+        }
+
+        sealed class TrayRenderer : Forms.ToolStripProfessionalRenderer {
+            readonly TrayPalette palette;
+            internal TrayRenderer(TrayPalette palette):base(palette) {this.palette=palette;}
+
+            static PointF GlyphCenter(Forms.ToolStripItemRenderEventArgs e,float scale) {
+                return new PointF(e.ToolStrip.ImageScalingSize.Width/2f+2*scale,e.Item.Height/2f);
+            }
+
+            protected override void OnRenderMenuItemBackground(Forms.ToolStripItemRenderEventArgs e) {
+                var status=e.Item as TrayStatusItem;
+                if(status!=null) {
+                    float scale=e.Graphics.DpiX/96f,diameter=7*scale;
+                    var center=GlyphCenter(e,scale);
+                    var smoothing=e.Graphics.SmoothingMode;
+                    e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+                    using(var brush=new SolidBrush(status.Dot))
+                        e.Graphics.FillEllipse(brush,center.X-diameter/2,center.Y-diameter/2,diameter,diameter);
+                    e.Graphics.SmoothingMode=smoothing;
+                } else if(e.Item.Enabled&&(e.Item.Selected||e.Item.Pressed)) {
+                    using(var brush=new SolidBrush(e.Item.Pressed?palette.Pressed:palette.Hover))
+                        e.Graphics.FillRectangle(brush,Rectangle.Inflate(new Rectangle(Point.Empty,e.Item.Size),-1,0));
+                }
+            }
+
+            protected override void OnRenderItemCheck(Forms.ToolStripItemImageRenderEventArgs e) {
+                float scale=e.Graphics.DpiX/96f;
+                var center=GlyphCenter(e,scale);
+                var smoothing=e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+                using(var pen=new Pen(e.Item.Enabled?palette.Check:palette.Muted,1.5f*scale) {
+                    StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round
+                }) e.Graphics.DrawLines(pen,new[]{
+                    new PointF(center.X-4*scale,center.Y),
+                    new PointF(center.X-scale,center.Y+2.5f*scale),
+                    new PointF(center.X+4*scale,center.Y-3*scale)
+                });
+                e.Graphics.SmoothingMode=smoothing;
+            }
+
+            protected override void OnRenderItemText(Forms.ToolStripItemTextRenderEventArgs e) {
+                // The default renderer replaces the supplied color with system gray for disabled items.
+                Forms.TextRenderer.DrawText(e.Graphics,e.Text,e.TextFont,e.TextRectangle,
+                    e.Item.Enabled?palette.Text:palette.Muted,e.TextFormat);
+            }
+        }
+    }
+}

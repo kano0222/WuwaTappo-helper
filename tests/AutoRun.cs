@@ -27,6 +27,7 @@ namespace Tappo {
                 RegionPathReplacement(root,pet);
                 InstanceAdditionForm(root,pet);
                 InstanceRemoval(root,pet);
+                ManagedTray(root,pet);
                 FreshManagedDiscovery(root,pet);
                 LauncherConflict(root,pet);
                 ControlSession(root);
@@ -387,6 +388,88 @@ namespace Tappo {
                     "released guard did not restore manual and automatic startup with a recycled PID");
             }
         }
+        static void ManagedTray(string root,string pet) {
+            var install=new RuntimeStore(Path.Combine(root,"managed-tray"));
+            Platform.SavePath(install,pet);
+            var otherPath=Path.Combine(install.Root,"other","WuwaTappo.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(otherPath));
+            File.Copy(pet,otherPath);
+            using(var panel=new Panel(install,preview:true,managed:true)) {
+                panel.InitializeTray();
+                var fields=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                var tray=(System.Windows.Forms.NotifyIcon)typeof(Panel).GetField("tray",fields).GetValue(panel);
+                var menu=tray.ContextMenuStrip;
+                Check(menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Count(item=>item.Text.StartsWith("桌宠 "))==1,
+                    "one instance did not yield one direct tray group");
+                panel.AddInstance(otherPath);
+                var second=Instances.Managed(install)[1].Open(install);
+                panel.SelectInstance("");
+                var selectedPath=panel.E<TextBlock>("AppPathText");
+                Func<string,System.Windows.Forms.ToolStripMenuItem> actionAfter=name=>{
+                    var items=menu.Items.Cast<System.Windows.Forms.ToolStripItem>().ToArray();
+                    return (System.Windows.Forms.ToolStripMenuItem)items[Array.FindIndex(items,item=>item.Text.StartsWith(name+" · "))+1];
+                };
+                using(WorkerOwnership.Acquire(second)) {
+                    var owner=RuntimeIdentity.Create(second,"worker");
+                    var status=new Status {running=true,connected=true,pid=owner.pid,identity=owner,
+                        at=DateTimeOffset.UtcNow.ToString("o"),state=Tests.State()};
+                    second.Write("lock.json",status);
+                    second.Write("status.json",status);
+                    panel.Refresh();
+                    var action=actionAfter("桌宠 2");
+                    Check(action.Text=="停止运行"&&action.Enabled&&actionAfter("桌宠 1").Text=="启动后台"&&tray.Text.Contains("1/2 运行中"),
+                        "tray did not show two direct groups with independent running states");
+                    var toggle=(System.Windows.Forms.ToolStripMenuItem)menu.Items[menu.Items.IndexOf(action)+1];
+                    toggle.PerformClick();
+                    Check(second.Read<Preference>("preferences.json").autoRun&&!install.Exists("preferences.json")&&
+                        selectedPath.Text==pet&&toggle.Checked&&!panel.TrayAutoRun.Checked,"another instance's tray toggle changed the selection or the wrong preference");
+                    action.PerformClick();
+                    var command=second.Read<Command>("control.json");
+                    Check(command!=null&&command.action=="pause"&&command.targetSession==owner.session&&
+                        !install.Exists("control.json")&&selectedPath.Text==pet,"tray stop did not target the other worker session");
+                    status.paused=status.manuallyPaused=true;
+                    status.commandId=command.id;
+                    status.at=DateTimeOffset.UtcNow.ToString("o");
+                    second.Write("status.json",status);
+                    var frame=new DispatcherFrame();
+                    var timeout=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(500)};
+                    timeout.Tick+=(s,e)=>frame.Continue=false;
+                    timeout.Start();Dispatcher.PushFrame(frame);timeout.Stop();
+                    Check(action.Text=="恢复运行"&&action.Enabled&&tray.Text.Contains("0/2 运行中")&&selectedPath.Text==pet,
+                        "tray did not refresh the other instance after pause acknowledgement");
+                    Instances.Rename(install,second,"国际服");
+                    panel.Refresh();
+                    Check(ReferenceEquals(action,actionAfter("国际服")),"tray rename did not update the existing group by instance ID");
+                }
+                FileStream launchGuard=null;
+                ProcessStartInfo launched=null;
+                try {
+                    panel.LaunchWorker=info=>{
+                        launched=info;
+                        launchGuard=WorkerOwnership.Acquire(second);
+                        var owner=RuntimeIdentity.Create(second,"worker");
+                        var status=new Status {running=true,connected=true,pid=owner.pid,identity=owner,
+                            at=DateTimeOffset.UtcNow.AddMilliseconds(50).ToString("o"),state=Tests.State()};
+                        second.Write("lock.json",status);
+                        second.Write("status.json",status);
+                    };
+                    panel.Refresh();
+                    actionAfter("国际服").PerformClick();
+                    Check(launched!=null&&launched.WorkingDirectory==second.Root&&launched.Arguments=="--worker"+Instances.Arguments(second)&&
+                        selectedPath.Text==pet,"tray startup did not preserve selection and launch only the named instance");
+                    var frame=new DispatcherFrame();
+                    var timeout=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(500)};
+                    timeout.Tick+=(s,e)=>frame.Continue=false;
+                    timeout.Start();Dispatcher.PushFrame(frame);timeout.Stop();
+                    Check(actionAfter("国际服").Text=="停止运行"&&tray.Text.Contains("1/2 运行中")&&selectedPath.Text==pet,
+                        "tray did not refresh after the other worker started");
+                } finally {if(launchGuard!=null)launchGuard.Dispose();}
+                panel.RemoveSelectedInstance(name=>true,second.InstanceId).GetAwaiter().GetResult();
+                Check(!menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Any(item=>item.Text.StartsWith("国际服"))&&
+                    !tray.Text.Contains("/2")&&selectedPath.Text==pet,"tray retained the deleted group or the dual-instance tooltip");
+            }
+        }
+
         static void StartupUpdate(string root) {
             foreach(var scenario in new[]{"current","offline","available","current-mini","available-mini"}) {
                 var store=new RuntimeStore(Path.Combine(root,scenario));

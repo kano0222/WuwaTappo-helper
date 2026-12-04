@@ -61,6 +61,8 @@
 类型	Type
 累计领取宝箱	Chests claimed
 自动运行	Run automatically
+恢复运行	Resume
+{0}/{1} 运行中	{0}/{1} running
 获取时间	Acquired
 补充速度	Refill rate
 补充速度（次/秒）	Refill rate (clicks/s)
