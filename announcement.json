@@ -1,15 +1,1 @@
-[
-  {
-    "id": "dev-announcement-field-033-150-20261204",
-    "minVersion": "0.3.3",
-    "maxVersion": "0.3.3",
-    "zh": {
-      "title": "[开发测试] 公告现场验收",
-      "body": "这是一条临时开发测试公告，用于检查真实网络获取、切换语言及查看后的通知去重。无需升级，也无需更改桌宠设置。\n\n本次验收结束后会撤回这条公告。"
-    },
-    "en": {
-      "title": "[Development test] Announcement verification",
-      "body": "This temporary development notice checks live delivery, language switching, and notification deduplication after reading. No update or changes to desktop pet settings are needed.\n\nThis notice will be withdrawn after verification."
-    }
-  }
-]
+[]
