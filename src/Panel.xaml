@@ -302,6 +302,13 @@
         <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#E0D8CC"/></Trigger>
       </Style.Triggers>
     </Style>
+    <Style x:Key="TitleShortcut" TargetType="Button" BasedOn="{StaticResource ButtonBase}">
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+          <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Border>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style x:Key="HarvestPageArrow" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
       <Setter Property="Width" Value="28"/><Setter Property="Height" Value="28"/>
     </Style>
@@ -684,10 +691,14 @@
         <Button x:Name="NavigationMenu" Style="{StaticResource ToolbarButton}" Content="☰" Visibility="Collapsed"
                 ToolTip="功能导航" AutomationProperties.Name="展开或收起功能导航"/>
         <Grid x:Name="TitleGrip" Grid.Column="1" Background="Transparent">
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Image x:Name="AppIcon" Width="22" Height="22" Margin="0,0,9,0"/>
-            <TextBlock x:Name="InstanceTitle" TextTrimming="CharacterEllipsis" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
-          </StackPanel>
+          <Button x:Name="TitleSettingsButton" Style="{StaticResource TitleShortcut}" Width="Auto" Height="36"
+                  HorizontalAlignment="Left" HorizontalContentAlignment="Stretch" Padding="5,1,7,1"
+                  Foreground="{DynamicResource Ink}" AutomationProperties.Name="全局设置">
+            <DockPanel>
+              <Image x:Name="AppIcon" DockPanel.Dock="Left" Width="28" Height="28" Margin="0,0,9,0"/>
+              <TextBlock x:Name="InstanceTitle" TextTrimming="CharacterEllipsis" FontSize="15" FontWeight="{DynamicResource UiHeadingWeight}" VerticalAlignment="Center"/>
+            </DockPanel>
+          </Button>
         </Grid>
         <Button x:Name="ViewModeButton" Grid.Column="2" Style="{StaticResource ToolbarButton}" Height="30" Margin="0,0,4,0"
                 AutomationProperties.Name="切换到迷你模式" ToolTip="迷你模式">
@@ -1310,14 +1321,15 @@
           <Grid x:Name="GlobalSettingsPage" Margin="0,13,0,0" Visibility="Collapsed">
             <Grid.Resources>
               <Style x:Key="SettingsRow" TargetType="DockPanel"><Setter Property="Height" Value="36"/></Style>
-              <Style x:Key="GlobalLinkRow" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
-                <Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="34"/>
+              <Style x:Key="AboutLink" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
+                <Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="32"/>
+                <Setter Property="Padding" Value="8,0"/>
                 <Setter Property="FontWeight" Value="Normal"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
                   <Grid>
-                    <Border Background="{TemplateBinding Background}" CornerRadius="6" Padding="6,0">
-                      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+                    <Border x:Name="LinkSurface" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                      <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
                     </Border>
                     <Border Style="{StaticResource ButtonTabFocusRing}" CornerRadius="6" Margin="0"/>
                   </Grid>
@@ -1327,10 +1339,25 @@
                   <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#EEE9E0"/></Trigger>
                 </Style.Triggers>
               </Style>
-              <Style x:Key="GlobalLinkIcon" TargetType="Path" BasedOn="{StaticResource WindowControlGlyph}">
-                <Setter Property="Width" Value="15"/><Setter Property="Height" Value="15"/>
+              <Pen x:Key="AboutLinkPen" Brush="{DynamicResource Ink}" Thickness="2"
+                   StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/>
+              <Style x:Key="AboutLinkIcon" TargetType="Image">
+                <Setter Property="Width" Value="16"/><Setter Property="Height" Value="16"/>
+                <Setter Property="Stretch" Value="Uniform"/>
                 <Setter Property="VerticalAlignment" Value="Center"/>
-                <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+              </Style>
+              <Style x:Key="AboutExternalIcon" TargetType="Image" BasedOn="{StaticResource AboutLinkIcon}">
+                <Setter Property="Width" Value="12"/><Setter Property="Height" Value="12"/>
+                <Setter Property="Margin" Value="5,0,0,0"/>
+                <Setter Property="Source"><Setter.Value>
+                  <DrawingImage><DrawingImage.Drawing>
+                    <GeometryDrawing Geometry="M13,5 H19 V11 M19,5 L10,14 M16,13 V19 H5 V8 H11">
+                      <GeometryDrawing.Pen>
+                        <Pen Brush="{DynamicResource Muted}" Thickness="1.7" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/>
+                      </GeometryDrawing.Pen>
+                    </GeometryDrawing>
+                  </DrawingImage.Drawing></DrawingImage>
+                </Setter.Value></Setter>
               </Style>
             </Grid.Resources>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -1398,34 +1425,48 @@
               <app:FrostedBorder Style="{StaticResource OverviewCard}" Padding="16,10">
                 <StackPanel>
                   <TextBlock Text="关于助手" Style="{StaticResource GroupHeading}" Margin="0,0,0,3"/>
-                  <DockPanel Height="36">
-                    <Button x:Name="UpdateButton" DockPanel.Dock="Right" Style="{StaticResource UpdateAction}" Content="检查更新"
-                            MinWidth="96" Height="28" VerticalAlignment="Center" Padding="8,0" FontSize="12" Opacity="1"/>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                      <TextBlock Text="软件版本"/>
-                      <TextBlock x:Name="VersionLabel" Foreground="{DynamicResource Muted}" Margin="12,0,0,0"/>
-                    </StackPanel>
+                  <DockPanel Style="{StaticResource SettingsRow}">
+                    <TextBlock x:Name="VersionLabel" DockPanel.Dock="Right" Style="{StaticResource RecordTimeText}"/>
+                    <TextBlock Text="软件版本" VerticalAlignment="Center"/>
                   </DockPanel>
                   <Border Height="1" Background="{DynamicResource Line}"/>
-                  <Button x:Name="ProjectHomeButton" Style="{StaticResource GlobalLinkRow}" AutomationProperties.Name="打开项目主页">
-                    <DockPanel>
-                      <Path DockPanel.Dock="Right" Data="M3,10 L10,3 M4,3 H10 V9" Style="{StaticResource GlobalLinkIcon}" Width="11" Height="11"/>
-                      <!-- GitHub mark from Primer Octicons, mark-github-16. -->
-                      <Path DockPanel.Dock="Left" Data="M 6.766 11.328 c -2.063 -.25 -3.516 -1.734 -3.516 -3.656 0 -.781 .281 -1.625 .75 -2.188 c -.203 -.515 -.172 -1.609 .063 -2.062 c .625 -.078 1.468 .25 1.968 .703 .594 -.187 1.219 -.281 1.985 -.281 .765 0 1.39 .094 1.953 .265 .484 -.437 1.344 -.765 1.969 -.687 .218 .422 .25 1.515 .046 2.047 .5 .593 .766 1.39 .766 2.203 0 1.922 -1.453 3.375 -3.547 3.64 .531 .344 .89 1.094 .89 1.954 v 1.625 c 0 .468 .391 .734 .86 .547 C 13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031 a 7.88 7.88 0 0 0 5.172 7.422 c .422 .156 .828 -.125 .828 -.547 v -1.25 c -.219 .094 -.5 .156 -.75 .156 -1.031 0 -1.64 -.562 -2.078 -1.609 -.172 -.422 -.36 -.672 -.719 -.719 -.187 -.015 -.25 -.093 -.25 -.187 0 -.188 .313 -.328 .625 -.328 .453 0 .844 .281 1.25 .86 .313 .452 .64 .655 1.031 .655 s .641 -.14 1 -.5 c .266 -.265 .47 -.5 .657 -.656"
-                            Style="{StaticResource GlobalLinkIcon}" Margin="0,0,8,0" Stroke="{x:Null}"
-                            Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                      <TextBlock Text="项目主页" VerticalAlignment="Center"/>
-                    </DockPanel>
-                  </Button>
+                  <DockPanel Style="{StaticResource SettingsRow}">
+                    <Button x:Name="UpdateButton" DockPanel.Dock="Right" Style="{StaticResource UpdateAction}" Content="检查更新"
+                            MinWidth="96" Height="28" VerticalAlignment="Center" Padding="8,0" FontSize="12" Opacity="1"/>
+                    <TextBlock x:Name="UpdateCheckResult" DockPanel.Dock="Right" Visibility="Collapsed"
+                               Style="{StaticResource RecordTimeText}" Margin="8,0,12,0"/>
+                    <TextBlock Text="检查更新" VerticalAlignment="Center"/>
+                  </DockPanel>
                   <Border Height="1" Background="{DynamicResource Line}"/>
-                  <Button x:Name="FeedbackButton" Style="{StaticResource GlobalLinkRow}" AutomationProperties.Name="反馈，打开 GitHub Issues">
-                    <DockPanel>
-                      <Path DockPanel.Dock="Right" Data="M3,10 L10,3 M4,3 H10 V9" Style="{StaticResource GlobalLinkIcon}" Width="11" Height="11"/>
-                      <Path DockPanel.Dock="Left" Data="M2,2 H14 V11 H7 L3,14 V11 H2 Z M5,5 H11 M5,8 H9"
-                            Style="{StaticResource GlobalLinkIcon}" Margin="0,0,8,0"/>
-                      <TextBlock Text="问题反馈" VerticalAlignment="Center"/>
-                    </DockPanel>
-                  </Button>
+                  <StackPanel x:Name="AboutLinks" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
+                    <Button x:Name="ProjectHomeButton" Style="{StaticResource AboutLink}" AutomationProperties.Name="仓库">
+                      <StackPanel Orientation="Horizontal">
+                        <Image Style="{StaticResource AboutLinkIcon}"><Image.Source><DrawingImage><DrawingImage.Drawing>
+                          <GeometryDrawing Pen="{StaticResource AboutLinkPen}" Geometry="M9,19 C5,20 5,16 3,16 M15,22 V18 C15,17 15,16 14,15 C18,15 21,13 21,9 C21,7 20,6 20,6 C20,5 20,3 19,2 C17,2 16,4 16,4 C13,3 11,3 8,4 C8,4 7,2 5,2 C4,3 4,5 4,6 C4,6 3,7 3,9 C3,13 6,15 10,15 C9,16 9,17 9,18 V22"/>
+                        </DrawingImage.Drawing></DrawingImage></Image.Source></Image>
+                        <TextBlock Text="仓库" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        <Image Style="{StaticResource AboutExternalIcon}"/>
+                      </StackPanel>
+                    </Button>
+                    <Button x:Name="ReleasesButton" Style="{StaticResource AboutLink}" Margin="10,0" AutomationProperties.Name="发行版">
+                      <StackPanel Orientation="Horizontal">
+                        <Image Style="{StaticResource AboutLinkIcon}"><Image.Source><DrawingImage><DrawingImage.Drawing>
+                          <GeometryDrawing Pen="{StaticResource AboutLinkPen}" Geometry="M3,3 H11 L21,13 Q22,14 21,15 L15,21 Q14,22 13,21 L3,11 Z M7.5,7 H8"/>
+                        </DrawingImage.Drawing></DrawingImage></Image.Source></Image>
+                        <TextBlock Text="发行版" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        <Image Style="{StaticResource AboutExternalIcon}"/>
+                      </StackPanel>
+                    </Button>
+                    <Button x:Name="FeedbackButton" Style="{StaticResource AboutLink}" AutomationProperties.Name="问题反馈">
+                      <StackPanel Orientation="Horizontal">
+                        <Image Style="{StaticResource AboutLinkIcon}"><Image.Source><DrawingImage><DrawingImage.Drawing>
+                          <GeometryDrawing Pen="{StaticResource AboutLinkPen}" Geometry="M8,6 L6,3 M16,6 L18,3 M8,9 V8 A4,4 0 0 1 16,8 V9 M7,9 H17 V16 A5,5 0 0 1 7,16 Z M12,9 V20 M7,12 H3 M17,12 H21 M7,16 L3,19 M17,16 L21,19"/>
+                        </DrawingImage.Drawing></DrawingImage></Image.Source></Image>
+                        <TextBlock Text="问题反馈" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                        <Image Style="{StaticResource AboutExternalIcon}"/>
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
                 </StackPanel>
               </app:FrostedBorder>
             </StackPanel>

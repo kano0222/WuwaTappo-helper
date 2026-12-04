@@ -1239,6 +1239,7 @@ namespace Tappo {
                         Check(button.ActualWidth+1>=label.DesiredSize.Width+button.Padding.Left+button.Padding.Right,
                             "live translation clipped "+name+" at "+button.ActualWidth+" for text width "+label.DesiredSize.Width);
                     }
+                    SettingsLinkHover(panel,output);
                     nav.SelectedValue="Overview";
                     panel.Render(Path.Combine(output,"dark-English-wallpaper.png"),1000,640);
                     theme.SelectedIndex=1;
@@ -1295,6 +1296,26 @@ namespace Tappo {
             bitmap.Render(visual);
             var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));
             using(var stream=File.Create(path))encoder.Save(stream);
+        }
+        static void SettingsLinkHover(Panel panel,string output) {
+            var urls=new System.Collections.Generic.List<string>();
+            panel.OpenUpdatePage=url=>urls.Add(url);
+            var hover=(DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey",
+                System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null);
+            foreach(var name in new[]{"ProjectHomeButton","ReleasesButton","FeedbackButton"}) {
+                var button=panel.E<Button>(name);
+                var normal=button.Background;
+                button.SetValue(hover,true);
+                try {
+                    panel.Render(Path.Combine(output,name+"-hover.png"));
+                    var row=(Border)button.Template.FindName("LinkSurface",button);
+                    Check(row.ActualWidth==button.ActualWidth&&row.Padding.Left==8&&row.Padding.Right==8&&
+                        !ReferenceEquals(row.Background,normal)&&button.Focusable&&button.ToolTip==null,
+                        "link hover lost hit area, inset or focus access");
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                } finally {button.SetValue(hover,false);}
+            }
+            Check(urls.SequenceEqual(new[]{Updates.ProjectUrl,Updates.ReleasesUrl,Updates.IssuesUrl}),"settings links dispatched the wrong targets");
         }
         static void Render(Panel panel,string output,string name) {
             panel.Render(Path.Combine(output,name+".png"));

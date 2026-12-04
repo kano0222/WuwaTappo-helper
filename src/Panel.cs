@@ -249,14 +249,15 @@ namespace Tappo {
             fullMinimum=new Size(Window.MinWidth,Window.MinHeight);
             fullSize=new Size(Window.Width,Window.Height);
             E<Border>("RootSurface").SizeChanged+=(s,e)=>LayoutNavigation(e.NewSize.Width);
-            using(var image=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("helper.ico"))
-                E<Image>("AppIcon").Source=BitmapFrame.Create(image,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
+            UpdateTitleIcon(VisualTreeHelper.GetDpi(Window));
             BindCloseBehavior();
             BindPages();
             Window.SourceInitialized+=(s,e)=>{
                 HwndSource.FromHwnd(new WindowInteropHelper(Window).Handle).AddHook(ResizeHitTest);
+                UpdateTitleIcon(VisualTreeHelper.GetDpi(Window));
             };
             Window.DpiChanged+=(s,e)=>{
+                UpdateTitleIcon(e.NewDpi);
                 Window.Dispatcher.BeginInvoke(new Action(FitCurrentMonitor));
             };
              if(!preview) {
@@ -332,6 +333,7 @@ namespace Tappo {
             E<Button>("UpdateButton").Click+=async(s,e)=>await UpdateAction();
             E<Button>("MiniUpdateButton").Click+=async(s,e)=>await UpdateAction();
             E<Button>("ProjectHomeButton").Click+=(s,e)=>OpenProjectLink(Updates.ProjectUrl);
+            E<Button>("ReleasesButton").Click+=(s,e)=>OpenProjectLink(Updates.ReleasesUrl);
             E<Button>("FeedbackButton").Click+=(s,e)=>OpenProjectLink(Updates.IssuesUrl);
             E<Button>("ExportDiagnosticsButton").Click+=async(s,e)=>await ExportLogs();
             foreach(var name in new[]{"TitleGrip","MiniTitleGrip"})
@@ -362,6 +364,15 @@ namespace Tappo {
             var path=managed?Instances.SavedPath(active.store.Root):preview?null:Platform.Discover(store);SetPath(path);
             if(ReadMiniView())ApplyView(true);
             Refresh();
+        }
+        void UpdateTitleIcon(DpiScale dpi) {
+            var image=E<Image>("AppIcon");
+            var pixels=(int)Math.Ceiling(image.Width*dpi.DpiScaleX);
+            using(var stream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("helper.ico")) {
+                var decoder=new IconBitmapDecoder(stream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
+                var frames=decoder.Frames.OrderBy(frame=>frame.PixelWidth);
+                image.Source=frames.FirstOrDefault(frame=>frame.PixelWidth>=pixels)??frames.Last();
+            }
         }
         void BindAppearance() {
             var themeSelect=E<ComboBox>("ThemeSelect");
@@ -1046,6 +1057,7 @@ namespace Tappo {
                     E<Button>("NavigationMenu").Focus();
                 }
             };
+            E<Button>("TitleSettingsButton").Click+=(s,e)=>navigation.SelectedValue="GlobalSettingsPage";
             E<Button>("RecordDetails").Click+=(s,e)=>{
                 navigation.SelectedValue=tabs.SelectedValue;
                 ((ListBoxItem)navigation.SelectedItem).Focus();
@@ -1611,9 +1623,15 @@ namespace Tappo {
             var toggle=E<CheckBox>("StartupCheckBox");toggle.IsChecked=startupEnabled;toggle.IsEnabled=error==null;
             if(TrayStartup!=null) {TrayStartup.Checked=startupEnabled;TrayStartup.Enabled=error==null;}
         }
-        string updateCaption,miniUpdateCaption;
+        string updateCaption,miniUpdateCaption,updateCheckResult;
+        void ShowUpdateCheckResult(string result) {
+            updateCheckResult=result;
+            Text("UpdateCheckResult",result);
+            E<TextBlock>("UpdateCheckResult").Visibility=string.IsNullOrEmpty(result)?Visibility.Collapsed:Visibility.Visible;
+        }
         void UpdateCaption(string text,string miniText=null) {
             updateCaption=text;miniUpdateCaption=miniText;
+            ShowUpdateCheckResult(updateCheckResult);
             var button=E<Button>("UpdateButton");button.Content=UiText.Display(text);
             E<Button>("MiniUpdateButton").Content=E<TextBlock>("VersionLabel").Text+" · "+UiText.Display(miniText??text);
             button.ToolTip=updateStage==null?null:UiText.Get("更新会重启助手主窗口，桌宠保留。双服后台按“自动运行”设置启动。");
@@ -1655,17 +1673,19 @@ namespace Tappo {
         internal async Task CheckForUpdates() {
             if(checkingUpdates||downloadingUpdate||launchingUpdate||updateStage!=null||disposed)return;
             checkingUpdates=true;nextUpdateCheck=RuntimeStore.Now+6*60*60*1000L;
-            var button=E<Button>("UpdateButton");button.IsEnabled=false;UpdateCaption("检查中…");
+            var button=E<Button>("UpdateButton");button.IsEnabled=false;ShowUpdateCheckResult(null);UpdateCaption("检查中…");
             try {
                 var result=await UpdateCheck(updateCancellation.Token);
                 if(disposed)return;
                 update=result;button.Tag=result.available?"update":null;
+                ShowUpdateCheckResult(result.available?"发现新版 v"+result.version:"已是最新");
                 UpdateCaption(result.available?"下载新版":"检查更新",result.available?null:"已是最新");
             } catch {
                 if(disposed)return;
                 if(update!=null&&update.available)update=null;
                 button.Tag=null;
                 nextUpdateCheck=RuntimeStore.Now+15*60*1000L;
+                ShowUpdateCheckResult("无法检查更新");
                 UpdateCaption("检查更新",update==null?null:"已是最新");
             } finally {
                 checkingUpdates=false;

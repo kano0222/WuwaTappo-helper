@@ -13,6 +13,7 @@ namespace Tappo {
     internal static class Updates {
         internal const string ProjectUrl="https://github.com/kano0222/WuwaTappo-helper";
         internal const string IssuesUrl=ProjectUrl+"/issues";
+        internal const string ReleasesUrl=ProjectUrl+"/releases";
         internal const string LatestUrl="https://api.github.com/repos/kano0222/WuwaTappo-helper/releases/latest";
         internal static string CurrentVersion {get{return Assembly.GetExecutingAssembly().GetName().Version.ToString(3);}}
         internal static string BuildVersion {

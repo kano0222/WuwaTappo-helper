@@ -1034,21 +1034,30 @@ namespace Tappo {
                 panel.SetPath(@"C:\WuwaTappo\WuwaTappo.exe");
                 store.Log("started");store.Log("claim-confirmed",new {side="right"});store.Log("boost-confirmed",new {delta=100});
                 var previewActivities=File.ReadAllText(store.FilePath("events.jsonl"));
-                panel.E<ListBox>("Navigation").SelectedValue="GlobalSettingsPage";
+                var shortcut=panel.E<Button>("TitleSettingsButton");
+                shortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(panel.E<ListBoxItem>("GlobalSettingsNav").IsSelected&&shortcut.ToolTip==null&&shortcut.IsTabStop,
+                    "title shortcut did not select the existing settings entry or has incorrect affordances");
                 var versionLabel="v"+Updates.DisplayVersion;
                 Check(panel.E<TextBlock>("VersionLabel").Text==versionLabel&&panel.E<Button>("UpdateButton").Content.ToString()=="检查更新","version and check action were not split");
+                var resultLabel=panel.E<TextBlock>("UpdateCheckResult");
+                Check(resultLabel.Visibility==Visibility.Collapsed,"update result was shown before a check");
+                RenderAboutLinks(panel);
                 panel.UpdateCheck=token=>Task.FromResult(new UpdateInfo {version="0.1.1",available=false});
                 panel.CheckForUpdates().GetAwaiter().GetResult();
                 Check(panel.E<Button>("UpdateButton").Content.ToString()=="检查更新"&&
                     panel.E<Button>("MiniUpdateButton").Content.ToString()==versionLabel+" · 已是最新","up-to-date UI lost the check action or changed the Mini caption");
                 Check(panel.E<TextBlock>("VersionLabel").Text==versionLabel,"up-to-date UI missing local version");
+                Check(resultLabel.Visibility==Visibility.Visible&&resultLabel.Text=="已是最新","successful check did not show its result");
                 Check(panel.E<Button>("UpdateButton").ToolTip==null,"normal update retains a tooltip");
                 panel.UpdateCheck=token=>{throw new IOException("offline");};
                 panel.CheckForUpdates().GetAwaiter().GetResult();
+                Check(resultLabel.Text=="无法检查更新","failed check did not report its actual result");
                 Check(panel.E<Button>("UpdateButton").Content.ToString()=="检查更新"&&
                     panel.E<Button>("MiniUpdateButton").Content.ToString()==versionLabel+" · 已是最新","failed refresh changed the check action or lost the last confirmed Mini caption");
                 panel.UpdateCheck=token=>Task.FromResult(new UpdateInfo {version="0.1.17",available=true,url="https://github.com/kano0222/WuwaTappo-helper/releases/tag/v0.1.17"});
                 panel.CheckForUpdates().GetAwaiter().GetResult();string opened=null;panel.OpenUpdatePage=url=>opened=url;
+                Check(resultLabel.Text=="发现新版 v0.1.17","available release version was not shown");
                 panel.Render(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews","update-available.png"),820,660);
                 RenderUpdateState(panel,"update-available");
                 var updateButton=panel.E<Button>("UpdateButton");var position=updateButton.TranslatePoint(new Point(),panel.E<Border>("RootSurface"));
@@ -1114,23 +1123,52 @@ namespace Tappo {
                 Check(!store.Exists("control.json"),"download or launch directly mutated automation");
             }
         }
+        static void RenderAboutLinks(Panel panel) {
+            var themes=panel.E<ComboBox>("ThemeSelect");var languages=panel.E<ComboBox>("LanguageSelect");
+            var shortcut=panel.E<Button>("TitleSettingsButton");
+            var links=panel.E<StackPanel>("AboutLinks");
+            foreach(var theme in themes.Items.Cast<ComboBoxItem>()) {
+                themes.SelectedItem=theme;
+                foreach(var language in languages.Items.Cast<ComboBoxItem>()) {
+                    languages.SelectedItem=language;
+                    var suffix=theme.Tag+"-"+language.Tag;
+                    panel.Render(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews","about-links-"+suffix+".png"),760,560);
+                    Check(System.Windows.Automation.AutomationProperties.GetName(shortcut)==((string)language.Tag=="en"?"Settings":"全局设置"),
+                        "title shortcut name did not follow language: "+suffix);
+                    double? previousEnd=null;
+                    foreach(Button link in links.Children) {
+                        var content=(StackPanel)link.Content;
+                        var icon=(Image)content.Children[0];var external=(Image)content.Children[2];
+                        var x=content.TranslatePoint(new Point(),links).X;
+                        Check(link.ToolTip==null&&(!previousEnd.HasValue||Math.Abs(x-previousEnd.Value-26)<=1),
+                            "about links have incorrect spacing or tooltip: "+suffix);
+                        previousEnd=x+content.ActualWidth;
+                        var pen=((System.Windows.Media.GeometryDrawing)((System.Windows.Media.DrawingImage)icon.Source).Drawing).Pen;
+                        var externalPen=((System.Windows.Media.GeometryDrawing)((System.Windows.Media.DrawingImage)external.Source).Drawing).Pen;
+                        Check(Equals(pen.Brush,panel.Window.FindResource("Ink"))&&Equals(externalPen.Brush,panel.Window.FindResource("Muted")),
+                            "about link icon colors did not follow theme: "+suffix);
+                    }
+                }
+            }
+            languages.SelectedIndex=0;themes.SelectedIndex=0;
+        }
         static void RenderUpdateState(Panel panel,string name) {
             foreach(var size in new[]{new Size(960,900),new Size(820,660)}) {
                 var suffix=size.Width==960?"-full":"-minimum";
                 panel.Render(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews",name+suffix+".png"),(int)size.Width,(int)size.Height);
-                var button=panel.E<Button>("UpdateButton");var feedback=panel.E<Button>("FeedbackButton");var surface=panel.E<Border>("RootSurface");
-                var position=button.TranslatePoint(new Point(),surface);var other=feedback.TranslatePoint(new Point(),surface);
+                var button=panel.E<Button>("UpdateButton");var links=panel.E<StackPanel>("AboutLinks");var surface=panel.E<Border>("RootSurface");
+                var position=button.TranslatePoint(new Point(),surface);var other=links.TranslatePoint(new Point(),surface);
                 var column=panel.E<StackPanel>("GlobalSettingsColumn");
                 var version=panel.E<TextBlock>("VersionLabel");
-                var versionPosition=version.TranslatePoint(new Point(0,version.ActualHeight/2),surface);
-                Check(column.ActualWidth>=424&&column.ActualWidth<=720&&button.ActualWidth>=90&&button.ActualHeight>=28&&feedback.ActualWidth>=380&&
+                var versionPosition=version.TranslatePoint(new Point(version.ActualWidth,version.ActualHeight/2),surface);
+                Check(column.ActualWidth>=424&&column.ActualWidth<=720&&button.ActualWidth>=90&&button.ActualHeight>=28&&links.Children.Count==3&&
                     other.Y>=position.Y+button.ActualHeight,"settings card or action rows lost their layout: "+name);
-                Check(versionPosition.X<position.X&&Math.Abs(versionPosition.Y-(position.Y+button.ActualHeight/2))<=1&&
+                Check(Math.Abs(versionPosition.X-(position.X+button.ActualWidth))<=1&&versionPosition.Y<position.Y&&
                     version.Text=="v"+Updates.DisplayVersion&&
                     panel.E<Button>("MiniUpdateButton").Content.ToString()==version.Text+" · "+button.Content&&
                     (button.Content.ToString()=="重启更新"?button.ToolTip!=null:button.ToolTip==null),"version alignment, Mini caption or update tooltip changed");
                 Check(position.X>=0&&position.X+button.ActualWidth<=size.Width-20&&other.X>=0&&
-                    other.X+feedback.ActualWidth<=size.Width-20&&other.Y+feedback.ActualHeight<=size.Height,"update or feedback control overflow: "+name);
+                    other.X+links.ActualWidth<=size.Width-20&&other.Y+links.ActualHeight<=size.Height,"update or link controls overflow: "+name);
                 var text=new TextBlock {Text=button.Content.ToString(),FontFamily=button.FontFamily,FontSize=button.FontSize,FontWeight=button.FontWeight};text.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
                 Check(text.DesiredSize.Width<=button.ActualWidth-button.Padding.Left-button.Padding.Right-button.BorderThickness.Left-button.BorderThickness.Right+0.01,"update label clipped: "+name);
                 Check(button.Opacity==1,"update progress text faded: "+name);
