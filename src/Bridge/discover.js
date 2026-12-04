@@ -51,6 +51,8 @@ function inspectModule(m, source = '') {
     openChest: unique(fn('openChest', /^function openChest\((\w+)\)\{return \w+\.post\("api\/frontend\/chests\/open",\{place:\1\.place,click_num:\1\.click_num\},\{\}\)\}$/), '宝箱领取接口'),
     decode: unique(fn('unwrapApiData', /Number\(\w+\?\.code\).*Number\.isFinite.*isApiSuccess.*\.data\?\?\w+\.result/s), '响应解码')
   };
+  const localeKey=source.slice(source.lastIndexOf('export{')).match(/\bi18n as (\w+)\b/)?.[1];
+  exports.locale=localeKey&&typeof m[localeKey]?.global?.locale?.value==='string'?localeKey:'';
   exports.chestHost='';exports.chestCookie='';exports.chestToast='';exports.chestRenew='';
   if (source.includes('function showApiErrorToast(')) {
     const domestic=domesticEnvironment || m[exports.environment]==='cn-cn-prod';

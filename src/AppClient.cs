@@ -289,8 +289,13 @@ namespace Tappo {
             await capabilities.Ensure().ConfigureAwait(false);
             NativeCooldownScript[] scripts;
             NativeCooldownScripts.TryGetValue(Profile.version,out scripts);
-            var read=scripts!=null&&debugAddress!=null?
-                "const state=snapshot();try{state.nativeCooldownProbe=beginNativeCooldown("+Json.Encode(cooldownOwner)+")}catch{}return state;":"return snapshot();";
+            var read="const state=snapshot();";
+            string locale;
+            if(Profile.exports.TryGetValue("locale",out locale)&&!string.IsNullOrEmpty(locale))
+                read+="try{state.petLocale=m["+Json.Encode(locale)+"]?.global?.locale?.value??null}catch{}";
+            if(scripts!=null&&debugAddress!=null)
+                read+="try{state.nativeCooldownProbe=beginNativeCooldown("+Json.Encode(cooldownOwner)+")}catch{}";
+            read+="return state;";
             var state=Json.Convert<Snapshot>(await Evaluate("(async()=>{"+StateSource()+read+"})()").ConfigureAwait(false));
             if(scripts!=null&&!string.IsNullOrEmpty(state.nativeCooldownProbe))InstallNativeCooldown(state.nativeCooldownProbe,scripts);
             state.appVersion=Profile.version;return state;

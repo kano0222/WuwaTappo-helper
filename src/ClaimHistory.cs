@@ -7,20 +7,27 @@ namespace Tappo {
         public string operationId;
         public long receivedAt;
         public RewardDetails reward;
-        internal static ClaimEntry FromReceipt(string operationId,long? receivedAt,RewardDetails reward) {
-            return new ClaimEntry {operationId=operationId,
+        public string source;
+        internal bool IsChest {get{return string.IsNullOrEmpty(source)||source=="chest";}}
+        internal static ClaimEntry FromReceipt(string operationId,long? receivedAt,RewardDetails reward,long assetId=0) {
+            return new ClaimEntry {operationId=operationId,source="chest",
                 receivedAt=receivedAt>0&&receivedAt<=253402300799999L?receivedAt.Value:0,
-                reward=reward!=null&&reward.HasResource?new RewardDetails {
-                    assetName=reward.assetName,assetType=reward.assetType,rarity=reward.HasRarity?reward.rarity:null}:null};
+                reward=assetId>0||reward!=null&&reward.HasIdentity?new RewardDetails {
+                    assetId=assetId>0?assetId:reward.assetId,
+                    assetName=reward!=null&&reward.HasResource?reward.assetName:null,
+                    assetType=reward!=null&&reward.HasResource?reward.assetType:null,
+                    rarity=reward!=null&&reward.HasRarity?reward.rarity:null}:null};
         }
     }
     internal sealed class ClaimHistory {
         internal sealed class Ledger {
             public string[] operations;
             public ClaimEntry[] receipts;
+            internal int ChestTotal {get{return operations.Length-(receipts??new ClaimEntry[0]).Count(entry=>!entry.IsChest);}}
         }
         readonly RuntimeStore store;
         readonly string file;
+        internal string FullPath {get{return store.FilePath(file);}}
         public ClaimHistory(RuntimeStore store,string appPath) {
             this.store=store.BaseRoot==store.Root?store:new RuntimeStore(store.BaseRoot);
             file=FileName(store,appPath);
@@ -51,13 +58,15 @@ namespace Tappo {
             }
             return ledger;
         }
-        public int Total {get {return Read().operations.Length;}}
+        public int Total {get {return Read().ChestTotal;}}
         // The worker owns the instance lock. Save before clearing pending.json so recovery is idempotent.
         public void Record(string operationId) {Record(ClaimEntry.FromReceipt(operationId,null,null));}
         internal void Record(params ClaimEntry[] entries) {
             var ledger=Read();
             var known=new HashSet<string>(ledger.operations);
             if(entries.Any(entry=>string.IsNullOrEmpty(entry.operationId)))throw new InvalidOperationException("领取记录缺少操作标识。");
+            if(entries.Any(entry=>!entry.IsChest&&(entry.receivedAt<=0||entry.receivedAt>253402300799999L)))
+                throw new InvalidOperationException("收获记录缺少有效时间。");
             var added=entries.Where(entry=>known.Add(entry.operationId)).ToArray();
             if(added.Length==0)return;
             ledger.operations=ledger.operations.Concat(added.Select(entry=>entry.operationId)).ToArray();

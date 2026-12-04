@@ -27,15 +27,18 @@ namespace Tappo {
     }
     internal class RewardDetails {
         public string assetName,assetType,rarity;
+        public long assetId;
+        internal bool HasIdentity {get{return assetId>0||HasResource;}}
         internal bool HasResource {get {return !string.IsNullOrWhiteSpace(assetName)&&assetName.Length<=200&&
             !string.IsNullOrWhiteSpace(assetType)&&assetType.Length<=100;}}
         internal bool HasRarity {get {return !string.IsNullOrWhiteSpace(rarity)&&rarity.Length<=50;}}
         internal bool Complete {get {return HasResource&&HasRarity;}}
     }
     internal sealed class RewardReceipt : RewardDetails {
-        public long assetId,quantityBefore,quantityAfter;
+        public long quantityBefore,quantityAfter;
     }
     internal sealed class Snapshot {
+        public string petLocale;
         public string appVersion;
         public string accountKey, operationId, outcome, failureStage, errorType, waitReason, environment;
         public int httpStatus, retryAfterMs, requiredRetryAfterMs;
@@ -72,6 +75,7 @@ namespace Tappo {
     }
     internal sealed class ChestTimes { public long? updatedAt, left, right; public string error; }
     internal sealed class Status {
+        public string petLocale;
         public RuntimeIdentity identity;
         public string commandId;
         public int reserveTarget=2000,clickerRate=100;

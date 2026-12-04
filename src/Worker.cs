@@ -202,7 +202,7 @@ namespace Tappo {
                 var reward=after.reward.HasResource?after.reward:journal.claimReceipt==null?null:journal.claimReceipt.reward;
                 store.Log("claim-confirmed",new {side=action.side,operationId=journal.id,receivedAt,recovered=recovery,before=before,after=after,serverBefore=journal.server,serverAfter=serverAfter,journal.clickNum});
                 new ClaimHistory(store,Instances.SavedPath(store.Root)).Record(
-                    ClaimEntry.FromReceipt(journal.id,receivedAt,reward));
+                    ClaimEntry.FromReceipt(journal.id,receivedAt,reward,after.reward.assetId));
                 store.ClearPending();Status.state=after;Status.claimsThisRun++;Status.fault=null;Status.recovering=false;claimRejections=0;ResetRetry();
                 AcceptServer(serverAfter);Publish("领取已确认");return;
             }
@@ -265,7 +265,7 @@ namespace Tappo {
             RewardDetails reward;
             if(result.rewards==null||!result.rewards.TryGetValue(slot.id,out reward)||reward==null||!reward.HasResource)
                 reward=slot.reward;
-            return ClaimEntry.FromReceipt(slot.id,slot.receivedAt,reward);
+            return ClaimEntry.FromReceipt(slot.id,slot.receivedAt,reward,slot.assetId);
         }
         bool PairAccount(Journal journal,PairResult result) {
             return result!=null&&result.operationId==journal.id&&journal.before!=null&&journal.server!=null&&
@@ -531,6 +531,8 @@ namespace Tappo {
                             if(retryCommand!=null)await ReadVersion().ConfigureAwait(false);
                             var previousAccount=Status.state==null?null:Status.state.accountKey;
                             Status.state=await ReadSnapshot().ConfigureAwait(false);
+                            if(!string.IsNullOrEmpty(Status.state.petLocale)&&Status.state.petLocale.Length<=8)
+                                Status.petLocale=Status.state.petLocale;
                             if(previousAccount!=Status.state.accountKey) {lastClaimBlock=null;lastClaimTiming=null;}
                             var canQuery=Status.state.loggedIn&&!Status.state.locked;
                             if(!canQuery||previousAccount!=Status.state.accountKey) {clock.Reset();serverCache=null;}
