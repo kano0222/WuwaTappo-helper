@@ -11,7 +11,7 @@ Windows 上的 Wuwa Tappo 第三方后台助手，支持国服与国际服，可
 
 ## 下载与首次启动
 
-**下载版本。** [v0.3.2](https://github.com/kano0222/WuwaTappo-helper/releases/tag/v0.3.2) 是当前稳定版。本文展示 v0.3.3-beta.1 的功能。要体验测试版，请从 [Releases](https://github.com/kano0222/WuwaTappo-helper/releases) 选择标为 Pre-release 的 v0.3.3-beta.1 手动下载。
+**下载版本。** [v0.3.2](https://github.com/kano0222/WuwaTappo-helper/releases/tag/v0.3.2) 是当前稳定版。本文展示 [v0.3.3-beta.2](https://github.com/kano0222/WuwaTappo-helper/releases/tag/v0.3.3-beta.2) 的功能。测试版需手动下载，助手内的「检查更新」只提供正式版本。
 
 1. 在 Windows 10 22H2 或 Windows 11（64 位，.NET Framework 4.8）上安装并登录桌宠。下载所选版本的 `WuwaTappoHelper-win-x64.zip`，解压到当前用户可写的目录。
 2. 双击 `WuwaTappoHelper.exe`。助手会依次检查已保存的位置、正在运行的桌宠和已知安装位置。自动查找失败时，用总览的“选择程序”指定 `WuwaTappo.exe`。

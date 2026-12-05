@@ -1,5 +1,44 @@
 # 更新日志
 
+## [0.3.3-beta.2] - 2026-12-05
+
+<!-- release-only -->
+这是相对 v0.3.3-beta.1 的第二个公开测试版。v0.3.2 仍为稳定版。
+<!-- /release-only -->
+
+### 搜索与记录
+
+- 奖励获取记录支持按名称搜索，可与时间筛选同时使用，并覆盖全部分页。
+- 奖励和日志搜索均可一键清空。减少搜索和恢复完整列表时的界面重建，改善输入及清空时的响应。
+
+### 设置与运行总览
+
+- 莉莉成为默认主题，已保存的主题会继续沿用。
+- 自动升阶开关可在未连接桌宠时设置。自动执行仍需连接兼容的桌宠，并保留材料及账号保护。
+- 统一桌宠设置和全局设置的布局，在完整面板显示储备目标和补充速度的有效范围。
+
+### 窗口与更新说明
+
+- 修复窗口失焦后残留的悬停高亮，调整完整面板和 Mini 的窗口控制图标。
+- 启动时的更新内容按功能分组，支持中英文，并沿用主面板的滚动样式。
+
+<!-- en
+### Search and records
+- Search the full reward history by name and combine the search with the date filter.
+- Clear reward and log searches in one click. Reduced list layout work while typing and restoring the full results.
+### Settings and overview
+- Lily is the default theme. Previously saved themes carry over.
+- Set the Automatic Enhance Synthesis preference while the desktop pet is offline. Synthesis still requires a compatible connection and retains material and account safeguards.
+- Aligned the Pet Settings and Global Settings layouts and added the supported reserve and refill rate ranges to the full panel.
+### Windows and release notes
+- Fixed hover highlights lingering after the window loses focus and refined the full panel and Mini window controls.
+- Startup release notes group changes by feature, support both languages, and use the main panel's scrollbar style.
+-->
+
+<!-- release-only -->
+**从 Beta.1 升级。** 手动下载 Windows x64 ZIP，处理待确认操作并退出助手，然后解压覆盖程序文件。保留 `config.local.json` 和整个 `runtime/`，其中包括实例配置、历史和待确认记录。助手内的「检查更新」只提供正式版本。
+<!-- /release-only -->
+
 ## [0.3.3-beta.1] - 2026-12-04
 
 <!-- release-only -->
