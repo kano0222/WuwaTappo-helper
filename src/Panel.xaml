@@ -1003,6 +1003,34 @@
             </Button>
           </StackPanel>
           <Grid Grid.Row="2">
+            <Grid.Resources>
+              <Style x:Key="SettingsScroll" TargetType="ScrollViewer" BasedOn="{StaticResource RecordScroll}">
+                <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Grid}}"/>
+                <Setter Property="MaxWidth" Value="720"/>
+                <Setter Property="HorizontalAlignment" Value="Left"/>
+                <!-- Keep card widths equal when only one page needs the 8 DIP scrollbar. -->
+                <Setter Property="Padding" Value="0,0,8,0"/>
+                <Style.Triggers>
+                  <Trigger Property="ComputedVerticalScrollBarVisibility" Value="Visible">
+                    <Setter Property="Padding" Value="0"/>
+                  </Trigger>
+                </Style.Triggers>
+              </Style>
+              <Style x:Key="SettingsHeading" TargetType="TextBlock" BasedOn="{StaticResource Heading}">
+                <Setter Property="Margin" Value="0,2,0,10"/>
+                <Setter Property="Effect" Value="{DynamicResource WallpaperTitleHalo}"/>
+              </Style>
+              <Style x:Key="SettingsCard" TargetType="Border" BasedOn="{StaticResource OverviewCard}">
+                <Setter Property="Padding" Value="16,10"/>
+              </Style>
+              <Style x:Key="SettingsRow" TargetType="DockPanel">
+                <Setter Property="MinHeight" Value="36"/>
+              </Style>
+              <Style x:Key="SettingsDivider" TargetType="Border">
+                <Setter Property="Height" Value="1"/>
+                <Setter Property="Background" Value="{DynamicResource Line}"/>
+              </Style>
+            </Grid.Resources>
             <Grid x:Name="Overview" Margin="0,13,0,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="40*" MaxWidth="560"/><ColumnDefinition Width="13"/><ColumnDefinition Width="60*"/></Grid.ColumnDefinitions>
               <ScrollViewer x:Name="MainViewport" Style="{StaticResource RecordScroll}" Padding="0" ClipToBounds="True" Focusable="False">
@@ -1450,52 +1478,60 @@
               </Grid>
             </app:FrostedBorder>
           </Grid>
-            <Grid x:Name="SettingsPage" Margin="0,13,0,0" Visibility="Collapsed">
+          <Grid x:Name="SettingsPage" Margin="0,13,0,0" Visibility="Collapsed">
+            <Grid.Resources>
+              <Style x:Key="PetSettingTextGroup" TargetType="StackPanel">
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Margin" Value="0,9,8,9"/>
+              </Style>
+              <Style x:Key="PetSettingDescription" TargetType="TextBlock" BasedOn="{StaticResource SecondaryText}">
+                <Setter Property="Margin" Value="0,6,0,0"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+              </Style>
+            </Grid.Resources>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-            <TextBlock Text="桌宠设置" Style="{StaticResource Heading}" Margin="0,2,0,13" Effect="{DynamicResource WallpaperTitleHalo}"/>
-            <Grid Grid.Row="1" VerticalAlignment="Top">
-              <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="620"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-              <app:FrostedBorder Style="{StaticResource OverviewCard}" VerticalAlignment="Top">
-                <Grid>
-                  <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/><RowDefinition Height="1"/><RowDefinition Height="66"/>
-                    <RowDefinition Height="1"/><RowDefinition Height="54"/>
-                  </Grid.RowDefinitions>
-                  <StackPanel Margin="0,4,0,13">
-                    <TextBlock Text="桌宠程序路径" Foreground="{DynamicResource Ink}" Margin="0,0,0,7"/>
+            <TextBlock Text="桌宠设置" Style="{StaticResource SettingsHeading}"/>
+            <ScrollViewer Grid.Row="1" Style="{StaticResource SettingsScroll}" Focusable="False">
+              <app:FrostedBorder Style="{StaticResource SettingsCard}" VerticalAlignment="Top">
+                <StackPanel>
+                  <StackPanel Margin="0,0,0,10">
+                    <TextBlock Text="桌宠程序路径" Foreground="{DynamicResource Ink}" Margin="0,0,0,8"/>
                     <Button x:Name="BrowseAppButton" Style="{StaticResource PathSelect}" AutomationProperties.Name="选择桌宠程序" ToolTipService.ShowOnDisabled="True">
-                  <Grid>
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="56"/></Grid.ColumnDefinitions>
-                    <TextBlock x:Name="AppPathText" Text="选择桌宠程序" FontSize="11" Foreground="#716557" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
-                    <Border x:Name="ChangePathAction" Grid.Column="1" Width="48" Height="24" Style="{StaticResource PathActionFrame}"
-                            HorizontalAlignment="Right" VerticalAlignment="Center">
-                      <TextBlock Text="更改" FontSize="11" Foreground="#716557" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                  </Grid>
-                </Button>
+                      <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="56"/></Grid.ColumnDefinitions>
+                        <TextBlock x:Name="AppPathText" Text="选择桌宠程序" FontSize="11" Foreground="#716557" VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                        <Border x:Name="ChangePathAction" Grid.Column="1" Width="48" Height="24" Style="{StaticResource PathActionFrame}"
+                                HorizontalAlignment="Right" VerticalAlignment="Center">
+                          <TextBlock Text="更改" FontSize="11" Foreground="#716557" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                      </Grid>
+                    </Button>
                   </StackPanel>
-                  <Border Grid.Row="1" Background="{DynamicResource Line}"/>
-                  <DockPanel Grid.Row="2" LastChildFill="True">
+                  <Border Style="{StaticResource SettingsDivider}"/>
+                  <DockPanel Style="{StaticResource SettingsRow}">
                     <CheckBox x:Name="AutoRunCheckBox" DockPanel.Dock="Right" Template="{StaticResource FooterToggleTemplate}"
-                              Height="32" Cursor="Hand" AutomationProperties.Name="自动运行"/>
-                    <StackPanel VerticalAlignment="Center">
+                              Height="32" VerticalAlignment="Center" Cursor="Hand" AutomationProperties.Name="自动运行"/>
+                    <StackPanel Style="{StaticResource PetSettingTextGroup}">
                       <TextBlock Text="自动运行" Foreground="{DynamicResource Ink}"/>
-                      <TextBlock x:Name="AutoRunDescription" Text="助手启动后运行此实例后台" Style="{StaticResource SecondaryText}" Margin="0,3,0,0"/>
+                      <TextBlock x:Name="AutoRunDescription" Text="助手启动后运行此实例后台" Style="{StaticResource PetSettingDescription}"/>
                     </StackPanel>
                   </DockPanel>
-                  <Border Grid.Row="3" Background="{DynamicResource Line}"/>
-                  <DockPanel Grid.Row="4" LastChildFill="True">
+                  <Border Style="{StaticResource SettingsDivider}"/>
+                  <DockPanel Style="{StaticResource SettingsRow}">
                     <CheckBox x:Name="AutoUpgradeSynthesisCheckBox" DockPanel.Dock="Right" Template="{StaticResource FooterToggleTemplate}"
-                              Height="32" Cursor="Hand" AutomationProperties.Name="自动升阶合成"/>
-                    <TextBlock Text="自动升阶合成" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                              Height="32" VerticalAlignment="Center" Cursor="Hand" AutomationProperties.Name="自动升阶合成"/>
+                    <StackPanel Style="{StaticResource PetSettingTextGroup}">
+                      <TextBlock Text="自动升阶合成" Foreground="{DynamicResource Ink}"/>
+                      <TextBlock x:Name="AutoUpgradeSynthesisDescription" Text="自动使用多余收集物进行升阶，保留每种收集物至少一件"
+                                 Style="{StaticResource PetSettingDescription}"/>
+                    </StackPanel>
                   </DockPanel>
-                </Grid>
+                </StackPanel>
               </app:FrostedBorder>
-            </Grid>
+            </ScrollViewer>
           </Grid>
           <Grid x:Name="GlobalSettingsPage" Margin="0,13,0,0" Visibility="Collapsed">
             <Grid.Resources>
-              <Style x:Key="SettingsRow" TargetType="DockPanel"><Setter Property="Height" Value="36"/></Style>
               <Style x:Key="AboutLink" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
                 <Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="32"/>
                 <Setter Property="Padding" Value="8,0"/>
@@ -1542,11 +1578,10 @@
               </Style>
             </Grid.Resources>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-            <TextBlock Text="全局设置" Style="{StaticResource Heading}" Margin="0,2,0,10" Effect="{DynamicResource WallpaperTitleHalo}"/>
-            <ScrollViewer x:Name="GlobalSettingsScroll" Grid.Row="1" Style="{StaticResource RecordScroll}" VerticalScrollBarVisibility="Auto"
-                          Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Grid}}" MaxWidth="720" HorizontalAlignment="Left">
+            <TextBlock Text="全局设置" Style="{StaticResource SettingsHeading}"/>
+            <ScrollViewer x:Name="GlobalSettingsScroll" Grid.Row="1" Style="{StaticResource SettingsScroll}">
              <StackPanel x:Name="GlobalSettingsColumn">
-              <app:FrostedBorder x:Name="AnnouncementsCard" Visibility="Collapsed" Style="{StaticResource OverviewCard}" Padding="16,10" Margin="0,0,0,8">
+              <app:FrostedBorder x:Name="AnnouncementsCard" Visibility="Collapsed" Style="{StaticResource SettingsCard}" Margin="0,0,0,8">
                 <StackPanel>
                   <TextBlock Text="公告" Style="{StaticResource GroupHeading}"/>
                   <ItemsControl x:Name="AnnouncementItems">
@@ -1563,7 +1598,7 @@
                           Style="{StaticResource ButtonBase}" HorizontalAlignment="Right" Margin="0,8,0,0"/>
                 </StackPanel>
               </app:FrostedBorder>
-              <app:FrostedBorder Style="{StaticResource OverviewCard}" Padding="16,10" Margin="0,0,0,8">
+              <app:FrostedBorder Style="{StaticResource SettingsCard}" Margin="0,0,0,8">
                 <StackPanel>
                   <TextBlock Text="个性化" Style="{StaticResource GroupHeading}" Margin="0,0,0,4"/>
                   <DockPanel Style="{StaticResource SettingsRow}">
@@ -1574,7 +1609,7 @@
                     </ComboBox>
                     <TextBlock Text="界面主题" VerticalAlignment="Center"/>
                   </DockPanel>
-                  <Border Height="1" Background="{DynamicResource Line}"/>
+                  <Border Style="{StaticResource SettingsDivider}"/>
                   <DockPanel Style="{StaticResource SettingsRow}">
                     <ComboBox x:Name="LanguageSelect" DockPanel.Dock="Right" Style="{StaticResource ParameterSelect}" Width="148"
                               Height="28" VerticalAlignment="Center" AutomationProperties.Name="界面语言">
@@ -1582,7 +1617,7 @@
                     </ComboBox>
                     <TextBlock Text="界面语言" VerticalAlignment="Center"/>
                   </DockPanel>
-                  <Border Height="1" Background="{DynamicResource Line}"/>
+                  <Border Style="{StaticResource SettingsDivider}"/>
                   <DockPanel Style="{StaticResource SettingsRow}">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                       <Button x:Name="BackgroundChoose" Style="{StaticResource ButtonBase}" Height="28" Padding="8,0" Content="选择图片"/>
@@ -1591,7 +1626,7 @@
                     <TextBlock Text="自定义背景" VerticalAlignment="Center"/>
                   </DockPanel>
                   <StackPanel x:Name="BackgroundOpacityRow" Visibility="Collapsed">
-                    <Border Height="1" Background="{DynamicResource Line}"/>
+                    <Border Style="{StaticResource SettingsDivider}"/>
                     <DockPanel Style="{StaticResource SettingsRow}">
                       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                         <Slider x:Name="BackgroundOpacity" Style="{StaticResource OpacitySlider}" Minimum="82" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
@@ -1603,7 +1638,7 @@
                   </StackPanel>
                 </StackPanel>
               </app:FrostedBorder>
-              <app:FrostedBorder Style="{StaticResource OverviewCard}" Padding="16,10" Margin="0,0,0,8">
+              <app:FrostedBorder Style="{StaticResource SettingsCard}" Margin="0,0,0,8">
                 <StackPanel>
                   <TextBlock Text="运行偏好" Style="{StaticResource GroupHeading}" Margin="0,0,0,3"/>
                   <DockPanel Style="{StaticResource SettingsRow}">
@@ -1611,7 +1646,7 @@
                               Height="32" VerticalAlignment="Center" Cursor="Hand" AutomationProperties.Name="开机自启"/>
                     <TextBlock Text="开机自启" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
                   </DockPanel>
-                  <Border Height="1" Background="{DynamicResource Line}"/>
+                  <Border Style="{StaticResource SettingsDivider}"/>
                   <DockPanel Style="{StaticResource SettingsRow}">
                     <ComboBox x:Name="CloseBehavior" DockPanel.Dock="Right" Style="{StaticResource ParameterSelect}" Width="148"
                               Height="28" VerticalAlignment="Center" AutomationProperties.Name="关闭窗口时">
@@ -1621,14 +1656,14 @@
                   </DockPanel>
                 </StackPanel>
               </app:FrostedBorder>
-              <app:FrostedBorder Style="{StaticResource OverviewCard}" Padding="16,10">
+              <app:FrostedBorder Style="{StaticResource SettingsCard}">
                 <StackPanel>
                   <TextBlock Text="关于助手" Style="{StaticResource GroupHeading}" Margin="0,0,0,3"/>
                   <DockPanel Style="{StaticResource SettingsRow}">
                     <TextBlock x:Name="VersionLabel" DockPanel.Dock="Right" Style="{StaticResource RecordTimeText}"/>
                     <TextBlock Text="软件版本" VerticalAlignment="Center"/>
                   </DockPanel>
-                  <Border Height="1" Background="{DynamicResource Line}"/>
+                  <Border Style="{StaticResource SettingsDivider}"/>
                   <DockPanel Style="{StaticResource SettingsRow}">
                     <Button x:Name="UpdateButton" DockPanel.Dock="Right" Style="{StaticResource UpdateAction}" Content="检查更新"
                             MinWidth="96" Height="28" VerticalAlignment="Center" Padding="8,0" FontSize="12" Opacity="1"/>
@@ -1636,7 +1671,7 @@
                                Style="{StaticResource RecordTimeText}" Margin="8,0,12,0"/>
                     <TextBlock Text="检查更新" VerticalAlignment="Center"/>
                   </DockPanel>
-                  <Border Height="1" Background="{DynamicResource Line}"/>
+                  <Border Style="{StaticResource SettingsDivider}"/>
                   <StackPanel x:Name="AboutLinks" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
                     <Button x:Name="ProjectHomeButton" Style="{StaticResource AboutLink}" AutomationProperties.Name="仓库">
                       <StackPanel Orientation="Horizontal">

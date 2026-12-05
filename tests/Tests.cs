@@ -1137,6 +1137,9 @@ namespace Tappo {
                     panel.Render(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews","about-links-"+suffix+".png"),760,560);
                     Check(System.Windows.Automation.AutomationProperties.GetName(shortcut)==((string)language.Tag=="en"?"Settings":"全局设置"),
                         "title shortcut name did not follow language: "+suffix);
+                    var cardContent=(FrameworkElement)links.Parent;
+                    Check(Math.Abs(links.TranslatePoint(new Point(links.ActualWidth/2,0),cardContent).X-cardContent.ActualWidth/2)<=1,
+                        "about links are not centered within the card: "+suffix);
                     double? previousEnd=null;
                     foreach(Button link in links.Children) {
                         var content=(StackPanel)link.Content;
@@ -1147,6 +1150,8 @@ namespace Tappo {
                         previousEnd=x+content.ActualWidth;
                         var pen=((System.Windows.Media.GeometryDrawing)((System.Windows.Media.DrawingImage)icon.Source).Drawing).Pen;
                         var externalPen=((System.Windows.Media.GeometryDrawing)((System.Windows.Media.DrawingImage)external.Source).Drawing).Pen;
+                        Check(icon.Width==16&&icon.Height==16&&external.Width==12&&external.Height==12&&
+                            pen.Thickness==2&&externalPen.Thickness==1.7,"about link icon dimensions changed: "+suffix);
                         Check(Equals(pen.Brush,panel.Window.FindResource("Ink"))&&Equals(externalPen.Brush,panel.Window.FindResource("Muted")),
                             "about link icon colors did not follow theme: "+suffix);
                     }
