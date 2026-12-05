@@ -61,6 +61,8 @@
 次	clicks
 次数补充	Click refill
 每箱消耗 1,000 次	1,000 clicks per chest
+储备：{0}–{1}	Reserve: {0}–{1}
+速度：{0}–{1}	Rate: {0}–{1}
 添加实例	Add instance
 确认	Confirm
 确认并继续	Confirm and continue

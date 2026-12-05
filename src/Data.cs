@@ -95,9 +95,9 @@ namespace Tappo {
         public bool autoRun,autoUpgradeSynthesis;
         public int reserveTarget=2000,clickerRate=100;
         public int bruteReserveTarget=2000,bruteRate=100;
-        public const int MaxBruteTarget=99999999,MaxBruteRate=2000;
-        public static bool ValidBruteTarget(int value) {return value>=1000&&value<=MaxBruteTarget;}
-        public static bool ValidBruteRate(int value) {return value>=1&&value<=MaxBruteRate;}
+        public const int MinBruteTarget=1000,MaxBruteTarget=99999999,MinBruteRate=1,MaxBruteRate=2000;
+        public static bool ValidBruteTarget(int value) {return value>=MinBruteTarget&&value<=MaxBruteTarget;}
+        public static bool ValidBruteRate(int value) {return value>=MinBruteRate&&value<=MaxBruteRate;}
         public static readonly int[] ReserveTargets={2000,5000,10000,20000,50000},ClickerRates={100,500,1000};
         public void Validate() {
             if(mode==UnifiedMode) {

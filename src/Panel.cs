@@ -273,6 +273,7 @@ namespace Tappo {
             E<CheckBox>("AutoRunCheckBox").IsChecked=autoRun;
             E<ComboBox>("ReserveTarget").ItemsSource=Preference.ReserveTargets.Select(v=>new ComboBoxItem {Content=v.ToString("N0"),Tag=v}).ToArray();
             E<ComboBox>("ClickerRate").ItemsSource=Preference.ClickerRates.Select(v=>new ComboBoxItem {Content=v.ToString("N0"),Tag=v}).ToArray();
+            ShowReplenishmentRange();
             RestoreSelection();
             BindParameters("ReserveTarget");
             BindParameters("ClickerRate");
@@ -418,6 +419,7 @@ namespace Tappo {
             UpdateTrayAppearance();
             if(languageChanged) {
                 UpdateCaption(updateCaption);
+                ShowReplenishmentRange();
                 RenderAnnouncements();
                 ShowPageNotice();
                 var follow=E<Button>("FollowLog");
@@ -1029,7 +1031,6 @@ namespace Tappo {
             var sidebar=E<Border>("Sidebar");
             var expanded=full||navigationOpen;
             E<ColumnDefinition>("NavigationColumn").Width=new GridLength(full?152:icons?56:0);
-            E<ColumnDefinition>("ParameterLabelColumn").Width=new GridLength(width<775?108:120);
             E<Button>("NavigationMenu").Visibility=full?Visibility.Collapsed:Visibility.Visible;
             Grid.SetColumnSpan(sidebar,navigationOpen?2:1);
             sidebar.Width=expanded?152:56;
@@ -1182,6 +1183,12 @@ namespace Tappo {
                 if(followLog&&query.Length==0&&E<Border>("ActivityPage").IsVisible)viewport.ScrollToEnd();
                 else viewport.ScrollToVerticalOffset(offset);
             }
+        }
+        void ShowReplenishmentRange() {
+            E<TextBlock>("ReplenishmentReserveCaption").Text=UiText.Format("储备：{0}–{1}",
+                Preference.MinBruteTarget.ToString("N0"),Preference.MaxBruteTarget.ToString("N0"));
+            E<TextBlock>("ReplenishmentRateCaption").Text=UiText.Format("速度：{0}–{1}",
+                Preference.MinBruteRate.ToString("N0"),Preference.MaxBruteRate.ToString("N0"));
         }
         void ShowPageNotice() {
             var text=E<TextBlock>("PageNotice");

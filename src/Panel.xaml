@@ -432,6 +432,10 @@
       <Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/>
       <Setter Property="Padding" Value="0,0,0,4"/>
     </Style>
+      <Style x:Key="OverviewCaption" TargetType="TextBlock">
+        <Setter Property="Margin" Value="0,8,0,0"/>
+        <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+      </Style>
       <Style x:Key="OverviewCard" TargetType="Border" BasedOn="{StaticResource Card}">
         <Setter Property="Padding" Value="17,14"/>
       </Style>
@@ -1088,7 +1092,7 @@
                   <Border x:Name="RightTrack" Height="6" Background="#EFEAE1" CornerRadius="3" ClipToBounds="True"><Border x:Name="RightFill" Background="{DynamicResource AccentProgress}" HorizontalAlignment="Left" Width="0" CornerRadius="3"/></Border>
                 </StackPanel>
               </Grid>
-              <TextBlock x:Name="ChestCostCaption" Text="每箱消耗 1,000 次" Margin="0,8,0,0" Foreground="{DynamicResource Muted}"/>
+              <TextBlock x:Name="ChestCostCaption" Text="每箱消耗 1,000 次" Style="{StaticResource OverviewCaption}"/>
             </StackPanel>
           </app:FrostedBorder>
           </Border>
@@ -1096,21 +1100,27 @@
               <StackPanel>
                 <TextBlock Text="次数补充" Style="{StaticResource Heading}" Margin="0,0,0,9"/>
                 <Grid>
-                  <Grid.ColumnDefinitions><ColumnDefinition x:Name="ParameterLabelColumn" Width="122"/><ColumnDefinition Width="*" MaxWidth="156"/></Grid.ColumnDefinitions>
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                    <!-- The editors take the remaining width before the gap expands. -->
+                    <ColumnDefinition Width="100*" MaxWidth="148"/>
+                  </Grid.ColumnDefinitions>
                   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="7"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                  <Label x:Name="ReserveLabel" Content="储备目标（次）" Target="{Binding ElementName=ReserveTarget}" Padding="0" VerticalAlignment="Center" Foreground="#716557" FontSize="12"/>
-                  <Border x:Name="FullTargetHost" Grid.Column="1">
+                  <Label x:Name="ReserveLabel" Content="储备目标（次）" Target="{Binding ElementName=ReserveTarget}" Padding="0" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="#716557" FontSize="12"/>
+                  <Border x:Name="FullTargetHost" Grid.Column="2">
                   <Grid x:Name="TargetEditor" Height="36">
                     <ComboBox x:Name="ReserveTarget" Style="{StaticResource EditableParameter}" VerticalContentAlignment="Center" AutomationProperties.Name="储备目标"/>
                   </Grid>
                   </Border>
-                  <Label x:Name="SpeedLabel" Content="补充速度（次/秒）" Target="{Binding ElementName=ClickerRate}" Padding="0" Grid.Row="2" VerticalAlignment="Center" Foreground="#716557" FontSize="12"/>
-                  <Border x:Name="FullSpeedHost" Grid.Row="2" Grid.Column="1">
+                  <Label x:Name="SpeedLabel" Content="补充速度（次/秒）" Target="{Binding ElementName=ClickerRate}" Padding="0" Margin="0,0,10,0" Grid.Row="2" VerticalAlignment="Center" Foreground="#716557" FontSize="12"/>
+                  <Border x:Name="FullSpeedHost" Grid.Row="2" Grid.Column="2">
                   <Grid x:Name="SpeedEditor" Height="36">
                     <ComboBox x:Name="ClickerRate" Style="{StaticResource EditableParameter}" VerticalContentAlignment="Center" AutomationProperties.Name="补充速度"/>
                   </Grid>
                   </Border>
                 </Grid>
+                <TextBlock x:Name="ReplenishmentReserveCaption" Style="{StaticResource OverviewCaption}" TextWrapping="Wrap"/>
+                <TextBlock x:Name="ReplenishmentRateCaption" Style="{StaticResource OverviewCaption}" Margin="0,4,0,0" TextWrapping="Wrap"/>
               </StackPanel>
             </app:FrostedBorder>
                 </Grid>
