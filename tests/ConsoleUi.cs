@@ -417,8 +417,7 @@ namespace Tappo {
                 var snapshot=Tests.State();
                 snapshot.available=target==cn?2222:4444;
                 target.Write("status.json",new Status {running=true,paused=target==international,pid=Process.GetCurrentProcess().Id,
-                    identity=RuntimeIdentity.Create(target,"worker"),at=DateTimeOffset.UtcNow.ToString("o"),state=snapshot,
-                    supportsAutoUpgradeSynthesis=true});
+                    identity=RuntimeIdentity.Create(target,"worker"),at=DateTimeOffset.UtcNow.ToString("o"),state=snapshot});
             }
             cn.Write("managed-instances.json",new[]{new Instances.ManagedEntry {id="",name="默认"},new Instances.ManagedEntry {id=id,name="实例 2"}});
             using(var cnGuard=WorkerOwnership.Acquire(cn))
@@ -435,7 +434,7 @@ namespace Tappo {
                 Check((string)navigation.SelectedValue=="SettingsPage"&&panel.E<TextBlock>("AppPathText").Text.Contains("global"),"switch changed page or used wrong path");
                 Check(panel.E<ComboBox>("ReserveTarget").SelectedIndex==2,"international preference not loaded");
                 var upgrade=panel.E<CheckBox>("AutoUpgradeSynthesisCheckBox");
-                Check(upgrade.IsEnabled&&upgrade.IsChecked==false,"supported Global client did not offer a default-off upgrade setting");
+                Check(upgrade.IsEnabled&&upgrade.IsChecked==false,"Global instance did not offer a default-off upgrade preference");
                 Check(panel.E<ItemsControl>("HarvestRecords").Items.Count==0&&panel.E<TextBlock>("TotalValue").Text=="0",
                     "instance switch exposed another ledger");
                 panel.E<ListBoxItem>("GlobalSettingsNav").IsSelected=true;
@@ -448,10 +447,14 @@ namespace Tappo {
                     "returning from global settings lost the selected instance");
                 panel.SetAutoRun(true);
                 panel.SelectInstance("");
-                Check(upgrade.IsEnabled&&upgrade.IsChecked==false,"verified client did not offer a default-off upgrade setting");
-                upgrade.IsChecked=true;upgrade.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+                var readStatus=panel.ReadStatus;
+                panel.ReadStatus=()=>null;panel.Refresh();
+                Check(upgrade.IsEnabled&&upgrade.IsChecked==false&&upgrade.ToolTip==null,"offline instance could not edit its default-off upgrade preference");
+                upgrade.IsChecked=true;upgrade.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));panel.Refresh();
                 Check(cn.Read<Preference>("preferences.json").autoUpgradeSynthesis&&
-                    !international.Read<Preference>("preferences.json").autoUpgradeSynthesis,"upgrade setting did not save to the selected instance");
+                    upgrade.IsChecked==true&&!international.Read<Preference>("preferences.json").autoUpgradeSynthesis,
+                    "offline upgrade preference did not save and reload for the selected instance only");
+                panel.ReadStatus=readStatus;panel.Refresh();
                 Check(panel.E<ItemsControl>("HarvestRecords").Items.Count==1,"instance switch back lost reward history");
                 Check(panel.E<ComboBox>("ReserveTarget").SelectedIndex==1&&!cn.Read<Preference>("preferences.json").autoRun&&international.Read<Preference>("preferences.json").autoRun,
                     "managed regions share preferences");

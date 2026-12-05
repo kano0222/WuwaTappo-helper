@@ -540,7 +540,6 @@ namespace Tappo {
                             var previous=Status.state;
                             var previousAccount=previous==null?null:previous.accountKey;
                             Status.state=await ReadSnapshot().ConfigureAwait(false);
-                            Status.supportsAutoUpgradeSynthesis=SynthesisClient!=null;
                             UpdateSynthesisSchedule(preference,previous);
                             if(!string.IsNullOrEmpty(Status.state.petLocale)&&Status.state.petLocale.Length<=8)
                                 Status.petLocale=Status.state.petLocale;

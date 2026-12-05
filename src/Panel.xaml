@@ -1419,8 +1419,7 @@
                   <Border Grid.Row="3" Background="{DynamicResource Line}"/>
                   <DockPanel Grid.Row="4" LastChildFill="True">
                     <CheckBox x:Name="AutoUpgradeSynthesisCheckBox" DockPanel.Dock="Right" Template="{StaticResource FooterToggleTemplate}"
-                              Height="32" Cursor="Hand" AutomationProperties.Name="自动升阶合成" IsEnabled="False"
-                              ToolTipService.ShowOnDisabled="True"/>
+                              Height="32" Cursor="Hand" AutomationProperties.Name="自动升阶合成"/>
                     <TextBlock Text="自动升阶合成" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                   </DockPanel>
                 </Grid>

@@ -75,7 +75,6 @@ namespace Tappo {
     }
     internal sealed class ChestTimes { public long? updatedAt, left, right; public string error; }
     internal sealed class Status {
-        public bool supportsAutoUpgradeSynthesis;
         public string petLocale;
         public RuntimeIdentity identity;
         public string commandId;

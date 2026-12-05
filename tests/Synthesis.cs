@@ -97,6 +97,19 @@ namespace Tappo {
                 },reconnect:()=>{eventClient.Connected=true;return Task.FromResult<IAppClient>(eventClient);});
                 Check(eventClient.prepared==3&&eventClient.sent==0,"restoring the connection did not trigger exactly one more check");
 
+                var offlinePreference=Store(root,"enabled-offline",false);
+                var offlineClient=new Client {prepare=account=>null};
+                RunWorker(offlinePreference,offlineClient,4,onDelay:(worker,index)=>{
+                    if(index!=0)return;
+                    offlineClient.Connected=false;
+                    offlinePreference.Write("preferences.json",new Preference {mode=Preference.UnifiedMode,autoUpgradeSynthesis=true});
+                },reconnect:()=>{
+                    Check(offlineClient.prepared==0,"offline preference triggered a preflight before reconnecting");
+                    offlineClient.Connected=true;
+                    return Task.FromResult<IAppClient>(offlineClient);
+                });
+                Check(offlineClient.prepared==1&&offlineClient.sent==0,"offline preference did not trigger one check after reconnecting");
+
                 var chest=Store(root,"chest-event");
                 var chestClient=new Client {prepare=account=>null};
                 chestClient.ClaimResult=()=>{

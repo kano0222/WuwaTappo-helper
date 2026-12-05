@@ -1549,13 +1549,9 @@ namespace Tappo {
             if(ReferenceEquals(target,active))E<CheckBox>("AutoRunCheckBox").IsChecked=autoRun;
             Refresh();
         }
-        void ShowAutoUpgradeSynthesis(bool supported) {
-            var toggle=E<CheckBox>("AutoUpgradeSynthesisCheckBox");
-            var preference=managed&&unconfigured?null:store.Read<Preference>("preferences.json");
-            var enabled=preference!=null&&preference.autoUpgradeSynthesis;
-            toggle.IsChecked=enabled;
-            toggle.IsEnabled=supported||enabled;
-            toggle.ToolTip=supported?null:UiText.Get("连接支持自动升阶合成的桌宠后可开启。");
+        void RefreshAutoUpgradeSynthesis() {
+            var preference=store.Read<Preference>("preferences.json");
+            E<CheckBox>("AutoUpgradeSynthesisCheckBox").IsChecked=preference!=null&&preference.autoUpgradeSynthesis;
         }
         void SetAutoUpgradeSynthesis(bool enabled) {
             try {
@@ -1947,13 +1943,15 @@ namespace Tappo {
         void RefreshPanel() {
             RefreshStartup();
             if(notice!=null&&noticeUntil>0&&ReadClock()>=noticeUntil)SetNotice(null);
-            if(managed&&unconfigured) { RefreshUnconfigured();ShowAutoUpgradeSynthesis(false);return; }
-            E<Button>("ExportDiagnosticsButton").IsEnabled=!exportingLogs;
-            E<CheckBox>("AutoRunCheckBox").IsEnabled=true;
-            E<TextBox>("LogSearch").IsEnabled=true;
-            E<FrameworkElement>("FullParameters").Visibility=Visibility.Visible;
-            E<FrameworkElement>("MiniSettingsCard").Visibility=Visibility.Visible;
             try {
+                if(E<FrameworkElement>("SettingsPage").Visibility==Visibility.Visible)
+                    RefreshAutoUpgradeSynthesis();
+                if(managed&&unconfigured) {RefreshUnconfigured();return;}
+                E<Button>("ExportDiagnosticsButton").IsEnabled=!exportingLogs;
+                E<CheckBox>("AutoRunCheckBox").IsEnabled=true;
+                E<TextBox>("LogSearch").IsEnabled=true;
+                E<FrameworkElement>("FullParameters").Visibility=Visibility.Visible;
+                E<FrameworkElement>("MiniSettingsCard").Visibility=Visibility.Visible;
                 Status s;
                 try {s=ReadStatus();}
                 catch {RefreshTotal();throw;}
@@ -1965,8 +1963,6 @@ namespace Tappo {
                 var stale=runtime.stale;
                 var unknown=runtime.unknown;
                 var history=s!=null&&(!alive||stale||unknown||exited);
-                if(E<FrameworkElement>("SettingsPage").Visibility==Visibility.Visible)
-                    ShowAutoUpgradeSynthesis(alive&&!history&&s.connected!=false&&s.supportsAutoUpgradeSynthesis);
                 if(alive&&!history)startupError=null;
                 var state=s==null?null:s.state;
                 lastDisplayedStatus=s;
