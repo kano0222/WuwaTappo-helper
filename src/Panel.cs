@@ -59,8 +59,9 @@ namespace Tappo {
             bool requested;
             public HarvestRow(ClaimEntry entry,RewardResources resources,bool confirming,UiTheme theme) {
                 Entry=entry;this.resources=resources;this.confirming=confirming;this.theme=theme;
-                Name=entry.reward==null?UiText.Get("宝箱奖励"):entry.reward.assetName??"—";
+                Name=InitialName(entry);
             }
+            internal static string InitialName(ClaimEntry entry) {return entry.reward==null?UiText.Get("宝箱奖励"):entry.reward.assetName??"—";}
             public DateTime AcquiredAt {get{return ReceiptLocalTime(Entry);}}
             public string RecentTime {get{return ActivityRecord.FormatTime(AcquiredAt);}}
             public string ConfirmationText {get{return confirming?UiText.Get("确认中"):"";}}
@@ -128,14 +129,17 @@ namespace Tappo {
             internal bool activityReading,needsLegacyReceipt;
             internal string activityIdentity;
             internal List<ActivityRecord> displayedLogs;
-            internal ActivityRecord[] filteredLogs;
+            internal ObservableCollection<ActivityRecord> fullLogs,filteredLogs,visibleLogs;
+            internal bool separateLogResults,separateHarvestResults;
+            internal string[] logSearchText;
             internal string logQuery,logLanguage;
             internal ClaimHistory.Ledger ledger;
             internal string ledgerPath;
             internal long ledgerLength;
             internal DateTime ledgerWritten;
-            internal ObservableCollection<HarvestRow> recentHarvest,harvestHistory;
+            internal ObservableCollection<HarvestRow> recentHarvest,fullHarvestHistory,filteredHarvestHistory;
             internal HarvestProjection harvestProjection;
+            internal string harvestQuery="";
             internal int harvestPage,rewardPeriod,boundHarvestPageSize;
             internal double harvestOffset;
             internal bool followLog=true;
@@ -419,12 +423,12 @@ namespace Tappo {
                 var follow=E<Button>("FollowLog");
                 follow.ToolTip=UiText.Get(followLog?"暂停日志滚动":"恢复日志滚动");
                 LayoutNavigation(E<Border>("RootSurface").ActualWidth);
-                foreach(var name in new[]{"ActivityRecords","LogEntries"})
+                foreach(var name in new[]{"ActivityRecords","LogEntries","FilteredLogEntries"})
                     foreach(ActivityRecord row in E<ItemsControl>(name).Items)row.RefreshLanguage();
                 if(!unconfigured)ShowLogEntries();
             }
             PaintInstances();
-            foreach(var name in new[]{"HarvestRecords","HarvestHistory"})
+            foreach(var name in new[]{"HarvestRecords","HarvestHistory","FilteredHarvestHistory"})
                 foreach(HarvestRow row in E<ItemsControl>(name).Items)row.RefreshAppearance();
             foreach(var view in views.Values)view.harvestProjection=null;
             Refresh();
@@ -538,9 +542,11 @@ namespace Tappo {
         void Activate(RuntimeStore target,Instances.ManagedEntry[] entries=null) {
             RememberHarvestOffset();
             active=GetView(target);
-            restoringRewardPeriod=true;
-            try {E<ComboBox>("RewardPeriod").SelectedIndex=active.rewardPeriod;}
-            finally {restoringRewardPeriod=false;}
+            restoringHarvestFilters=true;
+            try {
+                E<ComboBox>("RewardPeriod").SelectedIndex=active.rewardPeriod;
+                E<TextBox>("HarvestSearch").Text=active.harvestQuery;
+            } finally {restoringHarvestFilters=false;}
             unconfigured=managed&&Instances.SavedPath(target.Root)==null&&!target.Exists("pending.json");
             ReadStatus=()=>target.ReadWorkerStatus("status.json");
             E<CheckBox>("AutoRunCheckBox").IsChecked=autoRun;
@@ -642,6 +648,8 @@ namespace Tappo {
             E<Border>("StatusPill").Background=theme.Brush("#EAE7E1");
             E<Border>("LeftFill").Width=E<Border>("RightFill").Width=0;
             E<ItemsControl>("LogEntries").ItemsSource=null;
+            E<ItemsControl>("FilteredLogEntries").ItemsSource=null;
+            E<TextBlock>("LogEmpty").Visibility=Visibility.Visible;
             E<TextBox>("LogSearch").IsEnabled=false;
             E<FrameworkElement>("ActivityEmpty").Visibility=Visibility.Visible;
             E<CheckBox>("AutoRunCheckBox").IsChecked=false;
@@ -1071,13 +1079,25 @@ namespace Tappo {
             };
             var rewardPeriod=E<ComboBox>("RewardPeriod");
             rewardPeriod.SelectionChanged+=(s,e)=>{
-                if(restoringRewardPeriod||e.Source!=rewardPeriod||rewardPeriod.SelectedIndex<0)return;
+                if(restoringHarvestFilters||e.Source!=rewardPeriod||rewardPeriod.SelectedIndex<0)return;
                 active.rewardPeriod=rewardPeriod.SelectedIndex;
                 active.harvestPage=0;active.harvestOffset=0;
-                RecordViewport("HarvestHistory","HarvestHistoryViewport").ScrollToTop();
+                RecordViewport(HarvestHistoryList,"HarvestHistoryViewport").ScrollToTop();
                 if(managed&&unconfigured)ShowHarvest(null);
                 else RefreshTotal();
             };
+            var harvestSearch=E<TextBox>("HarvestSearch");
+            harvestSearch.TextChanged+=(s,e)=>{
+                if(restoringHarvestFilters)return;
+                active.harvestQuery=harvestSearch.Text;
+                active.harvestPage=0;active.harvestOffset=0;
+                var projection=active.harvestProjection;
+                if(projection==null)return;
+                FilterHarvest(active,projection);
+                BindHarvestPage(projection,true,searchChanged:true);
+                ShowHarvestPager(projection);
+            };
+            E<Button>("ClearHarvestSearch").Click+=(s,e)=>{harvestSearch.Clear();harvestSearch.Focus();};
             E<Button>("PreviousHarvestPage").Click+=(s,e)=>ChangeHarvestPage(-1);
             E<Button>("NextHarvestPage").Click+=(s,e)=>ChangeHarvestPage(1);
             var pageSize=E<ComboBox>("HarvestPageSize");
@@ -1085,37 +1105,83 @@ namespace Tappo {
             pageSize.SelectionChanged+=(s,e)=>{if(e.Source==pageSize&&!restoringAppearance)ChangeHarvestPageSize(pageSize);};
             var recentRewards=E<ItemsControl>("HarvestRecords");
             recentRewards.IsVisibleChanged+=(s,e)=>LoadHarvestRows(recentRewards);
-            E<TextBox>("LogSearch").TextChanged+=(s,e)=>ShowLogEntries(resetScroll:true);
+            var logSearch=E<TextBox>("LogSearch");
+            logSearch.TextChanged+=(s,e)=>ShowLogEntries(resetScroll:true);
+            E<Button>("ClearLogSearch").Click+=(s,e)=>{logSearch.Clear();logSearch.Focus();};
             follow.Click+=(s,e)=>{
                 followLog=!followLog;follow.Tag=followLog?null:"paused";
                 follow.ToolTip=UiText.Get(followLog?"暂停日志滚动":"恢复日志滚动");
-                if(followLog)RecordViewport("LogEntries","LogViewport").ScrollToEnd();
+                if(followLog)RecordViewport(LogList,"LogViewport").ScrollToEnd();
             };
-            E<Button>("LatestLog").Click+=(s,e)=>RecordViewport("LogEntries","LogViewport").ScrollToEnd();
+            E<Button>("LatestLog").Click+=(s,e)=>RecordViewport(LogList,"LogViewport").ScrollToEnd();
         }
-        ScrollViewer RecordViewport(string listName,string viewportName) {
-            var list=E<ItemsControl>(listName);
+        internal ItemsControl LogList {get{return CurrentSearchList("LogEntries","FilteredLogEntries");}}
+        internal ItemsControl HarvestHistoryList {get{return CurrentSearchList("HarvestHistory","FilteredHarvestHistory");}}
+        ItemsControl CurrentSearchList(string fullName,string filteredName) {
+            var filtered=E<ItemsControl>(filteredName);
+            return filtered.Visibility==Visibility.Visible?filtered:E<ItemsControl>(fullName);
+        }
+        ItemsControl SelectSearchList(string fullName,string filteredName,bool filtering) {
+            var full=E<ItemsControl>(fullName);
+            var filtered=E<ItemsControl>(filteredName);
+            // Keep the unfiltered list's realized containers while updating the search results.
+            full.Visibility=filtering?Visibility.Collapsed:Visibility.Visible;
+            filtered.Visibility=filtering?Visibility.Visible:Visibility.Collapsed;
+            return filtering?filtered:full;
+        }
+        static bool KeepFullListForClear(bool separated,int retained,int current) {
+            // Small edits can reuse the visible containers. A sparse result leaves the full viewport intact.
+            return separated||retained*2<current;
+        }
+        ScrollViewer RecordViewport(ItemsControl list,string viewportName) {
             list.ApplyTemplate();
             return (ScrollViewer)list.Template.FindName(viewportName,list);
         }
         void ShowLogEntries(bool resetScroll=false) {
             if(managed&&unconfigured)return;
-            var list=E<ItemsControl>("LogEntries");
-            var viewport=RecordViewport("LogEntries","LogViewport");
-            var offset=viewport.VerticalOffset;
             var query=E<TextBox>("LogSearch").Text.Trim();
-            if(!ReferenceEquals(displayedLogs,activityLog.Recent)||active.logQuery!=query||active.logLanguage!=UiText.Language) {
-                var items=activityLog.Recent.AsEnumerable().Reverse();
-                if(query.Length!=0)items=items.Where(row=>
-                    (row.Level+" "+row.Time+" "+row.ModuleLabel+" "+row.Message).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0);
-                active.filteredLogs=items.ToArray();active.logQuery=query;active.logLanguage=UiText.Language;
-                displayedLogs=activityLog.Recent;
+            var recent=activityLog.Recent;
+            var snapshotChanged=!ReferenceEquals(displayedLogs,recent);
+            var languageChanged=active.logLanguage!=UiText.Language;
+            if(snapshotChanged)active.fullLogs=active.filteredLogs=null;
+            if(snapshotChanged||languageChanged)active.logSearchText=null;
+            if(active.visibleLogs==null||snapshotChanged||languageChanged||active.logQuery!=query) {
+                if(query.Length>0&&active.logSearchText==null)
+                    active.logSearchText=recent.Select(row=>row.Level+" "+row.Time+" "+row.ModuleLabel+" "+row.Message).ToArray();
+                var matches=new List<ActivityRecord>();
+                for(int index=recent.Count-1;index>=0;index--)
+                    if(query.Length==0||active.logSearchText[index].IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0)
+                        matches.Add(recent[index]);
+                var wanted=new HashSet<ActivityRecord>(matches);
+                var full=active.fullLogs;
+                active.separateLogResults=query.Length>0&&KeepFullListForClear(active.separateLogResults,
+                    full==null?recent.Count:full.Count(wanted.Contains),recent.Count);
+                var rows=active.separateLogResults?active.filteredLogs:full;
+                if(rows==null)rows=new ObservableCollection<ActivityRecord>(matches);
+                else {
+                    // Searches preserve chronological order and keep containers for rows that still match.
+                    for(int index=rows.Count-1;index>=0;index--)
+                        if(!wanted.Contains(rows[index]))rows.RemoveAt(index);
+                    for(int index=0;index<matches.Count;index++)
+                        if(index==rows.Count||!ReferenceEquals(rows[index],matches[index]))rows.Insert(index,matches[index]);
+                }
+                if(active.separateLogResults)active.filteredLogs=rows;
+                else active.fullLogs=rows;
+                active.visibleLogs=rows;
             }
-            if(ReferenceEquals(list.ItemsSource,active.filteredLogs)&&!resetScroll)return;
-            list.ItemsSource=active.filteredLogs;
+            active.logQuery=query;active.logLanguage=UiText.Language;displayedLogs=recent;
+            var list=SelectSearchList("LogEntries","FilteredLogEntries",active.separateLogResults);
+            var viewport=RecordViewport(list,"LogViewport");
+            var offset=viewport.VerticalOffset;
+            var source=active.visibleLogs;
+            var sourceChanged=!ReferenceEquals(list.ItemsSource,source);
+            if(sourceChanged)list.ItemsSource=source;
+            E<TextBlock>("LogEmpty").Visibility=list.HasItems?Visibility.Collapsed:Visibility.Visible;
             if(resetScroll)viewport.ScrollToTop();
-            else if(followLog&&query.Length==0&&E<Border>("ActivityPage").IsVisible)viewport.ScrollToEnd();
-            else viewport.ScrollToVerticalOffset(offset);
+            else if(sourceChanged) {
+                if(followLog&&query.Length==0&&E<Border>("ActivityPage").IsVisible)viewport.ScrollToEnd();
+                else viewport.ScrollToVerticalOffset(offset);
+            }
         }
         void ShowPageNotice() {
             var text=E<TextBlock>("PageNotice");
@@ -1246,7 +1312,8 @@ namespace Tappo {
             internal int period;
             internal bool readError;
             internal RarityRow[] rarity;
-            internal ClaimEntry[] filtered;
+            internal ClaimEntry[] periodEntries,filtered;
+            internal Task<string>[] searchNames;
             internal HashSet<ClaimEntry> confirming;
             internal string coverage,collections;
             internal bool Matches(ClaimHistory.Ledger ledger,ClaimEntry[] pending,RewardResources source,DateTime today,int period,bool error) {
@@ -1257,10 +1324,10 @@ namespace Tappo {
             }
         }
         InstanceView harvestDisplayed;
-        bool restoringRewardPeriod;
+        bool restoringHarvestFilters;
         void RememberHarvestOffset() {
-            if(harvestDisplayed==active&&E<ItemsControl>("HarvestHistory").IsVisible)
-                active.harvestOffset=RecordViewport("HarvestHistory","HarvestHistoryViewport").VerticalOffset;
+            if(harvestDisplayed==active&&HarvestHistoryList.IsVisible)
+                active.harvestOffset=RecordViewport(HarvestHistoryList,"HarvestHistoryViewport").VerticalOffset;
         }
         void ShowHarvest(ClaimHistory.Ledger ledger,bool readError=false,string appPath=null,ClaimEntry[] pending=null) {
             var today=DateTimeOffset.FromUnixTimeMilliseconds(ReadClock()).LocalDateTime.Date;
@@ -1273,12 +1340,8 @@ namespace Tappo {
                 if(harvestDisplayed!=active) {
                     AttachHarvest("HarvestRecords","RecentHarvestEmpty",active.recentHarvest,
                         readError?"暂时无法读取收获记录":"暂无收获记录");
-                    if(active.boundHarvestPageSize!=HarvestPageSize)BindHarvestPage(projection,true);
-                    else {
-                        AttachHarvest("HarvestHistory","HarvestHistoryEmpty",active.harvestHistory,
-                            readError?"暂时无法读取收获记录":period>0?"该时段暂无收获记录":"暂无收获记录");
-                        RecordViewport("HarvestHistory","HarvestHistoryViewport").ScrollToVerticalOffset(active.harvestOffset);
-                    }
+                    if(!string.IsNullOrWhiteSpace(active.harvestQuery))FilterHarvest(active,projection);
+                    BindHarvestPage(projection,true);
                     ShowHarvestSummary(projection);
                 }
                 return;
@@ -1319,16 +1382,50 @@ namespace Tappo {
                 entry.receivedAt>0&&!string.IsNullOrEmpty(entry.operationId)&&confirmed.Add(entry.operationId)));
             var recent=receipts.Concat(confirming).OrderByDescending(entry=>entry.receivedAt)
                 .ThenBy(entry=>entry.operationId,StringComparer.Ordinal).Take(20).ToArray();
-            var filtered=rewards.Concat(confirming).Where(inPeriod).OrderByDescending(entry=>entry.receivedAt)
+            var periodEntries=rewards.Concat(confirming).Where(inPeriod).OrderByDescending(entry=>entry.receivedAt)
                 .ThenBy(entry=>entry.operationId,StringComparer.Ordinal).ToArray();
             BindHarvest("HarvestRecords","RecentHarvestEmpty",ref active.recentHarvest,recent,source,readError?"暂时无法读取收获记录":"暂无收获记录",confirming);
-            var restoreScroll=KeepHarvestPosition(projection,period,filtered);
             active.harvestProjection=new HarvestProjection {ledger=ledger,pending=pending,source=source,today=today,period=period,
-                readError=readError,rarity=rarityRows,coverage=coverage,filtered=filtered,confirming=confirming,
+                readError=readError,rarity=rarityRows,coverage=coverage,periodEntries=periodEntries,confirming=confirming,
                 collections=collections.Sum()==0?null:UiText.Format("已获取 · 角色 {0} · 表情 {1} · 配件 {2}",
                     collections[0].ToString("N0"),collections[1].ToString("N0"),collections[2].ToString("N0"))};
+            FilterHarvest(active,active.harvestProjection);
+            var restoreScroll=KeepHarvestPosition(projection,period,active.harvestProjection.filtered);
             BindHarvestPage(active.harvestProjection,restoreScroll||harvestDisplayed!=active||projection!=null&&projection.period!=period);
             ShowHarvestSummary(active.harvestProjection);
+        }
+        void FilterHarvest(InstanceView view,HarvestProjection projection) {
+            var query=view.harvestQuery.Trim();
+            var entries=projection.periodEntries;
+            if(query.Length==0) {
+                projection.filtered=entries;
+                return;
+            }
+            if(projection.source!=null&&projection.searchNames==null&&entries.Length>0) {
+                projection.searchNames=entries.Select(entry=>entry.reward!=null&&entry.reward.HasIdentity?
+                    projection.source.Resolve(entry.reward).Name:Task.FromResult<string>(null)).ToArray();
+                if(projection.searchNames.Any(name=>!name.IsCompleted))RefreshHarvestSearchNames(view,projection);
+            }
+            projection.filtered=entries.Where((entry,index)=>{
+                var name=projection.searchNames==null?null:projection.searchNames[index];
+                var displayName=name!=null&&name.Status==TaskStatus.RanToCompletion?name.Result:null;
+                return (displayName??HarvestRow.InitialName(entry)).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0;
+            }).ToArray();
+        }
+        async void RefreshHarvestSearchNames(InstanceView view,HarvestProjection projection) {
+            try {await Task.WhenAll(projection.searchNames).ConfigureAwait(false);}
+            catch { /* Unavailable labels retain their receipt names. */ }
+            await Window.Dispatcher.InvokeAsync(()=>{
+                if(disposed||active!=view||view.harvestProjection!=projection||string.IsNullOrWhiteSpace(view.harvestQuery))return;
+                FilterHarvest(view,projection);
+                BindHarvestPage(projection,false,searchChanged:true);
+                ShowHarvestPager(projection);
+            });
+        }
+        string HarvestEmptyMessage(HarvestProjection projection) {
+            if(projection.readError)return "暂时无法读取收获记录";
+            if(!string.IsNullOrWhiteSpace(active.harvestQuery))return "未找到匹配的奖励";
+            return projection.period>0?"该时段暂无收获记录":"暂无收获记录";
         }
         int HarvestPageCount(HarvestProjection projection) {
             return Math.Max(1,(projection.filtered.Length+HarvestPageSize-1)/HarvestPageSize);
@@ -1361,12 +1458,12 @@ namespace Tappo {
         bool KeepHarvestPosition(HarvestProjection old,int period,ClaimEntry[] filtered) {
             if(old==null||old.period!=period||old.filtered.Length==0||filtered.Length==0||active.boundHarvestPageSize!=HarvestPageSize)
                 return false;
-            var table=E<ItemsControl>("HarvestHistory");
+            var table=HarvestHistoryList;
             var scale=VisualTreeHelper.GetDpi(table).DpiScaleY;
             // Rows have a fixed minimum height and one line of text. Use its device-rounded height.
             var rowHeight=Math.Round(34*scale)/scale;
             var offset=harvestDisplayed==active&&table.IsVisible?
-                RecordViewport("HarvestHistory","HarvestHistoryViewport").VerticalOffset:active.harvestOffset;
+                RecordViewport(table,"HarvestHistoryViewport").VerticalOffset:active.harvestOffset;
             if(active.harvestPage==0&&offset<rowHeight)return false;
             var index=Math.Min(old.filtered.Length-1,active.harvestPage*HarvestPageSize+
                 Math.Min(HarvestPageSize-1,(int)(offset/rowHeight)));
@@ -1377,15 +1474,43 @@ namespace Tappo {
             active.harvestOffset=(next%HarvestPageSize)*rowHeight+offset%rowHeight;
             return true;
         }
-        void BindHarvestPage(HarvestProjection projection,bool restoreScroll) {
+        void BindHarvestPage(HarvestProjection projection,bool restoreScroll,bool searchChanged=false) {
             var page=Math.Min(active.harvestPage,HarvestPageCount(projection)-1);
             if(page!=active.harvestPage||active.boundHarvestPageSize!=HarvestPageSize) {
                 active.harvestPage=page;active.harvestOffset=0;active.boundHarvestPageSize=HarvestPageSize;restoreScroll=true;
             }
             var slice=projection.filtered.Skip(page*HarvestPageSize).Take(HarvestPageSize).ToArray();
-            BindHarvest("HarvestHistory","HarvestHistoryEmpty",ref active.harvestHistory,slice,projection.source,
-                projection.readError?"暂时无法读取收获记录":projection.period>0?"该时段暂无收获记录":"暂无收获记录",projection.confirming);
-            if(restoreScroll)RecordViewport("HarvestHistory","HarvestHistoryViewport").ScrollToVerticalOffset(active.harvestOffset);
+            var full=active.fullHarvestHistory;
+            var wanted=slice.ToDictionary(entry=>entry.operationId,StringComparer.Ordinal);
+            var fullCount=Math.Min(HarvestPageSize,projection.periodEntries.Length);
+            active.separateHarvestResults=!string.IsNullOrWhiteSpace(active.harvestQuery)&&KeepFullListForClear(
+                active.separateHarvestResults,full==null?fullCount:full.Count(row=>wanted.ContainsKey(row.Entry.operationId)),fullCount);
+            var list=SelectSearchList("HarvestHistory","FilteredHarvestHistory",active.separateHarvestResults);
+            var rows=active.separateHarvestResults?active.filteredHarvestHistory:full;
+            var emptyMessage=HarvestEmptyMessage(projection);
+            if(searchChanged&&rows!=null) {
+                // The sorted receipts keep their relative order across name filters.
+                // Retain matching rows and the virtualizing panel's existing ItemsSource.
+                for(int i=rows.Count-1;i>=0;i--) {
+                    ClaimEntry entry;
+                    if(!wanted.TryGetValue(rows[i].Entry.operationId,out entry)||!rows[i].Matches(entry,projection.source))
+                        rows.RemoveAt(i);
+                }
+                for(int i=0;i<slice.Length;i++) {
+                    var entry=slice[i];
+                    if(i<rows.Count&&rows[i].Matches(entry,projection.source))rows[i].SetConfirming(projection.confirming.Contains(entry));
+                    else rows.Insert(i,new HarvestRow(entry,projection.source,projection.confirming.Contains(entry),theme));
+                }
+                AttachHarvest(list.Name,"HarvestHistoryEmpty",rows,emptyMessage);
+            } else {
+                BindHarvest(list.Name,"HarvestHistoryEmpty",ref rows,slice,projection.source,emptyMessage,projection.confirming);
+            }
+            if(active.separateHarvestResults)active.filteredHarvestHistory=rows;
+            else active.fullHarvestHistory=rows;
+            if(restoreScroll) {
+                var viewport=RecordViewport(list,"HarvestHistoryViewport");
+                if(!searchChanged||viewport.VerticalOffset!=active.harvestOffset)viewport.ScrollToVerticalOffset(active.harvestOffset);
+            }
         }
         void ShowHarvestPager(HarvestProjection projection) {
             var pages=HarvestPageCount(projection);
@@ -2140,7 +2265,8 @@ namespace Tappo {
             var readNotice=E<TextBlock>("LogReadNotice");
             readNotice.Visibility=activityLog.ReadError==null?Visibility.Collapsed:Visibility.Visible;
             if((string)E<ListBox>("Navigation").SelectedValue=="ActivityPage") {
-                if(!ReferenceEquals(displayedLogs,activityLog.Recent)||!ReferenceEquals(E<ItemsControl>("LogEntries").ItemsSource,active.filteredLogs))
+                if(!ReferenceEquals(displayedLogs,activityLog.Recent)||!ReferenceEquals(LogList.ItemsSource,active.visibleLogs)||
+                    active.logQuery!=E<TextBox>("LogSearch").Text.Trim()||active.logLanguage!=UiText.Language)
                     ShowLogEntries();
                 return;
             }

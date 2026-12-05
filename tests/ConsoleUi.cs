@@ -175,9 +175,20 @@ namespace Tappo {
                     var logs=panel.E<ItemsControl>("LogEntries");
                     var navigation=panel.E<ListBox>("Navigation");
                     Check((string)navigation.SelectedValue=="ActivityPage"&&logs.Items.Count>=activities.Length,"details do not show more than the summary");
+                    var logSource=logs.ItemsSource;
                     var search=panel.E<TextBox>("LogSearch");search.Text="105";
-                    Check(logs.Items.Count==1&&((ActivityRecord)logs.Items[0]).message.Contains("105"),"running log search did not match the parsed event");
-                    search.Clear();navigation.SelectedValue="Overview";
+                    var filteredLogs=panel.LogList;
+                    Check(filteredLogs.Items.Count==1&&((ActivityRecord)filteredLogs.Items[0]).message.Contains("105"),
+                        "running log search did not match the parsed event");
+                    var filteredSource=filteredLogs.ItemsSource;
+                    search.Text="10";
+                    Check(ReferenceEquals(filteredSource,panel.LogList.ItemsSource),"editing log search replaced its filtered source");
+                    var clearLogSearch=panel.E<Button>("ClearLogSearch");
+                    clearLogSearch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(search.Text==""&&clearLogSearch.Visibility==Visibility.Collapsed&&
+                        ReferenceEquals(logSource,panel.LogList.ItemsSource)&&logs.Items.Count>=activities.Length,
+                        "clearing log search replaced its source or lost records");
+                    navigation.SelectedValue="Overview";
                     var ledger=new ClaimHistory(store,null);
                     ledger.Record("legacy-undated");
                     panel.Refresh();
@@ -291,7 +302,8 @@ namespace Tappo {
                 var ledger=new ClaimHistory(instance,path);
                 if(instance==primary)primaryLedger=ledger;
                 ledger.Record(Enumerable.Range(0,instance==primary?125:52).Select(i=>ClaimEntry.FromReceipt(
-                    (instance==primary?"a":"b")+i,noon.AddDays(instance==primary&&i>=105?-8:0).AddSeconds(-i).ToUnixTimeMilliseconds(),reward)).ToArray());
+                    (instance==primary?"a":"b")+i,noon.AddDays(instance==primary&&i>=105?-8:0).AddSeconds(-i).ToUnixTimeMilliseconds(),
+                    instance==primary&&(i==5||i==55||i==115)?new RewardDetails {assetType="emote",assetName="Blue Ribbon",rarity="rare"}:reward)).ToArray());
             }
             using(var panel=new Panel(primary,preview:true,managed:true)) {
                 panel.ReadClock=()=>noon.ToUnixTimeMilliseconds();
@@ -389,11 +401,72 @@ namespace Tappo {
                 }
                 pageSize.SelectedIndex=0;
                 Check(page()=="1 / 11"&&history.Items.Count==10&&first()=="a-new","ten-per-page did not reset to the newest rows");
+                var search=panel.E<TextBox>("HarvestSearch");
+                var clear=panel.E<Button>("ClearHarvestSearch");
+                var count=panel.E<TextBlock>("HarvestRecordCount");
+                var empty=panel.E<TextBlock>("HarvestHistoryEmpty");
+                var hint=panel.E<TextBlock>("HarvestSearchHint");
+                period.SelectedIndex=0;
+                click(next);
+                statistics=rarity.ItemsSource;
+                var footerY=footer.TranslatePoint(new Point(),surface).Y;
+                search.Text="  bLuE  ";
+                history=panel.HarvestHistoryList;
+                window.UpdateLayout();
+                Check(page()=="1 / 1"&&history.Items.Count==3&&count.Text=="3 条记录"&&!hint.IsVisible&&clear.IsVisible&&
+                    ((Panel.HarvestRow)history.Items[2]).Entry.operationId=="a115"&&ReferenceEquals(statistics,rarity.ItemsSource)&&
+                    Math.Abs(footer.TranslatePoint(new Point(),surface).Y-footerY)<0.1,
+                    "name search did not cover all pages, reset pagination or preserve fixed footer and statistics");
+                panel.Render(Path.Combine(output,"reward-search-results.png"),760,560);
+                period.SelectedIndex=1;
+                Check(history.Items.Count==2&&count.Text=="2 条记录"&&Rarity(panel,"Rare").Count=="106",
+                    "reward search did not combine with time filtering or changed the time-scoped statistics");
+                panel.SelectInstance(id);
+                history=panel.HarvestHistoryList;
+                Check(search.Text==""&&first()=="b0","reward search leaked to the other instance");
+                panel.SelectInstance("");
+                history=panel.HarvestHistoryList;
+                Check(search.Text=="  bLuE  "&&history.Items.Count==2,"returning to the instance lost its reward search");
+                var searchRows=history.ItemsSource;
+                var retainedMatch=history.Items[0];
+                var searchStatistics=rarity.ItemsSource;
+                panel.Refresh();
+                Check(ReferenceEquals(searchRows,history.ItemsSource)&&ReferenceEquals(searchStatistics,rarity.ItemsSource)&&
+                    ReferenceEquals(retainedMatch,history.Items[0]),"unchanged refresh replaced filtered rows or statistics");
+                primaryLedger.Record(ClaimEntry.FromReceipt("blue-live",noon.AddMilliseconds(-500).ToUnixTimeMilliseconds(),
+                    new RewardDetails {assetType="emote",assetName="Blue Ribbon Live",rarity="rare"}));
+                panel.Refresh();
+                Check(history.Items.Count==3&&first()=="blue-live"&&ReferenceEquals(retainedMatch,history.Items[1])&&
+                    count.Text=="3 条记录"&&Rarity(panel,"Rare").Count=="107","new reward did not update the active search and time sample");
+                search.Text="no-such-reward";
+                window.UpdateLayout();
+                Check(history.Items.Count==0&&empty.IsVisible&&empty.Text=="未找到匹配的奖励"&&page()=="1 / 1"&&
+                    count.Text=="0 条记录"&&!previous.IsEnabled&&!next.IsEnabled,"empty search left stale rows, pager or count");
+                click(clear);
+                history=panel.HarvestHistoryList;
+                window.UpdateLayout();
+                Check(search.Text==""&&hint.IsVisible&&!clear.IsVisible&&page()=="1 / 11"&&first()=="a-new",
+                    "clear did not restore the first page of the time-filtered list");
+                var fullSource=history.ItemsSource;
+                var firstContainer=history.ItemContainerGenerator.ContainerFromIndex(0);
+                search.Text="blue";
+                window.UpdateLayout();
+                click(clear);
+                window.UpdateLayout();
+                Check(firstContainer!=null&&ReferenceEquals(panel.HarvestHistoryList.ItemsSource,fullSource)&&
+                    ReferenceEquals(history.ItemContainerGenerator.ContainerFromIndex(0),firstContainer),
+                    "clearing reward search rebuilt the unchanged full view");
+
             }
             using(var reopened=new Panel(primary,preview:true,managed:true)) {
                 reopened.E<ListBox>("Navigation").SelectedValue="HarvestPage";
                 Check(reopened.E<ComboBox>("HarvestPageSize").SelectedIndex==0&&reopened.E<ItemsControl>("HarvestHistory").Items.Count==10,
                     "global page size did not survive reopening");
+                // Measure design sizes before a native window applies the system work-area constraints.
+                reopened.E<ComboBox>("ThemeSelect").SelectedIndex=3;
+                CheckHarvestSearchLayout(reopened,output,960,780,0,152,"expanded");
+                CheckHarvestSearchLayout(reopened,output,760,560,1,0,"minimum");
+                CheckHarvestSearchLayout(reopened,output,820,620,1,56,"collapsed");
             }
             var oldAppearance=AppearanceSettings.Read(primary);
             oldAppearance.harvestPageSize=100;
@@ -403,6 +476,38 @@ namespace Tappo {
                 Check(legacy.E<ComboBox>("HarvestPageSize").SelectedIndex==2&&legacy.E<ItemsControl>("HarvestHistory").Items.Count==50,
                     "legacy 100-per-page preference did not fall back to 50");
             }
+        }
+        static void CheckHarvestSearchLayout(Panel panel,string output,int width,int height,int locale,double sidebar,string scenario) {
+            panel.E<ComboBox>("LanguageSelect").SelectedIndex=locale;
+            var pageSize=panel.E<ComboBox>("HarvestPageSize");
+            pageSize.SelectedIndex=0;
+            panel.Render(Path.Combine(output,"reward-search-"+scenario+".png"),width,height);
+            var toolbar=panel.E<Grid>("RewardHistoryToolbar");
+            var title=panel.E<TextBlock>("RewardHistoryTitle");
+            var frame=panel.E<Border>("HarvestSearchFrame");
+            var period=panel.E<ComboBox>("RewardPeriod");
+            var search=panel.E<TextBox>("HarvestSearch");
+            Check(panel.E<ColumnDefinition>("NavigationColumn").Width.Value==sidebar&&
+                title.ActualWidth<=frame.TranslatePoint(new Point(),toolbar).X&&
+                frame.TranslatePoint(new Point(frame.ActualWidth,0),toolbar).X<period.TranslatePoint(new Point(),toolbar).X&&
+                period.TranslatePoint(new Point(period.ActualWidth,0),toolbar).X<=toolbar.ActualWidth+0.1&&
+                frame.ActualHeight==period.ActualHeight&&frame.ActualWidth>period.ActualWidth&&
+                AutomationProperties.GetName(search)==(locale==1?"Search rewards":"搜索奖励"),"reward filter toolbar overlaps or clips at "+width);
+            var history=panel.E<ItemsControl>("HarvestHistory");
+            var sourceHeader=panel.E<TextBlock>("RewardSourceHeader");
+            var timeHeader=panel.E<TextBlock>("RewardTimeHeader");
+            var surface=panel.E<Border>("RootSurface");
+            foreach(var sizeIndex in new[]{0,2}) {
+                pageSize.SelectedIndex=sizeIndex;
+                panel.Render(Path.Combine(output,"reward-search-alignment-"+scenario+".png"),width,height);
+                var row=history.ItemContainerGenerator.ContainerFromIndex(0) as ContentPresenter;
+                var source=(TextBlock)history.ItemTemplate.FindName("RewardRowSource",row);
+                var time=(TextBlock)history.ItemTemplate.FindName("RewardRowTime",row);
+                Check(Math.Abs(source.TranslatePoint(new Point(),surface).X-sourceHeader.TranslatePoint(new Point(),surface).X)<0.6&&
+                    Math.Abs(time.TranslatePoint(new Point(),surface).X-timeHeader.TranslatePoint(new Point(),surface).X)<0.6&&
+                    !Panel.IsTextClipped(time,time.Text,time.ActualWidth),"reward header misaligned or timestamp clipped at "+width);
+            }
+            pageSize.SelectedIndex=0;
         }
         static void ManagedRegions(string root,string output) {
             var cn=Instances.Open(root,null);
@@ -1115,6 +1220,11 @@ namespace Tappo {
                 navigation.SelectedValue="HarvestPage";
                 panel.Window.Width=760;panel.Window.Height=560;panel.Window.UpdateLayout();
                 panel.Render(Path.Combine(output,"harvest-confirmed-art.png"),760,560);
+                var search=panel.E<TextBox>("HarvestSearch");
+                search.Text="dEMo";
+                Check(panel.HarvestHistoryList.Items.Count==1&&ReferenceEquals(panel.HarvestHistoryList.Items[0],confirmed)&&downloads==1,
+                    "reward search did not use the localized name or fetched the thumbnail again");
+                search.Clear();
                 store.ClearPending();
                 pet.petLocale="jp";
                 panel.Refresh();

@@ -505,25 +505,27 @@
           </Grid>
         </Border>
       </DataTemplate>
-      <GridLength x:Key="RewardSourceWidth">184</GridLength>
-      <GridLength x:Key="RewardTimeWidth">150</GridLength>
+      <GridLength x:Key="RewardTypeWidth">64</GridLength>
+      <GridLength x:Key="RewardSourceWidth">138</GridLength>
+      <GridLength x:Key="RewardTimeWidth">128</GridLength>
       <DataTemplate x:Key="RewardTableRow">
         <Border MinHeight="34" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="10,0">
           <Grid>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="70"/><ColumnDefinition Width="*"/><ColumnDefinition Width="{StaticResource RewardSourceWidth}"/><ColumnDefinition Width="{StaticResource RewardTimeWidth}"/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="{StaticResource RewardTypeWidth}"/><ColumnDefinition Width="*"/><ColumnDefinition Width="{StaticResource RewardSourceWidth}"/><ColumnDefinition Width="{StaticResource RewardTimeWidth}"/></Grid.ColumnDefinitions>
             <TextBlock Text="{Binding Type}" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"
                        HorizontalAlignment="Center" VerticalAlignment="Center"/>
             <Grid Grid.Column="1" Margin="0,0,8,0">
               <Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource HarvestThumbnail}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-              <TextBox Grid.Column="1" Text="{Binding Name, Mode=OneWay}" Foreground="{Binding NameColor}" VerticalAlignment="Center"
-                       Style="{StaticResource SelectableRecordText}" ToolTip="{Binding Name}" app:ClippedRecordToolTip.Enabled="True" AutomationProperties.Name="名称"/>
+              <DockPanel Grid.Column="1">
+                <TextBlock DockPanel.Dock="Right" Text="{Binding ConfirmationText}" Style="{StaticResource OptionalStatNote}" Margin="6,0,0,0" VerticalAlignment="Center"/>
+                <TextBox Text="{Binding Name, Mode=OneWay}" Foreground="{Binding NameColor}" VerticalAlignment="Center"
+                         Style="{StaticResource SelectableRecordText}" ToolTip="{Binding Name}" app:ClippedRecordToolTip.Enabled="True" AutomationProperties.Name="名称"/>
+              </DockPanel>
             </Grid>
-            <DockPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,8,0">
-              <TextBlock DockPanel.Dock="Right" Text="{Binding ConfirmationText}" Style="{StaticResource OptionalStatNote}" Margin="6,0,0,0" VerticalAlignment="Center"/>
-              <TextBlock Text="{Binding Source}" Style="{StaticResource RecordTimeText}" TextTrimming="CharacterEllipsis"/>
-            </DockPanel>
-            <TextBlock Grid.Column="3" Text="{Binding AcquiredAt, StringFormat={}{0:yyyy-MM-dd HH:mm}}"
+            <TextBlock x:Name="RewardRowSource" Grid.Column="2" Text="{Binding Source}" Style="{StaticResource RecordTimeText}"
+                       TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+            <TextBlock x:Name="RewardRowTime" Grid.Column="3" Text="{Binding AcquiredAt, StringFormat={}{0:yyyy-MM-dd HH:mm}}"
                        Style="{StaticResource RecordTimeText}"/>
           </Grid>
         </Border>
@@ -567,6 +569,13 @@
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.38"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
+      </Style>
+      <Style x:Key="SearchClearButton" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
+        <Setter Property="Width" Value="24"/>
+        <Setter Property="Height" Value="24"/>
+        <Setter Property="Content" Value="×"/>
+        <Setter Property="FontSize" Value="16"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
       </Style>
       <Style x:Key="LogTool" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
         <Setter Property="Height" Value="30"/>
@@ -1188,6 +1197,7 @@
               <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
                 <Border Width="204" Height="30" Background="#F8F7F4" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="8" Margin="0,0,8,0">
                   <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <TextBox x:Name="LogSearch" Padding="9,0" BorderThickness="0" Background="Transparent"
                              Foreground="{DynamicResource Ink}" VerticalContentAlignment="Center" AutomationProperties.Name="搜索日志"/>
                     <TextBlock Text="搜索日志" Margin="10,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
@@ -1203,6 +1213,16 @@
                         </Style>
                       </TextBlock.Style>
                     </TextBlock>
+                    <Button x:Name="ClearLogSearch" Grid.Column="1" Margin="0,0,3,0" AutomationProperties.Name="清除日志搜索"
+                            IsEnabled="{Binding IsEnabled, ElementName=LogSearch}">
+                      <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource SearchClearButton}">
+                          <Style.Triggers>
+                            <DataTrigger Binding="{Binding Text, ElementName=LogSearch}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                          </Style.Triggers>
+                        </Style>
+                      </Button.Style>
+                    </Button>
                   </Grid>
                 </Border>
                 <Button x:Name="FollowLog" Style="{StaticResource LogTool}" ToolTip="暂停日志滚动">
@@ -1226,76 +1246,73 @@
                   <Path Style="{StaticResource LogToolIcon}" Data="M8.5,2.5 V10 M5.5,7 L8.5,10 L11.5,7 M3,10 V14 H14 V10"/>
                 </Button>
               </StackPanel>
-                <ItemsControl x:Name="LogEntries" Grid.Row="1" VirtualizingPanel.IsVirtualizing="True"
-                              VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.Template>
-                    <ControlTemplate TargetType="ItemsControl">
-                      <ScrollViewer x:Name="LogViewport" Style="{StaticResource RecordScroll}" CanContentScroll="True"
-                                    KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="运行日志">
-                        <ItemsPresenter/>
-                      </ScrollViewer>
-                    </ControlTemplate>
-                  </ItemsControl.Template>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <Grid Margin="0,6,8,4">
-                        <Grid.ColumnDefinitions>
-                          <ColumnDefinition Width="52"/><ColumnDefinition Width="116"/><ColumnDefinition Width="92"/><ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding Level}">
-                          <TextBlock.Style>
-                            <Style TargetType="TextBlock" BasedOn="{StaticResource LogMetadata}">
-                              <Setter Property="Foreground" Value="#3E6950"/>
-                              <Style.Triggers>
-                                <DataTrigger Binding="{Binding Level}" Value="WARN">
-                                  <Setter Property="Foreground" Value="#98652D"/>
-                                  <Setter Property="FontWeight" Value="SemiBold"/>
-                                </DataTrigger>
-                              </Style.Triggers>
-                            </Style>
-                          </TextBlock.Style>
-                        </TextBlock>
-                        <TextBlock Grid.Column="1" Text="{Binding Time}" Style="{StaticResource LogMetadata}"/>
-                        <TextBlock Grid.Column="2" Text="{Binding ModuleLabel}" Margin="0,0,8,0" VerticalAlignment="Top">
-                          <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                              <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-                              <Style.Triggers>
-                                <DataTrigger Binding="{Binding Module}" Value="桌宠连接">
-                                  <Setter Property="Foreground" Value="#3E6950"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding Module}" Value="次数补充">
-                                  <Setter Property="Foreground" Value="#80572E"/>
-                                </DataTrigger>
-                              </Style.Triggers>
-                            </Style>
-                          </TextBlock.Style>
-                        </TextBlock>
-                        <TextBox Grid.Column="3" Text="{Binding Message, Mode=OneWay}" Foreground="{DynamicResource Ink}"
-                                 VerticalAlignment="Top" TextWrapping="Wrap" Style="{StaticResource SelectableRecordText}"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="日志正文"/>
-                      </Grid>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <Grid Grid.Row="1">
+                  <Grid.Resources>
+                    <Style x:Key="LogResultList" TargetType="ItemsControl">
+                      <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+                      <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+                      <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+                        <Setter Property="ItemsPanel"><Setter.Value>
+                          <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+                        </Setter.Value></Setter>
+                        <Setter Property="Template"><Setter.Value>
+                          <ControlTemplate TargetType="ItemsControl">
+                            <ScrollViewer x:Name="LogViewport" Style="{StaticResource RecordScroll}" CanContentScroll="True"
+                                          KeyboardNavigation.TabNavigation="Once" AutomationProperties.Name="运行日志">
+                              <ItemsPresenter/>
+                            </ScrollViewer>
+                          </ControlTemplate>
+                        </Setter.Value></Setter>
+                        <Setter Property="ItemTemplate"><Setter.Value>
+                          <DataTemplate>
+                            <Grid Margin="0,6,8,4">
+                              <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="52"/><ColumnDefinition Width="116"/><ColumnDefinition Width="92"/><ColumnDefinition Width="*"/>
+                              </Grid.ColumnDefinitions>
+                              <TextBlock Text="{Binding Level}">
+                                <TextBlock.Style>
+                                  <Style TargetType="TextBlock" BasedOn="{StaticResource LogMetadata}">
+                                    <Setter Property="Foreground" Value="#3E6950"/>
+                                    <Style.Triggers>
+                                      <DataTrigger Binding="{Binding Level}" Value="WARN">
+                                        <Setter Property="Foreground" Value="#98652D"/>
+                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                      </DataTrigger>
+                                    </Style.Triggers>
+                                  </Style>
+                                </TextBlock.Style>
+                              </TextBlock>
+                              <TextBlock Grid.Column="1" Text="{Binding Time}" Style="{StaticResource LogMetadata}"/>
+                              <TextBlock Grid.Column="2" Text="{Binding ModuleLabel}" Margin="0,0,8,0" VerticalAlignment="Top">
+                                <TextBlock.Style>
+                                  <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                                    <Style.Triggers>
+                                      <DataTrigger Binding="{Binding Module}" Value="桌宠连接">
+                                        <Setter Property="Foreground" Value="#3E6950"/>
+                                      </DataTrigger>
+                                      <DataTrigger Binding="{Binding Module}" Value="次数补充">
+                                        <Setter Property="Foreground" Value="#80572E"/>
+                                      </DataTrigger>
+                                    </Style.Triggers>
+                                  </Style>
+                                </TextBlock.Style>
+                              </TextBlock>
+                              <TextBox Grid.Column="3" Text="{Binding Message, Mode=OneWay}" Foreground="{DynamicResource Ink}"
+                                       VerticalAlignment="Top" TextWrapping="Wrap" Style="{StaticResource SelectableRecordText}"
+                                       ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="日志正文"/>
+                            </Grid>
+                          </DataTemplate>
+                        </Setter.Value></Setter>
+                    </Style>
+                  </Grid.Resources>
+                  <ItemsControl x:Name="LogEntries" Style="{StaticResource LogResultList}"/>
+                  <ItemsControl x:Name="FilteredLogEntries" Style="{StaticResource LogResultList}" Visibility="Collapsed"/>
+                </Grid>
               <TextBlock x:Name="LogReadNotice" Grid.Row="1" Text="运行记录暂时无法读取，请稍后重试。" Visibility="Collapsed"
                          Foreground="{DynamicResource Muted}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="White"/>
-              <TextBlock Grid.Row="1" Text="暂无匹配的运行记录" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,26,0,0">
-                <TextBlock.Style>
-                  <Style TargetType="TextBlock">
-                    <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
-                    <Setter Property="Visibility" Value="Collapsed"/>
-                    <Style.Triggers>
-                      <DataTrigger Binding="{Binding HasItems, ElementName=LogEntries}" Value="False">
-                        <Setter Property="Visibility" Value="Visible"/>
-                      </DataTrigger>
-                    </Style.Triggers>
-                  </Style>
-                </TextBlock.Style>
-              </TextBlock>
+              <TextBlock x:Name="LogEmpty" Grid.Row="1" Text="暂无匹配的运行记录" Foreground="{DynamicResource Muted}"
+                         HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,26,0,0"/>
             </Grid>
           </app:FrostedBorder>
             <Grid x:Name="HarvestPage" Margin="0,13,0,0" Visibility="Collapsed">
@@ -1326,43 +1343,93 @@
             <app:FrostedBorder Grid.Row="2" Style="{StaticResource OverviewCard}">
               <Grid>
                 <Grid.RowDefinitions><RowDefinition Height="43"/><RowDefinition Height="34"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                <TextBlock Text="奖励获取记录" Style="{StaticResource Heading}" Margin="0,5,0,0"/>
-                <ComboBox x:Name="RewardPeriod" Style="{StaticResource ParameterSelect}" Width="116" Height="32" SelectedIndex="0"
-                          HorizontalAlignment="Right" VerticalAlignment="Top" AutomationProperties.Name="筛选奖励获取时间">
-                  <ComboBoxItem Content="全部时间" Tag="0"/>
-                  <ComboBoxItem Content="今天" Tag="1"/>
-                  <ComboBoxItem Content="近 7 天" Tag="7"/>
-                </ComboBox>
+                <Grid x:Name="RewardHistoryToolbar" Height="32" VerticalAlignment="Top">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="2*" MinWidth="140" MaxWidth="232"/><ColumnDefinition Width="116"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock x:Name="RewardHistoryTitle" Text="奖励获取记录" Style="{StaticResource Heading}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <Border x:Name="HarvestSearchFrame" Grid.Column="2" Margin="0,0,8,0" Padding="8,0,3,0">
+                    <Border.Style>
+                      <Style TargetType="Border" BasedOn="{StaticResource ReadOnlyParameter}">
+                        <Style.Triggers>
+                          <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource AccentFocus}"/></Trigger>
+                        </Style.Triggers>
+                      </Style>
+                    </Border.Style>
+                    <Grid>
+                      <Grid.ColumnDefinitions><ColumnDefinition Width="21"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                      <Path Style="{StaticResource WindowControlGlyph}" Data="M9,6 A3.5,3.5 0 1 1 2,6 A3.5,3.5 0 1 1 9,6 M8,8.5 L12,12"
+                            Width="14" Height="14" Stroke="{DynamicResource Muted}" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                      <TextBox x:Name="HarvestSearch" Grid.Column="1" Padding="0" BorderThickness="0" Background="Transparent"
+                               Foreground="{DynamicResource Ink}" VerticalContentAlignment="Center" AutomationProperties.Name="搜索奖励"/>
+                      <TextBlock x:Name="HarvestSearchHint" Grid.Column="1" Text="搜索奖励" VerticalAlignment="Center" IsHitTestVisible="False">
+                        <TextBlock.Style>
+                          <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding Text, ElementName=HarvestSearch}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </TextBlock.Style>
+                      </TextBlock>
+                      <Button x:Name="ClearHarvestSearch" Grid.Column="2" AutomationProperties.Name="清除奖励搜索">
+                        <Button.Style>
+                          <Style TargetType="Button" BasedOn="{StaticResource SearchClearButton}">
+                            <Style.Triggers>
+                              <DataTrigger Binding="{Binding Text, ElementName=HarvestSearch}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                            </Style.Triggers>
+                          </Style>
+                        </Button.Style>
+                      </Button>
+                    </Grid>
+                  </Border>
+                  <ComboBox x:Name="RewardPeriod" Grid.Column="3" Style="{StaticResource ParameterSelect}" Height="32" SelectedIndex="0"
+                            AutomationProperties.Name="筛选奖励获取时间">
+                    <ComboBoxItem Content="全部时间" Tag="0"/>
+                    <ComboBoxItem Content="今天" Tag="1"/>
+                    <ComboBoxItem Content="近 7 天" Tag="7"/>
+                  </ComboBox>
+                </Grid>
 
                 <Border Grid.Row="1" Background="#F7F6F2" CornerRadius="6" Padding="10,0,23,0">
                   <Grid VerticalAlignment="Center">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="70"/><ColumnDefinition Width="*"/><ColumnDefinition Width="{StaticResource RewardSourceWidth}"/><ColumnDefinition Width="{StaticResource RewardTimeWidth}"/></Grid.ColumnDefinitions>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="{StaticResource RewardTypeWidth}"/><ColumnDefinition Width="*"/><ColumnDefinition Width="{StaticResource RewardSourceWidth}"/><ColumnDefinition Width="{StaticResource RewardTimeWidth}"/></Grid.ColumnDefinitions>
                     <TextBlock Text="类别" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="名称" Foreground="{DynamicResource Muted}"/>
-                    <TextBlock Grid.Column="2" Text="来源" Foreground="{DynamicResource Muted}"/>
-                     <TextBlock Grid.Column="3" Text="获取时间" Foreground="{DynamicResource Muted}"/>
+                    <TextBlock x:Name="RewardSourceHeader" Grid.Column="2" Text="来源" Foreground="{DynamicResource Muted}"/>
+                    <TextBlock x:Name="RewardTimeHeader" Grid.Column="3" Text="获取时间" Foreground="{DynamicResource Muted}"/>
                   </Grid>
                 </Border>
-                <app:HarvestItemsControl x:Name="HarvestHistory" Grid.Row="2" ItemTemplate="{StaticResource RewardTableRow}"
-                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                              VirtualizingPanel.ScrollUnit="Pixel">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.Template>
-                    <ControlTemplate TargetType="ItemsControl">
-                      <ScrollViewer x:Name="HarvestHistoryViewport" Style="{StaticResource HarvestRecordScroll}" CanContentScroll="True"
-                                    AutomationProperties.Name="奖励获取记录">
-                        <ItemsPresenter/>
-                      </ScrollViewer>
-                    </ControlTemplate>
-                  </ItemsControl.Template>
-                </app:HarvestItemsControl>
+                <Grid Grid.Row="2">
+                  <Grid.Resources>
+                    <Style x:Key="HarvestResultList" TargetType="app:HarvestItemsControl">
+                      <Setter Property="ItemTemplate" Value="{StaticResource RewardTableRow}"/>
+                      <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+                      <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+                      <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+                        <Setter Property="ItemsPanel"><Setter.Value>
+                          <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+                        </Setter.Value></Setter>
+                        <Setter Property="Template"><Setter.Value>
+                          <ControlTemplate TargetType="ItemsControl">
+                            <ScrollViewer x:Name="HarvestHistoryViewport" Style="{StaticResource HarvestRecordScroll}" CanContentScroll="True"
+                                          AutomationProperties.Name="奖励获取记录">
+                              <ItemsPresenter/>
+                            </ScrollViewer>
+                          </ControlTemplate>
+                        </Setter.Value></Setter>
+                    </Style>
+                  </Grid.Resources>
+                  <app:HarvestItemsControl x:Name="HarvestHistory" Style="{StaticResource HarvestResultList}"/>
+                  <app:HarvestItemsControl x:Name="FilteredHarvestHistory" Style="{StaticResource HarvestResultList}" Visibility="Collapsed"/>
+                </Grid>
                 <TextBlock x:Name="HarvestHistoryEmpty" Grid.Row="2" Text="暂无收获记录" Foreground="{DynamicResource Muted}"
                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 <Border Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,7,0,0">
                   <DockPanel x:Name="HarvestPager" LastChildFill="True">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
                       <ComboBox x:Name="HarvestPageSize" Style="{StaticResource ParameterSelect}" Width="108" Height="28"
                                 Margin="0,0,8,0" VerticalAlignment="Center" AutomationProperties.Name="每页记录数">
                         <ComboBoxItem Content="10 条/页" Tag="10"/>
