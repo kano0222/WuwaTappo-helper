@@ -61,7 +61,7 @@
 确认	Confirm
 确认并继续	Confirm and continue
 筛选奖励获取时间	Filter rewards by date
-类型	Type
+类别	Type
 累计领取宝箱	Chests claimed
 自动运行	Run automatically
 恢复运行	Resume
@@ -137,22 +137,23 @@ Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 删除实例 {0}	Remove instance {0}
 助手正在退出以安装更新，请稍候。	Helper is closing to install the update. Please wait.
 助手正在更新，请稍后重新打开。	Helper is updating. Reopen it in a moment.
-升阶合成	Tier upgrade
-平阶合成	Same-tier synthesis
+升阶合成	Enhance Synthesis
+平阶合成	Same-Tier Synthesis
 合成	Synthesis
-开始升阶合成	Started tier upgrade
-升阶合成已确认	Tier upgrade confirmed
+开始升阶合成	Started Enhance Synthesis
+升阶合成已确认	Enhance Synthesis confirmed
 合成结果已确认	Synthesis result confirmed
 服务端拒绝本次合成	The server rejected this synthesis
 合成条件已变化	Synthesis conditions changed
 合成结果未确认，已保留记录并暂停	Synthesis result is unclear. The operation was kept and automation paused.
 未能复核合成库存	Could not verify synthesis inventory
 未能读取原合成回执	Could not read the original synthesis receipt
-合成已入账，原版背包刷新失败	Synthesis was recorded. The desktop pet inventory could not be refreshed.
-{0} 的升阶合成结果未确认，已暂停；核对桌宠后点击“确认并继续”。	Tier upgrade at {0} is unconfirmed. Check the desktop pet, then select Confirm and continue.
-自动升阶合成	Automatic tier upgrade
-未能保存自动升阶合成设置，请重试。	Could not save automatic tier upgrade. Try again.
-已获取 · 角色 {0} · 表情 {1} · 装扮 {2}	Acquired · Characters {0} · Emotes {1} · Accessories {2}
+合成已入账，原版背包刷新失败	Synthesis was recorded. The desktop pet’s Backpack could not be refreshed.
+{0} 的升阶合成结果未确认，已暂停；核对桌宠后点击“确认并继续”。	Enhance Synthesis at {0} is unconfirmed. Check the desktop pet, then select Confirm and continue.
+自动升阶合成	Automatic Enhance Synthesis
+自动使用多余收集物进行升阶，保留每种收集物至少一件	Uses spare collectibles for Enhance Synthesis, keeping at least one of each
+未能保存自动升阶合成设置，请重试。	Could not save Automatic Enhance Synthesis settings. Try again.
+已获取 · 角色 {0} · 表情 {1} · 配件 {2}	Acquired · Characters {0} · Emotes {1} · Accessories {2}
 参数保存失败：{0}	Could not save settings: {0}
 参数已保存，但活动记录写入失败。	Settings saved. The activity log could not be updated.
 可用次数 · 上次记录	Last known clicks
@@ -189,7 +190,7 @@ Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 实例已移除，部分历史文件尚未清理。	Instance removed. Some history files could not be cleared.
 实例日志尚未停止写入，请稍后重试。	Activity logs are still being written. Try again shortly.
 占比 {0}	Share {0}
-占比仅统计所选时段内已到账且稀有度已知的宝箱收藏物。	Shares include confirmed chest collectibles of known rarity within the selected period.
+占比仅统计所选时段内已到账且稀有度已知的宝箱收集物。	Shares include confirmed chest collectibles of known rarity within the selected period.
 尚未找到桌宠程序	Desktop pet was not found
 尚未选择桌宠程序	Select the desktop pet to get started
 已停止	Stopped
@@ -274,7 +275,7 @@ Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 自动化停止尚未确认。	Worker stop is unconfirmed.
 至少保留一个实例。	Keep at least one instance.
 表情	Emote
-装扮	Accessory
+配件	Accessory
 角色	Skin
 记录于 {0}	Recorded at {0}
 记录已保留，请点击启动后台。	Record kept. Select Start worker to continue.

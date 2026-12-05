@@ -85,7 +85,7 @@ namespace Tappo {
                     if(Entry.reward==null||string.IsNullOrEmpty(Entry.reward.assetType))return "—";
                     switch(Entry.reward.assetType.ToLowerInvariant()) {
                         case "character_skin":return UiText.Get("角色");
-                        case "accessory":return UiText.Get("装扮");
+                        case "accessory":return UiText.Get("配件");
                         case "emote":return UiText.Get("表情");
                         default:return Entry.reward.assetType;
                     }
@@ -1310,7 +1310,7 @@ namespace Tappo {
                     Actual=UiText.Format("占比 {0}",size==0?"-":((double)sample[index]/size).ToString("0.##%")),
                     Expected=UiText.Format("概率 {0}",RarityChances[index])
                 }).ToArray();
-            var coverage=UiText.Get("占比仅统计所选时段内已到账且稀有度已知的宝箱收藏物。")+
+            var coverage=UiText.Get("占比仅统计所选时段内已到账且稀有度已知的宝箱收集物。")+
                 (unclassified>0?"\n"+UiText.Format("{0} 笔详情或稀有度缺失",unclassified.ToString("N0")):"")+
                 (period<=0&&ledger!=null&&ledger.operations.Length>receipts.Length?"\n"+
                     UiText.Format("{0} 笔旧记录无明细",(ledger.operations.Length-receipts.Length).ToString("N0")):"");
@@ -1325,7 +1325,7 @@ namespace Tappo {
             var restoreScroll=KeepHarvestPosition(projection,period,filtered);
             active.harvestProjection=new HarvestProjection {ledger=ledger,pending=pending,source=source,today=today,period=period,
                 readError=readError,rarity=rarityRows,coverage=coverage,filtered=filtered,confirming=confirming,
-                collections=collections.Sum()==0?null:UiText.Format("已获取 · 角色 {0} · 表情 {1} · 装扮 {2}",
+                collections=collections.Sum()==0?null:UiText.Format("已获取 · 角色 {0} · 表情 {1} · 配件 {2}",
                     collections[0].ToString("N0"),collections[1].ToString("N0"),collections[2].ToString("N0"))};
             BindHarvestPage(active.harvestProjection,restoreScroll||harvestDisplayed!=active||projection!=null&&projection.period!=period);
             ShowHarvestSummary(active.harvestProjection);

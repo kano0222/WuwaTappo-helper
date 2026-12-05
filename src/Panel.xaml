@@ -1337,7 +1337,7 @@
                 <Border Grid.Row="1" Background="#F7F6F2" CornerRadius="6" Padding="10,0,23,0">
                   <Grid VerticalAlignment="Center">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="70"/><ColumnDefinition Width="*"/><ColumnDefinition Width="{StaticResource RewardSourceWidth}"/><ColumnDefinition Width="{StaticResource RewardTimeWidth}"/></Grid.ColumnDefinitions>
-                    <TextBlock Text="类型" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
+                    <TextBlock Text="类别" Foreground="{DynamicResource Muted}" HorizontalAlignment="Center"/>
                     <TextBlock Grid.Column="1" Text="名称" Foreground="{DynamicResource Muted}"/>
                     <TextBlock Grid.Column="2" Text="来源" Foreground="{DynamicResource Muted}"/>
                      <TextBlock Grid.Column="3" Text="获取时间" Foreground="{DynamicResource Muted}"/>

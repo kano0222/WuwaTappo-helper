@@ -249,7 +249,7 @@ namespace Tappo {
                         Rarity(panel,"Epic").Count=="0"&&rewardTable.Items.Cast<Panel.HarvestRow>().Any(row=>row.Source=="平阶合成"),
                         "synthesis, non-collectible or unknown rarity entered the chest sample");
                     var known=ledger.Read().receipts.Where(entry=>entry.reward!=null&&entry.reward.HasIdentity).Select(entry=>SynthesisPlan.CategoryIndex(entry.reward.assetType)).ToArray();
-                    Check(panel.E<TextBlock>("HarvestCollectionCounts").Text==UiText.Format("已获取 · 角色 {0} · 表情 {1} · 装扮 {2}",
+                    Check(panel.E<TextBlock>("HarvestCollectionCounts").Text==UiText.Format("已获取 · 角色 {0} · 表情 {1} · 配件 {2}",
                         known.Count(category=>category==0),known.Count(category=>category==1),known.Count(category=>category==2)),
                         "category counts omitted confirmed synthesis receipts or counted currency");
                     Render(panel,output,"harvest-receipts-confirmed");
