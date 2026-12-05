@@ -80,13 +80,25 @@
           <Border x:Name="TabFocusRing" Style="{StaticResource ButtonTabFocusRing}"/>
         </Grid>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.86"/></Trigger>
+          <MultiDataTrigger>
+            <MultiDataTrigger.Conditions>
+              <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+              <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+            </MultiDataTrigger.Conditions>
+            <Setter TargetName="Surface" Property="Opacity" Value="0.86"/>
+          </MultiDataTrigger>
           <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.75"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.38"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
       <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#F5F1EB"/></Trigger>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+            <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+          </MultiDataTrigger.Conditions>
+          <Setter Property="Background" Value="#F5F1EB"/>
+        </MultiDataTrigger>
       </Style.Triggers>
     </Style>
     <Style TargetType="Button" BasedOn="{StaticResource ButtonBase}"/>
@@ -95,7 +107,13 @@
       <Setter Property="BorderBrush" Value="{DynamicResource AccentFill}"/>
       <Setter Property="Foreground" Value="{DynamicResource AccentOnFill}"/>
       <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource AccentFill}"/></Trigger>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+            <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+          </MultiDataTrigger.Conditions>
+          <Setter Property="Background" Value="{DynamicResource AccentFill}"/>
+        </MultiDataTrigger>
       </Style.Triggers>
     </Style>
     <Style x:Key="RoundedFieldFrame" TargetType="Border">
@@ -111,7 +129,13 @@
       <Setter Property="CornerRadius" Value="6"/><Setter Property="BorderBrush" Value="#E7E0D6"/>
       <Setter Property="BorderThickness" Value="1"/><Setter Property="Background" Value="#F0EBE2"/>
       <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#E8E1D7"/></Trigger>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+            <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+          </MultiDataTrigger.Conditions>
+          <Setter Property="Background" Value="#E8E1D7"/>
+        </MultiDataTrigger>
       </Style.Triggers>
     </Style>
     <Style x:Key="PathPickerAction" TargetType="Button" BasedOn="{StaticResource ButtonBase}">
@@ -140,7 +164,13 @@
           <Border x:Name="TabFocusRing" Style="{StaticResource ButtonTabFocusRing}"/>
         </Grid>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="PathSurface" Property="Background" Value="#F5F1EB"/><Setter TargetName="PathSurface" Property="BorderBrush" Value="#BFAF98"/></Trigger>
+          <MultiDataTrigger>
+            <MultiDataTrigger.Conditions>
+              <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+              <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+            </MultiDataTrigger.Conditions>
+            <Setter TargetName="PathSurface" Property="Background" Value="#F5F1EB"/><Setter TargetName="PathSurface" Property="BorderBrush" Value="#BFAF98"/>
+          </MultiDataTrigger>
           <Trigger Property="IsPressed" Value="True"><Setter TargetName="PathSurface" Property="Opacity" Value="0.75"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.38"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
         </ControlTemplate.Triggers>
@@ -171,7 +201,13 @@
           </Grid>
         </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="OptionSurface" Property="Background" Value="#F1EDE6"/></Trigger>
+          <MultiDataTrigger>
+            <MultiDataTrigger.Conditions>
+              <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+              <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+            </MultiDataTrigger.Conditions>
+            <Setter TargetName="OptionSurface" Property="Background" Value="#F1EDE6"/>
+          </MultiDataTrigger>
           <Trigger Property="IsSelected" Value="True">
             <Setter TargetName="OptionSurface" Property="Background" Value="{DynamicResource AccentTint}"/>
             <Setter TargetName="OptionSurface" Property="BorderBrush" Value="{DynamicResource AccentOutline}"/>
@@ -234,7 +270,13 @@
           </Popup>
         </Grid>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SelectSurface" Property="Background" Value="{DynamicResource AccentHover}"/><Setter TargetName="SelectSurface" Property="BorderBrush" Value="{DynamicResource AccentOutline}"/></Trigger>
+          <MultiDataTrigger>
+            <MultiDataTrigger.Conditions>
+              <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+              <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+            </MultiDataTrigger.Conditions>
+            <Setter TargetName="SelectSurface" Property="Background" Value="{DynamicResource AccentHover}"/><Setter TargetName="SelectSurface" Property="BorderBrush" Value="{DynamicResource AccentOutline}"/>
+          </MultiDataTrigger>
           <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SelectSurface" Property="BorderBrush" Value="{DynamicResource AccentFocus}"/></Trigger>
           <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="SelectSurface" Property="BorderBrush" Value="{DynamicResource AccentFocus}"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.38"/></Trigger>
@@ -267,7 +309,14 @@
                       <Setter TargetName="StartupTrack" Property="Background" Value="{DynamicResource AccentFill}"/>
                       <Setter TargetName="StartupThumb" Property="HorizontalAlignment" Value="Right"/>
                     </Trigger>
-                    <MultiTrigger><MultiTrigger.Conditions><Condition Property="IsMouseOver" Value="True"/><Condition Property="IsChecked" Value="False"/></MultiTrigger.Conditions><Setter TargetName="StartupTrack" Property="Background" Value="#C8BFB3"/></MultiTrigger>
+                    <MultiDataTrigger>
+                      <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsChecked, RelativeSource={RelativeSource Self}}" Value="False"/>
+                        <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                        <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+                      </MultiDataTrigger.Conditions>
+                      <Setter TargetName="StartupTrack" Property="Background" Value="#C8BFB3"/>
+                    </MultiDataTrigger>
                     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="StartupBorder" Property="Opacity" Value="0.5"/></Trigger>
                   </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -280,6 +329,17 @@
       <Setter Property="Stroke" Value="#5F5549"/><Setter Property="StrokeThickness" Value="1.5"/>
       <Setter Property="StrokeStartLineCap" Value="Round"/><Setter Property="StrokeEndLineCap" Value="Round"/>
       <Setter Property="StrokeLineJoin" Value="Round"/>
+    </Style>
+    <Style x:Key="MinimizeGlyph" TargetType="Path" BasedOn="{StaticResource WindowControlGlyph}">
+      <Setter Property="Width" Value="18"/><Setter Property="Height" Value="18"/>
+      <Setter Property="Stretch" Value="None"/>
+      <Setter Property="StrokeThickness" Value="1.75"/>
+      <Setter Property="Data" Value="M2,9 H16"/>
+    </Style>
+    <Style x:Key="CloseGlyph" TargetType="Path" BasedOn="{StaticResource WindowControlGlyph}">
+      <Setter Property="Width" Value="18"/><Setter Property="Height" Value="18"/>
+      <Setter Property="Stretch" Value="None"/>
+      <Setter Property="Data" Value="M3,3 L15,15 M15,3 L3,15"/>
     </Style>
     <Style x:Key="ToolbarButton" TargetType="Button" BasedOn="{StaticResource ButtonBase}">
       <Setter Property="Width" Value="36"/><Setter Property="Height" Value="34"/>
@@ -298,7 +358,13 @@
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
       <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#EBE6DE"/></Trigger>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+            <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+          </MultiDataTrigger.Conditions>
+          <Setter Property="Background" Value="#EBE6DE"/>
+        </MultiDataTrigger>
         <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#E0D8CC"/></Trigger>
       </Style.Triggers>
     </Style>
@@ -330,11 +396,22 @@
       <Setter Property="AutomationProperties.Name" Value="{Binding Content, RelativeSource={RelativeSource Self}}"/>
       <Style.Triggers>
         <Trigger Property="Tag" Value="choose"><Setter Property="ToolTip" Value="{Binding Content, RelativeSource={RelativeSource Self}}"/></Trigger>
-        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource AccentHover}"/><Setter Property="Foreground" Value="{DynamicResource AccentInk}"/></Trigger>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+            <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+          </MultiDataTrigger.Conditions>
+          <Setter Property="Background" Value="{DynamicResource AccentHover}"/><Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
+        </MultiDataTrigger>
         <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource AccentPressed}"/><Setter Property="Foreground" Value="{DynamicResource AccentInk}"/></Trigger>
-        <MultiTrigger><MultiTrigger.Conditions><Condition Property="Tag" Value="pause"/><Condition Property="IsMouseOver" Value="True"/></MultiTrigger.Conditions>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="pause"/>
+            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+            <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+          </MultiDataTrigger.Conditions>
           <Setter Property="Background" Value="#F0E0DA"/><Setter Property="Foreground" Value="#874F45"/>
-        </MultiTrigger>
+        </MultiDataTrigger>
         <MultiTrigger><MultiTrigger.Conditions><Condition Property="Tag" Value="pause"/><Condition Property="IsPressed" Value="True"/></MultiTrigger.Conditions>
           <Setter Property="Background" Value="#E7CFC5"/><Setter Property="Foreground" Value="#874F45"/>
         </MultiTrigger>
@@ -478,7 +555,13 @@
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="SelectSurface" Property="Background" Value="{DynamicResource AccentHover}"/><Setter TargetName="SelectSurface" Property="BorderBrush" Value="{DynamicResource AccentOutline}"/></Trigger>
+            <MultiDataTrigger>
+              <MultiDataTrigger.Conditions>
+                <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+              </MultiDataTrigger.Conditions>
+              <Setter TargetName="SelectSurface" Property="Background" Value="{DynamicResource AccentHover}"/><Setter TargetName="SelectSurface" Property="BorderBrush" Value="{DynamicResource AccentOutline}"/>
+            </MultiDataTrigger>
             <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SelectSurface" Property="BorderBrush" Value="{DynamicResource AccentFocus}"/></Trigger>
             <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="SelectSurface" Property="BorderBrush" Value="{DynamicResource AccentFocus}"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.38"/></Trigger>
@@ -550,9 +633,13 @@
               <Border x:Name="TabFocusRing" Style="{StaticResource ButtonTabFocusRing}"/>
               </Grid>
               <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
+                <MultiDataTrigger>
+                  <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                    <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+                  </MultiDataTrigger.Conditions>
                   <Setter TargetName="TabSurface" Property="Background" Value="#F0EBE2"/>
-                </Trigger>
+                </MultiDataTrigger>
                 <Trigger Property="IsSelected" Value="True">
                   <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource AccentTint}"/>
                   <Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource AccentOutline}"/>
@@ -580,9 +667,13 @@
               <Border x:Name="TabFocusRing" Style="{StaticResource ButtonTabFocusRing}"/>
               </Grid>
               <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
+                <MultiDataTrigger>
+                  <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                    <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+                  </MultiDataTrigger.Conditions>
                   <Setter TargetName="NavSurface" Property="Background" Value="#F0EBE2"/>
-                </Trigger>
+                </MultiDataTrigger>
                 <Trigger Property="IsSelected" Value="True">
                   <Setter TargetName="NavSurface" Property="Background" Value="{DynamicResource AccentTint}"/>
                   <Setter TargetName="NavSurface" Property="BorderBrush" Value="{DynamicResource AccentOutline}"/>
@@ -708,8 +799,12 @@
                 AutomationProperties.Name="切换到迷你模式" ToolTip="迷你模式">
           <Path Data="{StaticResource ShrinkWindowIcon}" Style="{StaticResource WindowControlGlyph}"/>
         </Button>
-        <Button x:Name="MinimizeButton" Grid.Column="3" Content="—" Style="{StaticResource ToolbarButton}" Width="Auto" Height="30" AutomationProperties.Name="最小化"/>
-        <Button x:Name="CloseButton" Grid.Column="4" Content="×" Style="{StaticResource ToolbarButton}" Width="Auto" FontSize="20" Height="30" AutomationProperties.Name="关闭窗口"/>
+        <Button x:Name="MinimizeButton" Grid.Column="3" Style="{StaticResource ToolbarButton}" Width="Auto" Height="30" AutomationProperties.Name="最小化">
+          <Path Style="{StaticResource MinimizeGlyph}"/>
+        </Button>
+        <Button x:Name="CloseButton" Grid.Column="4" Style="{StaticResource ToolbarButton}" Width="Auto" Height="30" AutomationProperties.Name="关闭窗口">
+          <Path Style="{StaticResource CloseGlyph}"/>
+        </Button>
       </Grid>
       <Grid x:Name="MiniToolbar" Visibility="Collapsed" Margin="12,0" VerticalAlignment="Center">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -742,10 +837,10 @@
             <Path Data="{StaticResource ExpandWindowIcon}" Style="{StaticResource WindowControlGlyph}"/>
           </Button>
           <Button x:Name="MiniMinimizeButton" Style="{StaticResource ToolbarButton}" AutomationProperties.Name="最小化">
-            <Path Data="M2,10 H16" Width="18" Height="18" Stroke="#5F5549" StrokeThickness="1.5"/>
+            <Path Style="{StaticResource MinimizeGlyph}"/>
           </Button>
           <Button x:Name="MiniCloseButton" Style="{StaticResource ToolbarButton}" AutomationProperties.Name="关闭窗口">
-            <Path Data="M4,4 L14,14 M14,4 L4,14" Width="18" Height="18" Stroke="#5F5549" StrokeThickness="1.5"/>
+            <Path Style="{StaticResource CloseGlyph}"/>
           </Button>
         </StackPanel>
       </Grid>
@@ -842,18 +937,26 @@
                       </Grid>
                       </Border>
                       <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
+                        <MultiDataTrigger>
+                          <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                            <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+                          </MultiDataTrigger.Conditions>
                           <Setter TargetName="RemoveSurface" Property="Background" Value="#F2DFD9"/>
                           <Setter Property="Foreground" Value="#A35243"/>
-                        </Trigger>
+                        </MultiDataTrigger>
                       </ControlTemplate.Triggers>
                     </ControlTemplate>
                   </Setter.Value>
                 </Setter>
                 <Style.Triggers>
-                  <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Grid}}" Value="True">
+                  <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                      <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Grid}}" Value="True"/>
+                      <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
                     <Setter Property="Opacity" Value="1"/>
-                  </DataTrigger>
+                  </MultiDataTrigger>
                   <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Opacity" Value="1"/></Trigger>
                 </Style.Triggers>
               </Style>
@@ -1341,7 +1444,13 @@
                   </Grid>
                 </ControlTemplate></Setter.Value></Setter>
                 <Style.Triggers>
-                  <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#F6F3EE"/></Trigger>
+                  <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                      <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                      <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="#F6F3EE"/>
+                  </MultiDataTrigger>
                   <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#EEE9E0"/></Trigger>
                 </Style.Triggers>
               </Style>

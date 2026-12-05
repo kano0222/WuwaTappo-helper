@@ -21,6 +21,8 @@ namespace Tappo {
         static extern IntPtr SendMessage(IntPtr window,int message,IntPtr wParam,IntPtr lParam);
         static int checks;
         static void Check(bool pass,string message) {checks++;if(!pass)throw new Exception(message);}
+        static readonly DependencyPropertyKey ActiveWindowKey=(DependencyPropertyKey)typeof(Window).GetField("IsActivePropertyKey",
+            System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null);
         public static int Run() {
             checks=0;
             var root=Path.Combine(Path.GetTempPath(),"tappo-console-ui-"+Guid.NewGuid().ToString("N"));
@@ -36,6 +38,7 @@ namespace Tappo {
                     Export(Path.Combine(root,"export"));
                     PendingArt(Path.Combine(root,"pending-art"),output);
                     Appearance(Path.Combine(root,"appearance"),output);
+                    WindowHover(new RuntimeStore(Path.Combine(root,"window-hover")),output);
                 } finally {System.Threading.SynchronizationContext.SetSynchronizationContext(context);}
                 ResizeBorders(store,output);
                 CenterViewToggle(new RuntimeStore(Path.Combine(root,"center-view")));
@@ -493,7 +496,9 @@ namespace Tappo {
                 removePosition.X+remove.ActualWidth<=tabWidth,"remove button is visible at rest or outside its tab");
             var flags=System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic;
             var hover=(DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey",flags).GetValue(null);
+            var wasActive=panel.Window.IsActive;
             try {
+                panel.Window.SetValue(ActiveWindowKey,true);
                 group.SetValue(hover,true);
                 panel.Render(Path.Combine(output,"instance-tabs-hover.png"));
                 Check(remove.Opacity==1&&panel.E<Button>("RemoveFirstInstance").Opacity==0&&tab.ActualWidth==tabWidth&&
@@ -506,7 +511,7 @@ namespace Tappo {
                 Check(((SolidColorBrush)surface.Background).Color==((SolidColorBrush)UiTheme.For(panel.Window).Brush("#F2DFD9")).Color,
                     "hovering the remove icon lacks red feedback");
                 AddTooltipToPreview(iconPreview,tip,remove.TranslatePoint(new Point(0,remove.ActualHeight+tip.VerticalOffset),panel.E<Border>("RootSurface")));
-            } finally {remove.SetValue(hover,false);group.SetValue(hover,false);}
+            } finally {remove.SetValue(hover,false);group.SetValue(hover,false);panel.Window.SetValue(ActiveWindowKey,wasActive);}
             panel.Window.ShowActivated=false;panel.Window.ShowInTaskbar=false;panel.Window.Opacity=0;
             panel.Window.Show();
             var selectedPath=panel.E<TextBlock>("AppPathText").Text;
@@ -948,7 +953,9 @@ namespace Tappo {
             var flags=System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic;
             var hoverKey=(DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey",flags).GetValue(null);
             var pressedKey=(DependencyPropertyKey)typeof(System.Windows.Controls.Primitives.ButtonBase).GetField("IsPressedPropertyKey",flags).GetValue(null);
+            var wasActive=panel.Window.IsActive;
             try {
+                panel.Window.SetValue(ActiveWindowKey,true);
                 foreach(var state in new[]{"default","hover","pressed"}) {
                     full.SetValue(hoverKey,state!="default");full.SetValue(pressedKey,state=="pressed");
                     panel.Render(Path.Combine(output,name+"-"+state+".png"));
@@ -959,7 +966,7 @@ namespace Tappo {
                     Check(((SolidColorBrush)surface.Background).Color==expected.Color,
                         "shared run control has incorrect activation feedback");
                 }
-            } finally {full.SetValue(pressedKey,false);full.SetValue(hoverKey,false);}
+            } finally {full.SetValue(pressedKey,false);full.SetValue(hoverKey,false);panel.Window.SetValue(ActiveWindowKey,wasActive);}
         }
         static void Settle(Task work,Dispatcher dispatcher) {
             var deadline=DateTime.UtcNow.AddSeconds(10);
@@ -1358,20 +1365,59 @@ namespace Tappo {
             panel.OpenUpdatePage=url=>urls.Add(url);
             var hover=(DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey",
                 System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null);
-            foreach(var name in new[]{"ProjectHomeButton","ReleasesButton","FeedbackButton"}) {
-                var button=panel.E<Button>(name);
-                var normal=button.Background;
-                button.SetValue(hover,true);
-                try {
-                    panel.Render(Path.Combine(output,name+"-hover.png"));
-                    var row=(Border)button.Template.FindName("LinkSurface",button);
-                    Check(row.ActualWidth==button.ActualWidth&&row.Padding.Left==8&&row.Padding.Right==8&&
-                        !ReferenceEquals(row.Background,normal)&&button.Focusable&&button.ToolTip==null,
-                        "link hover lost hit area, inset or focus access");
-                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                } finally {button.SetValue(hover,false);}
+            var wasActive=panel.Window.IsActive;
+            panel.Window.SetValue(ActiveWindowKey,true);
+            try {
+                foreach(var name in new[]{"ProjectHomeButton","ReleasesButton","FeedbackButton"}) {
+                    var button=panel.E<Button>(name);
+                    var normal=button.Background;
+                    button.SetValue(hover,true);
+                    try {
+                        panel.Render(Path.Combine(output,name+"-hover.png"));
+                        var row=(Border)button.Template.FindName("LinkSurface",button);
+                        Check(row.ActualWidth==button.ActualWidth&&row.Padding.Left==8&&row.Padding.Right==8&&
+                            !ReferenceEquals(row.Background,normal)&&button.Focusable&&button.ToolTip==null,
+                            "link hover lost hit area, inset or focus access");
+                        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    } finally {button.SetValue(hover,false);}
+                }
+                Check(urls.SequenceEqual(new[]{Updates.ProjectUrl,Updates.ReleasesUrl,Updates.IssuesUrl}),"settings links dispatched the wrong targets");
+            } finally {panel.Window.SetValue(ActiveWindowKey,wasActive);}
+        }
+        static void WindowHover(RuntimeStore store,string output) {
+            using(var panel=new Panel(store,preview:true)) {
+                var window=panel.Window;
+                var root=panel.E<Border>("RootSurface");
+                var sidebar=panel.E<Border>("Sidebar");
+                var target=panel.E<ComboBox>("ReserveTarget");
+                var disabled=panel.E<Button>("BackgroundReset");
+                var nav=panel.E<ListBox>("Navigation");
+                var tabs=panel.E<TabControl>("RecordTabs");
+                var hover=(DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey",
+                    System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null);
+                var path=Path.Combine(output,"window-hover.png");
+                for(int index=0;index<panel.E<ComboBox>("ThemeSelect").Items.Count;index++) {
+                    panel.E<ComboBox>("ThemeSelect").SelectedIndex=index;
+                    window.SetValue(ActiveWindowKey,true);
+                    target.SetValue(hover,false);
+                    panel.Render(path);
+                    var field=(Border)target.Template.FindName("SelectSurface",target);
+                    var defaultField=field.Background;
+                    var background=root.Background;var outline=root.BorderBrush;var navMaterial=sidebar.Background;
+                    var selectedNav=nav.SelectedItem;var selectedTab=tabs.SelectedItem;
+                    disabled.ApplyTemplate();
+                    var disabledOpacity=disabled.Opacity;
+                    target.SetValue(hover,true);panel.Render(path);
+                    Check(field.Background!=defaultField,"active panel lost field hover");
+                    window.SetValue(ActiveWindowKey,false);panel.Render(path);
+                    Check(field.Background==defaultField&&root.Opacity==1&&window.Opacity==1&&
+                        root.Background==background&&root.BorderBrush==outline&&sidebar.Background==navMaterial&&
+                        nav.SelectedItem==selectedNav&&tabs.SelectedItem==selectedTab&&disabled.Opacity==disabledOpacity&&
+                        !disabled.IsEnabled&&disabledOpacity<1,"inactive appearance changed content or disabled styling");
+                    window.SetValue(ActiveWindowKey,true);panel.Render(path);
+                    Check(field.Background!=defaultField,"activation did not restore hover");
+                }
             }
-            Check(urls.SequenceEqual(new[]{Updates.ProjectUrl,Updates.ReleasesUrl,Updates.IssuesUrl}),"settings links dispatched the wrong targets");
         }
         static void Render(Panel panel,string output,string name) {
             panel.Render(Path.Combine(output,name+".png"));
