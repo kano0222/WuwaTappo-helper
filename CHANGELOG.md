@@ -2,27 +2,64 @@
 
 ## [0.3.3-beta.1] - 2026-12-04
 
+<!-- release-only -->
 这是基于 v0.3.2 的公开测试版。v0.3.2 仍为稳定版。要体验测试版，请从 Releases 手动下载 Windows x64 ZIP。助手的「检查更新」只提供正式版本。
+<!-- /release-only -->
+
+### 面板与个性化
 
 - 重做完整面板和迷你模式。完整面板集中显示运行总览、活动和收获，迷你模式保留常用状态、补充设置和启停。
-- 一个助手窗口可管理两个桌宠实例。可通过顶部标签切换、重命名和删除实例，各实例的后台和历史记录独立保存。
-- 托盘菜单按实例显示状态和启停操作，操作另一实例时保留面板当前选择。托盘图标可提示未读的全局公告。
-- 新增收获统计，按时段查看宝箱与升阶奖励、角色/表情/装扮获取数量和宝箱稀有度统计。总览显示最近 20 条，未到账的回执标为「确认中」。明细可选每页 10、20 或 50 条，默认 20 条。
-- 次数补充统一使用储备目标和补充速度，均支持自定义。旧暴力和连点器模式沿用已生效参数，旧人类模式保留储备目标，速度从每秒 1 次开始。
-- 国服和国际服桌宠 1.0.6 的已适配版本可开启自动升阶合成。开关按实例保存，默认关闭。用同品类、同稀有度的重复收藏物升阶，每种至少保留一件。
-- 新增兼容性与重要问题公告，可从全局设置、迷你模式和托盘查看。普通版本改为手动检查更新。
-- 新增经典、现代、夜间和莉莉主题、简体中文与 English、自定义背景、磨砂效果和界面不透明度，并更新助手图标。
-- 改善切换实例和刷新收获时的响应，修复部分历史奖励缩略图和窗口位置取整漂移。运行记录页可导出诊断 ZIP，保存后会在资源管理器中选中文件。
+- 一个面板可管理两个桌宠，分别保留后台状态和历史。顶部标签支持切换、重命名和删除，托盘可直接启停各实例。
+- 更新助手图标。支持经典、现代、夜间和莉莉主题，以及中英文、自定义背景、磨砂效果和界面不透明度。
 
+### 活动与收获
+
+- 总览最多显示最近 30 条活动和 20 条收获。已收到回执但尚未核验的奖励显示「确认中」。
+- 收获统计可按时段查看来源和分类数量。稀有度占比只使用已确认且稀有度已知的宝箱收集物。明细默认每页 20 条，可选 10、20 或 50 条。
+- 改善实例切换与记录刷新速度，修复部分历史奖励缩略图和窗口位置取整漂移。可从运行记录导出诊断 ZIP。
+
+### 次数补充与升阶
+
+- 次数补充统一使用储备目标和补充速度，均支持自定义。旧暴力和连点器模式沿用已生效参数，旧人类模式保留储备目标，速度从每秒 1 次开始。
+- 已适配的两服桌宠 1.0.6 可按实例开启自动升阶，默认关闭。每种收集物至少保留一件。结果不明时保留记录供核对。
+
+### 公告与更新
+
+- 重要公告可从全局设置、迷你模式和托盘查看。版本更新改为手动检查。
+
+<!-- en
+### Panels and appearance
+- Redesigned the full panel and Mini. Mini keeps status, replenishment settings, and start and stop controls.
+- Manage up to two pets in one panel. Each keeps its own status and history. Switch, rename, or remove instances from the tabs, and control each instance from the tray.
+- Updated the app icon. Choose Classic, Modern, Night, or Lily, switch between Chinese and English, and adjust interface opacity over a custom frosted background.
+### Activity and rewards
+- The overview shows up to 30 recent activities and 20 recent rewards. Received rewards awaiting verification are marked as pending.
+- Filter rewards by time and see their sources and collection counts. Rarity percentages use confirmed chest collectibles of known rarity. Choose 10, 20, or 50 records per page, with 20 by default.
+- Improved instance switching and record refresh. Fixed some older reward thumbnails and window position drift. Export a diagnostic ZIP from the activity log.
+### Replenishment and Enhance Synthesis
+- Set a reserve target and replenishment rate. Existing Fast and Autoclicker settings carry over. Human mode keeps its target and starts at one click per second.
+- Automatic Enhance Synthesis can be enabled per instance for supported CN and Global 1.0.6 clients. It is off by default. At least one of each collectible is kept, and unconfirmed results are kept for review.
+### Announcements and updates
+- Read important announcements in Global Settings, Mini, or the tray. App updates are checked manually.
+-->
+
+<!-- release-only -->
 **升级。** 替换分发文件前先处理待确认操作并退出助手。保留 `config.local.json` 和整个 `runtime/`，其中包括实例设置、历史和待确认记录。
 
 **测试重点。** 国服已完成一次正常升阶、收获入账和背包刷新。国际服实际升阶、连续升阶、多实例长期运行、不同 DPI 下的表现和托盘公告气泡仍待观察。遇到问题可在「运行记录」导出诊断 ZIP，并通过「全局设置 → 问题反馈」提交。
+<!-- /release-only -->
 
 ## [0.3.2] - 2026-11-30
 
 - 修复 Wuwa Tappo 更新至 1.0.6 后，助手提示「暂不支持当前桌宠版本」的问题。
 - 适配国服和国际服 1.0.6 的原桌宠宝箱倒计时。手动领取产生的旧计时到期后，助手再次领取该槽可刷新倒计时，另一槽继续按原时间计时。
 - 切换登录后，旧领取请求迟到的登录过期回包不会清除新会话。
+
+<!-- en
+- Fixed a compatibility error after the desktop pet updated to 1.0.6.
+- Updated chest cooldown handling for CN and Global 1.0.6. Claiming a slot after an older manual cooldown expires refreshes that slot without disturbing the other timer.
+- A late expired-login response from a previous claim can no longer clear the new session after an account switch.
+-->
 
 ## [0.3.1] - 2026-11-26
 
@@ -31,12 +68,26 @@
 - 自动运行后保留面板。完整模式和迷你模式均新增「收起到托盘」按钮。
 - 「最近活动」改用本机时间显示。领取记录在完成核验后仍保留原始回执时间。
 
+<!-- en
+- Fixed false unknown status, blocked startup, or long exit waits after restarting Windows.
+- Improved discovery of a running pet's debug endpoint while keeping instance ownership checks.
+- Auto-run leaves the panel visible. Both Full and Mini now have a button to hide to the tray.
+- Recent activity uses local time. Verified claims retain their original receipt time.
+-->
+
 ## [0.3.0] - 2026-11-26
 
 - 新增迷你模式，可查看运行状态、统计和宝箱进度，也可启停后台和调整次数增加设置。每个助手实例会记住所选模式。
 - 主窗口四边和四角均可拖动缩放。完整面板内容放不下时，可用滚轮查看下方设置，页面宽度保持一致。
 - 桌宠已由其他助手接管时，启动失败会直接显示原因。普通和迷你面板统一显示「等待登录」等运行状态。
 - 主动按 Tab 导航时显示按钮焦点提示。按 Alt 或切换窗口时保留已有焦点，避免突然出现描边。
+
+<!-- en
+- Added Mini with status, statistics, chest progress, background controls, and replenishment settings. Each instance remembers its view.
+- Resize the main window from any edge or corner. Scroll the full panel when its content does not fit.
+- Startup failures now identify when another helper owns the pet. Full and Mini use the same status labels.
+- Keyboard focus rings appear when navigating with Tab. Alt and window switches preserve focus.
+-->
 
 ## [0.2.9] - 2026-11-25
 
@@ -142,8 +193,10 @@
 - 增加国际服 1.0.3 的环境识别，继续检查计数、保存和宝箱接口契约；国服与国际服的账号核对标识保持隔离。
 - 国际服未导出用户状态查询入口，改用页面内的固定只读请求；登录凭据不返回助手，登录失效时需在桌宠内重新登录。
 - 连接和重连时核实所选桌宠路径；存在多个桌宠进程、运行路径不符或无法确认路径时停止连接，避免连接到另一个服的实例。
+<!-- release-only -->
 - 此版本为国际服兼容性测试版，需手动下载；没有国际服账号，登录后的计数同步、宝箱领取及异常恢复尚待用户验证。
 - 升级前请完全退出助手，保留 `config.local.json` 和整个 `runtime/`，再替换程序。测试步骤及反馈要求见 README 的“国际服测试版”。
+<!-- /release-only -->
 
 ## [0.1.11] - 2026-11-04
 

@@ -8,6 +8,8 @@
 
 **README 预览。** 有 FFmpeg 时运行 `.\scripts\Generate-ReadmePreview.ps1`，可用 `-FFmpeg` 指定程序路径，或用 `-Version` 生成指定版本的预览。脚本使用独立构建和模拟数据，复用真实面板渲染，在 `docs/images/` 输出完整面板动图和 Mini 静态图。[预览脚本](../scripts/Generate-ReadmePreview.ps1)
 
+**更新内容。** 版本条目可用三级标题分组。仅 GitHub Release 使用的文字放在 `<!-- release-only -->` 与 `<!-- /release-only -->` 之间。英文内容写在同一版本条目的 `<!-- en … -->` 注释中，旧条目缺少译文时沿用原文。
+
 ## 代码入口
 
 [Panel](../src/Panel.cs) 将用户操作写成实例控制命令，[Worker](../src/Worker.cs) 按[策略](../src/Policy.cs)调度，经 [AppClient](../src/AppClient.cs) 调用[桌宠页面桥接](../src/Bridge)。状态和回执写回实例目录供面板读取。面板、托盘与命令行应复用已有控制链路，使同一操作经过相同的身份检查与恢复流程。

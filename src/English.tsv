@@ -320,12 +320,9 @@ Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 请先核对桌宠中的奖励到账情况或次数变化。\n确认后保留原记录，不会重发上次操作。后台已退出时，请手动启动。	Check the rewards or change in clicks in the desktop pet.\nConfirming keeps the record without resending the operation. If the worker exited, start it manually.
 选择…	Browse…
 重命名实例	Rename instance
-WUWA TAPPO  /  更新内容	WUWA TAPPO  /  RELEASE NOTES
 关闭更新内容	Close release notes
-已更新至 v{0}	Updated to v{0}
-更新内容	Release notes
-以下是你尚未查看的 {0} 个版本的更新内容。	What's changed in {0} releases since you last checked.
-本次更新内容	What's changed in this release
+v{0} 更新内容	v{0} Release notes
+这是公开测试版。	This is a public beta.
 知道了	Done
 后台已连接	Worker connected
 已更改桌宠程序位置	Desktop pet path changed

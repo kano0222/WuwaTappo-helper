@@ -1202,8 +1202,8 @@ namespace Tappo {
                             ((MenuItem)panel.E<Button>("SecondInstanceTab").ContextMenu.Items[0]).Header.ToString()=="Rename",
                             "live appearance lost view state or left old labels on a running instance");
                         Check(!pet.Exists("control.json")&&panel.ReadStatus()==status&&status.running&&
-                            release.Window.Title=="Release notes"&&
-                            ((TextBlock)release.Window.FindName("Heading")).Text=="Updated to v0.3.3"&&
+                            release.Window.Title=="v0.3.3 Release notes"&&
+                            ((TextBlock)release.Window.FindName("Heading")).Text==release.Window.Title&&
                             (string)confirmation.PrimaryButton.Content=="Confirm and continue"&&
                             ((SolidColorBrush)surface.Background).Color==(Color)ColorConverter.ConvertFromString("#191C21"),
                             "live resources missed dialog chrome or affected the running worker fixture");
@@ -1264,7 +1264,7 @@ namespace Tappo {
                         var pending=File.ReadAllText(pet.FilePath("pending.json"));
                         status.recovering=true;
                         language.SelectedIndex=0;
-                        Check(panel.E<TextBlock>("StatusLabel").Text=="检查中"&&release.Window.Title=="更新内容"&&
+                        Check(panel.E<TextBlock>("StatusLabel").Text=="检查中"&&release.Window.Title=="v0.3.3 更新内容"&&
                             (string)confirmation.PrimaryButton.Content=="确认并继续","reversing live language left stale presentation");
                         language.SelectedIndex=1;
                         Check(panel.E<TextBlock>("StatusLabel").Text=="Verifying"&&

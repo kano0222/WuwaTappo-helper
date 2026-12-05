@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -34,6 +35,10 @@ namespace Tappo {
             Check(ReleaseNotes.Select(beta,"0.2.3","0.2.3-beta.1").Single().version=="0.2.3","beta to stable update ignored");
             var embedded=Json.Decode<ReleaseNote[]>(Resources.Text("ReleaseNotes.json"));
             Check(embedded.Length>0&&embedded.Any(n=>n.version=="0.2.2"&&n.body.Contains("安全余量")),"embedded changelog missing release content");
+            var currentBeta=embedded.Single(n=>n.version=="0.3.3-beta.1");
+            Check(currentBeta.body.Contains("### 活动与收获")&&currentBeta.body.Contains("30 条活动和 20 条收获")&&
+                currentBeta.bodyEn.Contains("### Activity and rewards")&&!currentBeta.body.Contains("Windows x64 ZIP")&&
+                !currentBeta.body.Contains("测试重点"),"embedded notes lost categories or included publication guidance");
             var consolidated=ReleaseNotes.Select(embedded,"0.2.4",null);
             Check(consolidated.Length==1&&consolidated[0].body.Contains("自动运行")&&consolidated[0].body.Contains("更新内容窗口")&&consolidated[0].body.Contains("桌宠退出")&&!embedded.Any(n=>n.version=="0.2.3"),"first upgrade notice does not include the consolidated 0.2.4 changes");
             var root=Path.Combine(Path.GetTempPath(),"tappo-notes-"+Guid.NewGuid().ToString("N"));
@@ -56,6 +61,9 @@ namespace Tappo {
                     panel.ShowReleaseNotes("0.2.3",Notes);
                     panel.AutoRunOnOpen().GetAwaiter().GetResult();
                     Check(panel.ReleaseNotesWindow!=null&&panel.ReleaseNotesWindow.IsVisible&&panel.Window.IsVisible,"startup did not keep release notes visible");
+                    var window=panel.ReleaseNotesWindow;
+                    var entryLabels=((StackPanel)window.FindName("Entries")).Children.OfType<TextBlock>().Select(item=>item.Text).ToArray();
+                    Check(window.Title=="v0.2.3 更新内容"&&entryLabels.SequenceEqual(new[]{"v0.2.2"}),"upgrade notes repeated the current heading or removed the older heading");
                     var notesHandle=new WindowInteropHelper(panel.ReleaseNotesWindow).Handle;
                     panel.E<Button>("CloseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Check(!panel.Window.IsVisible&&panel.ReleaseNotesWindow!=null&&!IsWindowVisible(notesHandle),"close-to-tray did not hide both windows");
@@ -86,22 +94,41 @@ namespace Tappo {
                         panel.AllowExit=true;panel.Window.Close();
                     }
                 }
-                Render(ReleaseNotes.Select(Notes,"0.2.3","0.2.0"));
+                var fresh=new RuntimeStore(Path.Combine(root,"first-install"));
+                using(var panel=new Panel(fresh,true)) {
+                    panel.Window.Show();panel.ShowReleaseNotes(currentBeta.version,embedded);
+                    var window=panel.ReleaseNotesWindow;
+                    var labels=((StackPanel)window.FindName("Entries")).Children.OfType<TextBlock>().Select(item=>item.Text).ToArray();
+                    Check(window.Title=="v0.3.3-beta.1 更新内容"&&labels.First()=="面板与个性化"&&!labels.Any(label=>label.StartsWith("v0.")),
+                        "first install repeated the current heading or included older releases");
+                    ((Button)window.FindName("CloseButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(panel.ReleaseNotesWindow==null&&panel.Window.IsVisible&&
+                        fresh.Read<ReleaseNotesRead>("release-notes-read.json").version==currentBeta.version,"top close did not preserve dismissal");
+                }
+                using(var panel=new Panel(new RuntimeStore(Path.Combine(root,"preview")),preview:true)) {
+                    panel.Window.WindowStartupLocation=WindowStartupLocation.Manual;panel.Window.Left=-10000;panel.Window.Top=-10000;
+                    panel.Window.Show();
+                    Render(panel,ReleaseNotes.Select(Notes,"0.2.3","0.2.0"),currentBeta);
+                }
                 return checks;
             } finally {Directory.Delete(root,true);}
         }
-        static void Render(ReleaseNote[] notes) {
+        static void Render(Panel panel,ReleaseNote[] notes,ReleaseNote beta) {
             var output=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"release-notes-preview");Directory.CreateDirectory(output);
             double singleHeight=0;
             foreach(var scenario in new[]{"single","multiple","long","narrow"}) {
-                var content=scenario=="single"?notes.Take(1).ToArray():scenario=="long"?new[]{new ReleaseNote {version="0.2.3",body=string.Join("\n",Enumerable.Repeat("- 更新内容较多时保持底部按钮可见，并在内容区域滚动查看。",24))}}:notes;
-                var dialog=new ReleaseNotesDialog(null,"0.2.3",content);
+                var longNotes=scenario=="long"||scenario=="narrow";
+                var content=scenario=="single"?notes.Take(1).ToArray():longNotes?new[]{new ReleaseNote {version="0.2.3",body=string.Join("\n",Enumerable.Repeat("- 更新内容较多时保持底部按钮可见，并在内容区域滚动查看。",24))}}:notes;
+                var dialog=new ReleaseNotesDialog(panel.Window,"0.2.3",content);
                 dialog.Window.WindowStartupLocation=WindowStartupLocation.Manual;dialog.Window.Left=-10000;dialog.Window.Top=-10000;
                 if(scenario=="narrow") {dialog.Window.SizeToContent=SizeToContent.Manual;dialog.Window.Width=360;dialog.Window.Height=360;}
                 dialog.Window.Show();dialog.Window.UpdateLayout();
                 var surface=(FrameworkElement)dialog.Window.Content;
                 var size=new Size(surface.ActualWidth,surface.ActualHeight);
                 var scroll=(ScrollViewer)dialog.Window.FindName("NotesScroll");
+                var bar=(ScrollBar)scroll.Template.FindName("PART_VerticalScrollBar",scroll);
+                Check(ReferenceEquals(scroll.Style,panel.Window.FindResource("RecordScroll"))&&bar.Width==8&&
+                    ReferenceEquals(bar.Style,panel.Window.FindResource(typeof(ScrollBar))),"notes did not reuse the panel scrollbar");
                 var button=(Button)dialog.Window.FindName("DismissButton");var position=button.TranslatePoint(new Point(),surface);
                 Check(position.Y>=0&&position.Y+button.ActualHeight<=size.Height&&button.ActualWidth>=100,"dismiss button clipped at "+size);
                 Check(scroll.ViewportHeight>0&&(scroll.ScrollableHeight>0)==(scenario=="long"||scenario=="narrow"),"notes scroll inaccessible at "+size);
@@ -115,6 +142,31 @@ namespace Tappo {
                 using(var file=File.Create(Path.Combine(output,"notes-"+scenario+".png")))encoder.Save(file);
                 dialog.Window.Close();
             }
+            var themes=panel.E<ComboBox>("ThemeSelect");
+            var language=panel.E<ComboBox>("LanguageSelect");
+            var preview=new ReleaseNotesDialog(panel.Window,beta.version,new[]{beta});
+            preview.Window.Show();
+            for(int index=0;index<themes.Items.Count;index++) {
+                themes.SelectedIndex=index;
+                for(int locale=0;locale<language.Items.Count;locale++) {
+                    language.SelectedIndex=locale;preview.Window.UpdateLayout();
+                    var english=locale==1;
+                    var intro=(TextBlock)preview.Window.FindName("BetaNotice");
+                    var entries=(StackPanel)preview.Window.FindName("Entries");
+                    Check(intro.IsVisible&&intro.Text==(english?"This is a public beta.":"这是公开测试版。")&&
+                        ((TextBlock)entries.Children[0]).Text==(english?"Panels and appearance":"面板与个性化")&&
+                        preview.Window.Title==(english?"v0.3.3-beta.1 Release notes":"v0.3.3-beta.1 更新内容"),
+                        "theme or language change did not reach the beta title and content");
+                    var surface=(FrameworkElement)preview.Window.Content;
+                    var image=new RenderTargetBitmap((int)Math.Ceiling(surface.ActualWidth),(int)Math.Ceiling(surface.ActualHeight),96,96,PixelFormats.Pbgra32);
+                    image.Render(surface);
+                    var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
+                    var theme=((ComboBoxItem)themes.Items[index]).Tag;
+                    using(var file=File.Create(Path.Combine(output,"notes-beta-"+theme+(english?"-en":"-zh")+".png")))encoder.Save(file);
+                }
+            }
+            preview.Window.Close();
+            language.SelectedIndex=0;
         }
     }
 }
