@@ -1,1 +1,15 @@
-[]
+[
+  {
+    "id": "release-033-beta2",
+    "minVersion": "0.3.3",
+    "maxVersion": "0.3.3",
+    "zh": {
+      "title": "v0.3.3-beta.2 已发布",
+      "body": "本次更新主要包含：\n\n- 奖励获取记录新增搜索功能。\n- 优化奖励搜索和日志搜索性能，修复清空搜索时的卡顿。\n- 支持在桌宠未连接时配置自动升阶合成。\n- 优化设置页面布局及部分界面细节。\n- 新增次数补充数值范围提示。\n\n如仍在使用 Beta.1，请点击「全局设置 → 关于助手 → 发行版」打开 GitHub Releases，手动下载 Beta.2 的 Windows x64 ZIP。如已更新至 Beta.2 或更新版本，请忽略此公告。"
+    },
+    "en": {
+      "title": "v0.3.3-beta.2 is now available",
+      "body": "This update includes:\n\n- Added search to reward history.\n- Improved reward and log search performance, including smoother clearing of search queries.\n- Automatic tier upgrades can now be configured while the desktop pet is disconnected.\n- Refined settings layouts and interface details.\n- Added hints for supported refill value ranges.\n\nIf you’re still using Beta.1, go to Global Settings → About → Releases to open GitHub Releases and manually download the Beta.2 Windows x64 ZIP. If you’ve already updated to Beta.2 or later, please ignore this announcement."
+    }
+  }
+]
