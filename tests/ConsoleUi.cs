@@ -503,7 +503,7 @@ namespace Tappo {
                 var iconPreview=Path.Combine(output,"instance-remove-hover.png");
                 panel.Render(iconPreview);
                 var surface=(Border)remove.Template.FindName("RemoveSurface",remove);
-                Check(((SolidColorBrush)surface.Background).Color==(Color)ColorConverter.ConvertFromString("#F2DFD9"),
+                Check(((SolidColorBrush)surface.Background).Color==((SolidColorBrush)UiTheme.For(panel.Window).Brush("#F2DFD9")).Color,
                     "hovering the remove icon lacks red feedback");
                 AddTooltipToPreview(iconPreview,tip,remove.TranslatePoint(new Point(0,remove.ActualHeight+tip.VerticalOffset),panel.E<Border>("RootSurface")));
             } finally {remove.SetValue(hover,false);group.SetValue(hover,false);}
@@ -953,9 +953,10 @@ namespace Tappo {
                     full.SetValue(hoverKey,state!="default");full.SetValue(pressedKey,state=="pressed");
                     panel.Render(Path.Combine(output,name+"-"+state+".png"));
                     var surface=(Border)full.Template.FindName("ToolbarSurface",full);
-                    var background=state=="default"?"Transparent":name=="stop"?
-                        (state=="pressed"?"#E7CFC5":"#F0E0DA"):(state=="pressed"?"#E8D0AB":"#F1E2C9");
-                    Check(((SolidColorBrush)surface.Background).Color==(Color)ColorConverter.ConvertFromString(background),
+                    var expected=state=="default"?Brushes.Transparent:name=="stop"?
+                        (SolidColorBrush)UiTheme.For(panel.Window).Brush(state=="pressed"?"#E7CFC5":"#F0E0DA"):
+                        (SolidColorBrush)panel.Window.FindResource(state=="pressed"?"AccentPressed":"AccentHover");
+                    Check(((SolidColorBrush)surface.Background).Color==expected.Color,
                         "shared run control has incorrect activation feedback");
                 }
             } finally {full.SetValue(pressedKey,false);full.SetValue(hoverKey,false);}
@@ -1149,6 +1150,9 @@ namespace Tappo {
                 RuntimeStore.AtomicWrite(Path.Combine(pet.Root,"config.local.json"),new Settings {appPath=path});
                 store.Write("managed-instances.json",new[]{new Instances.ManagedEntry {id="",name="桌宠 1"},
                     new Instances.ManagedEntry {id=id,name="桌宠 2",generatedName=true}});
+                var savedAppearance=new RuntimeStore(Path.Combine(root,"saved-appearance"));
+                savedAppearance.Write(AppearanceSettings.FileName,new AppearanceSettings {theme="warm"});
+                Check(AppearanceSettings.Read(savedAppearance).theme=="warm","saved Classic theme was replaced by the default");
                 using(var panel=new Panel(store,preview:true,managed:true)) {
                     var theme=panel.E<ComboBox>("ThemeSelect");var language=panel.E<ComboBox>("LanguageSelect");
                     var nav=panel.E<ListBox>("Navigation");
@@ -1166,7 +1170,7 @@ namespace Tappo {
                     panel.InitializeTray();
                     search.Text="321";
                     nav.SelectedValue="GlobalSettingsPage";
-                    Check(theme.SelectedIndex==0&&language.SelectedIndex==0&&
+                    Check((string)((ComboBoxItem)theme.SelectedItem).Tag==AppearanceSettings.LilyTheme&&language.SelectedIndex==0&&
                         panel.E<StackPanel>("BackgroundOpacityRow").Visibility==Visibility.Collapsed,"old install did not get default appearance");
                     var window=panel.Window;
                     var autoRunDescription=panel.E<TextBlock>("AutoRunDescription");

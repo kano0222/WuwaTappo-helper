@@ -28,7 +28,8 @@ namespace Tappo {
             AppearanceSettings settings;
             try {settings=Json.Decode<AppearanceSettings>(RuntimeStore.ReadText(path))??new AppearanceSettings();}
             catch {settings=new AppearanceSettings();}
-            if(settings.theme!="light"&&settings.theme!="dark"&&settings.theme!=LilyTheme)settings.theme="warm";
+            if(settings.theme!="warm"&&settings.theme!="light"&&settings.theme!="dark"&&settings.theme!=LilyTheme)
+                settings.theme=LilyTheme;
             if(settings.language!="en")settings.language="zh-Hans";
             return settings;
         }
@@ -97,7 +98,8 @@ namespace Tappo {
             return result;
         }
         internal static UiTheme For(Window owner) {
-            return owner==null?new UiTheme("warm",UiText.Language):owner.TryFindResource(typeof(UiTheme)) as UiTheme??new UiTheme("warm",UiText.Language);
+            var theme=owner==null?null:owner.TryFindResource(typeof(UiTheme)) as UiTheme;
+            return theme??new UiTheme(AppearanceSettings.LilyTheme,UiText.Language);
         }
         internal UiTheme(string name,string language) {
             resources["UiFontFamily"]=new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Global User Interface");
