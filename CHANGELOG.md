@@ -4,15 +4,19 @@
 
 ### 版本说明与更新
 
-- 打开版本说明时，通过 GitHub Raw 同步当前版本及适用的历史条目。离线时继续使用本地缓存或随软件附带的说明。
-- 检查更新独立使用 GitHub 正式版接口。匿名主配额用完且 GitHub 未返回 `Retry-After` 时，最多等一分钟即可主动重试，切换代理出口后无需等旧出口的配额重置。次级限流及 `Retry-After` 仍按 GitHub 的要求等待。
-- 在 Beta 中主动打开版本说明时，默认先显示当前 Beta，再补充最近两个适用的正式版。
+- 在线同步扩展至历史版本说明。
+- 升级后按实际跨越的版本显示未读说明。正式版之间升级跳过 Beta。
+- 主动查看时默认显示最近三个适用的正式版。Beta 中优先显示当前 Beta，再补充最多两个正式版。可在原窗口展开更早的说明。
+- 关闭前台版本说明时将焦点交还主面板。从后台关闭时保留当前应用的前台状态。
+- 检查更新遇到匿名主配额耗尽且没有 `Retry-After` 时，最多等待一分钟即可主动重试，切换网络出口后也可重新查询。次级限流及 `Retry-After` 继续遵守 GitHub 的等待要求。
 
 <!-- en
 ### Release notes and updates
-- Opening release notes syncs the current and applicable past versions from GitHub Raw. Cached or bundled notes remain available offline.
-- Update checks use the GitHub stable release endpoint. If the anonymous primary quota runs out without a `Retry-After` header, you can manually retry after at most one minute, including after switching proxy exits. Secondary limits and `Retry-After` still follow GitHub's requirements.
-- Opening release notes manually in a beta shows the current beta first, followed by up to two recent stable releases.
+- Online sync now covers earlier release notes.
+- After an upgrade, the app shows unread notes for the versions crossed. Upgrades between stable releases skip betas.
+- Opening release notes manually shows the three most recent applicable stable releases. In a beta, it shows the current beta and up to two stable releases. Expand earlier notes in the same window.
+- Closing foreground release notes returns focus to the main panel. Closing them in the background keeps the current app in the foreground.
+- If the anonymous primary quota runs out without a `Retry-After` header, you can retry an update check manually after at most one minute, including after switching network exits. Secondary limits and `Retry-After` still follow GitHub's requirements.
 -->
 
 ## [0.3.4] - 2026-12-06
@@ -41,7 +45,7 @@
 ### 次数、宝箱与收获
 
 - 次数补充统一使用储备目标和补充速度，两项均可自定义，面板显示允许的数值范围。
-- 新增自动升阶合成，适用于已适配的国服与国际服桌宠 1.0.6。可按实例提前配置，默认关闭。选材时每种收集物至少保留一件，结果不明时保留原记录供核对。
+- 新增自动升阶合成，适用于已适配的国服与国际服桌宠 1.0.6。可在离线时按实例配置，默认关闭。每种收集物至少保留一件，结果不明时保留原记录供核对。
 - 完善收获统计、奖励获取记录和宝箱稀有度统计。奖励支持按名称搜索，可与时间筛选同时使用，覆盖所选时段的全部分页。
 - 改善奖励记录和运行日志在搜索输入、清空和刷新时的响应。切换页面时复用已加载的奖励缩略图，并修复部分历史缩略图显示异常。
 
@@ -103,7 +107,7 @@
 
 <!-- en
 ### Search and records
-- Search the full reward history by name and combine the search with the date filter.
+- Search by reward name across all pages in the selected date range.
 - Clear reward and log searches in one click. Reduced list layout work while typing and restoring the full results.
 ### Settings and overview
 - Lily is the default theme. Previously saved themes carry over.
@@ -164,7 +168,7 @@
 <!-- release-only -->
 **升级。** 替换分发文件前先处理待确认操作并退出助手。保留 `config.local.json` 和整个 `runtime/`，其中包括实例设置、历史和待确认记录。
 
-**测试重点。** 国服已完成一次正常升阶、收获入账和背包刷新。国际服实际升阶、连续升阶、多实例长期运行、不同 DPI 下的表现和托盘公告气泡仍待观察。遇到问题可在「运行记录」导出诊断 ZIP，并通过「全局设置 → 问题反馈」提交。
+遇到问题可在「运行记录」导出诊断 ZIP，并通过「全局设置 → 问题反馈」提交。
 <!-- /release-only -->
 
 ## [0.3.2] - 2026-11-30
