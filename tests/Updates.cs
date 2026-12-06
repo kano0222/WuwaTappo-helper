@@ -46,7 +46,7 @@ namespace Tappo {
             var cancelled=new GitHubReleases(()=>{throw new Exception("cancelled check started a request");});
             try {await cancelled.CheckUpdate(new CancellationToken(true));throw new Exception("check ignored cancellation");}
             catch(OperationCanceledException) {checks++;}
-            return checks+await CoordinatedRequests();
+            return checks+await CoordinatedRequests()+await AnonymousPrimaryRetry();
         }
         static HttpResponseMessage Reply(HttpStatusCode code,string body) {
             return new HttpResponseMessage(code) {Content=new StringContent(body)};
@@ -91,19 +91,19 @@ namespace Tappo {
             Check((await RateLimit(client.CheckUpdate(token))).RetryAt==retryAt&&requests.Count==4);
 
             var last=Reply(HttpStatusCode.OK,Release("v99.1.2"));
-            var lastReset=now.AddMinutes(10);
+            var lastReset=now.AddSeconds(45);
             last.Headers.Add("X-RateLimit-Remaining","0");
             last.Headers.Add("X-RateLimit-Reset",lastReset.ToUnixTimeSeconds().ToString());
             reply=()=>Task.FromResult(last);
             var restarted=new GitHubReleases(transport,()=>now);
             Check((await restarted.CheckUpdate(token)).available&&requests.Count==5);
             Check((await restarted.CheckUpdate(token)).available&&requests.Count==5);
-            now=retryAt;
+            now=now.AddSeconds(3);
             Check((await RateLimit(restarted.CheckUpdate(token))).RetryAt==lastReset&&requests.Count==5);
+            now=retryAt;
             reply=()=>Task.FromResult(Reply(HttpStatusCode.OK,Release("v99.1.3")));
             Check((await client.CheckUpdate(token)).version=="99.1.3"&&requests.Count==6);
 
-            now=lastReset;
             var dated=Reply((HttpStatusCode)429,"secondary rate limit");
             retryAt=now.AddMinutes(5);
             dated.Headers.RetryAfter=new RetryConditionHeaderValue(retryAt);
@@ -120,6 +120,42 @@ namespace Tappo {
             reply=()=>Task.FromResult(Reply(HttpStatusCode.OK,Release("v99.1.4")));
             Check(forbidden&&(await restarted.CheckUpdate(token)).version=="99.1.4"&&requests.Count==10);
             return 15;
+        }
+        static async Task<int> AnonymousPrimaryRetry() {
+            var now=DateTimeOffset.FromUnixTimeSeconds(2000000000);
+            var reset=now.AddMinutes(30);
+            var requests=0;
+            var oldEgress=true;
+            var client=new GitHubReleases(()=>new FeedHandler(uri=>{
+                requests++;
+                if(!oldEgress)return Task.FromResult(Reply(HttpStatusCode.OK,Release("v99.1.2")));
+                var response=Reply(HttpStatusCode.Forbidden,"API rate limit exceeded");
+                response.Headers.Add("X-RateLimit-Remaining","0");
+                response.Headers.Add("X-RateLimit-Reset",reset.ToUnixTimeSeconds().ToString());
+                return Task.FromResult(response);
+            }),()=>now);
+            var token=CancellationToken.None;
+            var firstRetry=(await RateLimit(client.CheckUpdate(token))).RetryAt;
+            Check(firstRetry==now.AddMinutes(1)&&requests==1);
+            now=firstRetry.AddSeconds(-1);
+            Check((await RateLimit(client.CheckUpdate(token))).RetryAt==firstRetry&&requests==1);
+            now=firstRetry;
+            var secondRetry=(await RateLimit(client.CheckUpdate(token))).RetryAt;
+            Check(secondRetry==now.AddMinutes(1)&&requests==2);
+            oldEgress=false;
+            now=secondRetry;
+            Check(now<reset&&(await client.CheckUpdate(token)).available&&requests==3);
+            Check((await client.CheckUpdate(token)).available&&requests==3);
+
+            var secondary=new GitHubReleases(()=>new FeedHandler(uri=>{
+                var response=Reply((HttpStatusCode)429,"You have exceeded a secondary rate limit");
+                response.Headers.Add("X-RateLimit-Remaining","0");
+                response.Headers.Add("X-RateLimit-Reset",reset.ToUnixTimeSeconds().ToString());
+                return Task.FromResult(response);
+            }),()=>now);
+            var limited=await RateLimit(secondary.CheckUpdate(token));
+            Check(limited.RetryAt==reset&&limited.Message.Contains("暂时限流"));
+            return 6;
         }
         static async Task<GitHubRateLimitException> RateLimit(Task request) {
             try {await request;}

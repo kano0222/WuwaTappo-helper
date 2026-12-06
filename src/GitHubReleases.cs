@@ -21,6 +21,7 @@ namespace Tappo {
     internal sealed class GitHubReleases {
         internal const string LatestUrl="https://api.github.com/repos/kano0222/WuwaTappo-helper/releases/latest";
         static readonly TimeSpan Reuse=TimeSpan.FromSeconds(2);
+        static readonly TimeSpan RetryInterval=TimeSpan.FromMinutes(1);
         readonly object sync=new object();
         readonly Func<HttpMessageHandler> transport;
         readonly Func<DateTimeOffset> clock;
@@ -70,29 +71,35 @@ namespace Tappo {
             bool rejected=response.StatusCode==HttpStatusCode.Forbidden||(int)response.StatusCode==429;
             if(!rejected&&!response.IsSuccessStatusCode)return null;
 
-            bool primary=Header(response,"X-RateLimit-Remaining")=="0";
+            bool exhausted=Header(response,"X-RateLimit-Remaining")=="0";
+            bool primary=exhausted;
             var retry=response.Headers.RetryAfter;
-            if(rejected&&!primary&&retry==null&&(int)response.StatusCode!=429) {
+            if(rejected&&retry==null) {
                 string body;
                 try {body=await RemoteFeed.ReadBody(response,token,8192).ConfigureAwait(false);}
-                catch(InvalidOperationException) {return null;}
-                primary=body.IndexOf("API rate limit exceeded",StringComparison.OrdinalIgnoreCase)>=0;
-                if(!primary&&body.IndexOf("secondary rate limit",StringComparison.OrdinalIgnoreCase)<0)return null;
+                catch(InvalidOperationException) {body="";}
+                bool secondary=body.IndexOf("secondary rate limit",StringComparison.OrdinalIgnoreCase)>=0;
+                primary=!secondary&&(exhausted||body.IndexOf("API rate limit exceeded",StringComparison.OrdinalIgnoreCase)>=0);
+                if(!primary&&!secondary&&(int)response.StatusCode!=429)return null;
             }
             if(!rejected&&!primary)return null;
 
             long seconds;
             var deadline=DateTimeOffset.MinValue;
-            if(primary&&long.TryParse(Header(response,"X-RateLimit-Reset"),NumberStyles.None,CultureInfo.InvariantCulture,out seconds)&&
+            if((primary||exhausted)&&long.TryParse(Header(response,"X-RateLimit-Reset"),NumberStyles.None,CultureInfo.InvariantCulture,out seconds)&&
                 seconds>0&&seconds<=253402300799)
                 deadline=DateTimeOffset.FromUnixTimeSeconds(seconds);
             if(rejected&&retry!=null) {
                 var after=retry.Date??now.Add(retry.Delta.GetValueOrDefault());
                 if(after>deadline)deadline=after;
             }
+            var nextManualRetry=now.Add(RetryInterval);
             if(deadline<=now) {
                 if(!rejected)return null;
-                deadline=now.AddMinutes(1);
+                deadline=nextManualRetry;
+            } else if(primary&&retry==null&&deadline>nextManualRetry) {
+                // Anonymous quota belongs to the egress IP, which can change before its reset.
+                deadline=nextManualRetry;
             }
             return new GitHubRateLimitException(primary,deadline);
         }
