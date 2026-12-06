@@ -4,37 +4,47 @@
 
 ### 面板与外观
 
-- 在同一个窗口管理最多两个桌宠，分别保留运行状态、设置和收获记录。可在顶部切换实例，也可从托盘控制各实例的启停。
-- 重做完整面板和迷你模式。迷你模式保留启停、统计、宝箱进度和补充设置。窄窗口保留图标侧栏，设置页和窗口控件也更新了布局。
-- 支持莉莉、经典、现代和夜间主题，以及简体中文、English、自定义背景和界面不透明度。新安装默认使用莉莉，升级保留已保存的外观。
+- 重做完整面板和迷你模式，调整设置页及窗口控件布局。迷你模式保留启停、次数、宝箱进度和补充设置，窄窗口保留图标侧栏。
+- 在同一个窗口管理最多两个桌宠，分别保留运行状态、设置和收获记录。可在顶部切换实例，也可从系统托盘分别启停。
+- 新增莉莉主题，与经典、现代、夜间共四套主题。支持简体中文与 English 即时切换、自定义背景和界面不透明度调节。新安装默认使用莉莉，升级沿用已保存的外观。
 
 ### 次数、宝箱与收获
 
-- 次数补充统一使用储备目标和补充速度，两项均可自定义。旧暴力和连点器模式沿用已生效参数，旧人类模式保留储备目标，速度从每秒 1 次开始。
-- 可查看领取活动、奖励明细和宝箱稀有度统计。奖励可按名称和时间筛选，搜索覆盖全部分页。奖励和运行日志搜索均可一键清空。
-- 已适配的国服与国际服桌宠 1.0.6 可按实例设置自动升阶合成，默认关闭，可在离线时配置。升阶每种收集物至少保留一件，结果不明时保留原记录供核对。
+- 次数补充统一使用储备目标和补充速度，两项均可自定义，面板显示允许的数值范围。
+- 新增自动升阶合成，适用于已适配的国服与国际服桌宠 1.0.6。可按实例提前配置，默认关闭。选材时每种收集物至少保留一件，结果不明时保留原记录供核对。
+- 完善收获统计、奖励获取记录和宝箱稀有度统计。奖励支持按名称搜索，可与时间筛选同时使用，覆盖所选时段的全部分页。
+- 改善奖励记录和运行日志在搜索输入、清空和刷新时的响应。切换页面时复用已加载的奖励缩略图，并修复部分历史缩略图显示异常。
 
 ### 公告与更新
 
-- 可从全局设置、迷你模式及托盘查看维护公告。断网重启时保留最后一次获取的有效公告，已读或撤回后更新相应提示。
-- 在「全局设置 → 检查更新」手动查询正式版。启动时的更新说明按功能分组，支持中英文。
+- 新增远程维护公告，可从全局设置、迷你模式和托盘查看，并通过 Windows 系统通知显示标题和摘要。修复未读托盘图标的透明边缘显示异常。
+- 断网重启后仍可查看上次成功获取的有效公告。标为已读后清除未读提示，公告仍可查看。收到撤回结果后，该公告不再显示。
+- 取消启动时和定期自动检查软件更新，保留「全局设置 → 检查更新」以及下载、安装功能。
+- 升级后打开助手，可查看按功能分组的版本说明，支持中英文。
 
 <!-- en
 ### Panels and appearance
-- Manage up to two desktop pets in one window. Each instance keeps its own status, settings, and reward history. Switch instances from the tabs and control them separately from the tray.
-- Redesigned the full panel and Mini. Mini retains start and stop controls, counts, chest progress, and refill settings. Narrow windows retain an icon sidebar.
-- Choose Lily, Classic, Modern, or Night, switch between Simplified Chinese and English, and customize the background and opacity. Lily is the default for fresh installs. Upgrades retain saved appearance settings.
+- Redesigned the full panel and Mini, including the settings layout and window controls. Mini keeps start and stop controls, counts, chest progress, and refill settings. The icon sidebar remains visible in narrow windows.
+- Manage up to two desktop pets in one window. Each instance keeps its status, settings, and reward history. Switch instances from the tabs and start or stop them separately from the Windows tray.
+- Added Lily alongside Classic, Modern, and Night. Switch between Simplified Chinese and English without restarting, and customize the background and opacity. Fresh installs default to Lily, and upgrades retain saved appearance settings.
 ### Counts, chests, and rewards
-- Set a reserve target and refill rate. Existing Fast and Autoclicker settings carry over. Human mode keeps its reserve target and starts at one click per second.
-- View claim activity, reward history, and chest rarity statistics. Search rewards by name across all pages in the selected date range. Clear reward or activity searches in one click.
-- Configure Automatic Enhance Synthesis per instance for supported CN and Global desktop pet 1.0.6 clients, including while disconnected. It is off by default, retains at least one of each collectible, and keeps unconfirmed operations for review.
+- Set a custom reserve target and refill rate. The panel shows the accepted ranges for both.
+- Added Automatic Enhance Synthesis for supported CN and Global desktop pet 1.0.6 clients. Configure it per instance, including while disconnected. It is off by default. Material selection reserves at least one of each collectible, and unconfirmed operations are kept for review.
+- Improved reward statistics, acquisition history, and chest rarity statistics. Search by name across all pages in the selected date range.
+- Improved responsiveness while typing, clearing searches, and refreshing reward and activity lists. The app reuses loaded reward thumbnails when switching pages. Some older reward thumbnails now display correctly.
 ### Announcements and updates
-- View maintenance announcements in Global Settings, Mini, or the tray. The last successfully fetched notices remain available after an offline restart. Indicators follow read and withdrawn notices.
-- Check for stable releases manually in Global Settings. Startup release notes group changes by feature and support both languages.
+- Added remote maintenance announcements in Global Settings, Mini, and the tray. Windows notifications show a title and summary. Fixed transparency around the unread tray icon.
+- The last successfully fetched notices remain visible after an offline restart. Marking a notice as read clears its unread indication and keeps the notice visible. A withdrawn notice disappears once the withdrawal is received.
+- Removed automatic software update checks on startup and at intervals. You can still check, download, and install updates from Global Settings.
+- When you open the app after upgrading, release notes are grouped by feature and available in both languages.
 -->
 
 <!-- release-only -->
+### 升级说明
+
 **从 v0.3.2 或 v0.3.3-beta.2 升级。** 可从「全局设置 → 检查更新」下载并重启更新。手动升级时，请先处理待确认操作并退出助手，解压 Windows x64 ZIP 覆盖分发文件，保留 `config.local.json` 和整个 `runtime/`。其中保存实例设置、外观、历史和待确认记录。
+
+**次数补充设置迁移。** 旧暴力和连点器模式沿用各自已生效的参数。旧人类模式保留储备目标，补充速度从每秒 1 次开始。
 
 如果从 v0.3.2 升级后未看到原来多开的桌宠，可用顶部「+」重新选择它原来的 `WuwaTappo.exe`，沿用该实例的数据。
 <!-- /release-only -->
