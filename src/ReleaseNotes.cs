@@ -9,13 +9,14 @@ namespace Tappo {
     internal sealed class ReleaseNotesRead { public string version; }
     internal sealed class ReleaseNotes : IDisposable {
         readonly string statePath;
+        readonly bool unread;
         FileStream lease;
         public readonly string Version;
         public readonly ReleaseNote[] Entries;
-        ReleaseNotes(string path,FileStream lease,string version,ReleaseNote[] entries) {
-            statePath=path;this.lease=lease;Version=version;Entries=entries;
+        ReleaseNotes(string path,FileStream lease,string version,ReleaseNote[] entries,bool unread) {
+            statePath=path;this.lease=lease;Version=version;Entries=entries;this.unread=unread;
         }
-        static bool Valid(string version) {
+        internal static bool Valid(string version) {
             if(version==null||!Regex.IsMatch(version,@"^\d+\.\d+\.\d+(-beta\.[1-9]\d*)?$"))return false;
             var parts=version.Split('-');Version parsed;long beta;
             return System.Version.TryParse(parts[0],out parsed)&&(parts.Length==1||long.TryParse(parts[1].Substring(5),out beta));
@@ -36,7 +37,7 @@ namespace Tappo {
             return notes.Where(n=>Compare(n.version,read)>0&&Compare(n.version,current)<=0)
                 .OrderByDescending(n=>n.version,Comparer<string>.Create(Compare)).ToArray();
         }
-        internal static ReleaseNotes Open(string baseRoot,string current,ReleaseNote[] entries) {
+        internal static ReleaseNotes Open(string baseRoot,string current,ReleaseNote[] entries,bool manual=false) {
             var runtime=Path.Combine(baseRoot,"runtime");Directory.CreateDirectory(runtime);
             FileStream lease;
             try {lease=new FileStream(Path.Combine(runtime,"release-notes.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
@@ -50,11 +51,15 @@ namespace Tappo {
                     catch(InvalidOperationException) { }
                 }
                 var selected=Select(entries,current,state==null?null:state.version);
+                var unread=selected.Length>0;
+                if(manual&&!unread&&Valid(current))selected=Select(entries,current,null);
                 if(selected.Length==0) {lease.Dispose();return null;}
-                return new ReleaseNotes(path,lease,current,selected);
+                return new ReleaseNotes(path,lease,current,selected,unread);
             } catch {lease.Dispose();throw;}
         }
-        public void MarkRead() {RuntimeStore.AtomicWrite(statePath,new ReleaseNotesRead {version=Version});}
+        public void MarkRead() {
+            if(unread)RuntimeStore.AtomicWrite(statePath,new ReleaseNotesRead {version=Version});
+        }
         public void Dispose() {if(lease!=null){lease.Dispose();lease=null;}}
     }
 }

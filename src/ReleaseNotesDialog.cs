@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -6,7 +8,11 @@ using System.Windows.Input;
 namespace Tappo {
     internal sealed class ReleaseNotesDialog {
         public readonly Window Window;
+        readonly string version;
+        readonly ReleaseNote[] notes;
         public ReleaseNotesDialog(Window owner,string version,ReleaseNote[] notes) {
+            this.version=version;
+            this.notes=(ReleaseNote[])notes.Clone();
             var theme=UiTheme.For(owner);
             Window=theme.Parse(@"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
@@ -60,20 +66,34 @@ namespace Tappo {
             var entries=(StackPanel)Window.FindName("Entries");
             theme.Localize(Window,()=>{
                 Window.Title=heading.Text=UiText.Format("v{0} 更新内容",version);
-                RenderEntries(entries,version,notes,string.Equals(Window.Language.IetfLanguageTag,"en-US",StringComparison.OrdinalIgnoreCase));
+                RenderEntries(entries,version,this.notes,English);
             });
             ((Button)Window.FindName("CloseButton")).Click+=(s,e)=>Window.Close();
             ((Button)Window.FindName("DismissButton")).Click+=(s,e)=>Window.Close();
             ((Grid)Window.FindName("TitleGrip")).MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==MouseButtonState.Pressed)Window.DragMove();};
         }
+        bool English {get{return string.Equals(Window.Language.IetfLanguageTag,"en-US",StringComparison.OrdinalIgnoreCase);}}
+        static string Body(ReleaseNote note,bool english) {return english&&!string.IsNullOrWhiteSpace(note.bodyEn)?note.bodyEn:note.body;}
+        static IEnumerable<string> Lines(ReleaseNote note,bool english) {
+            return Body(note,english).Split('\n').Select(line=>line.Trim()).Where(line=>line.Length>0);
+        }
+        internal void Update(ReleaseNote note) {
+            var index=Array.FindIndex(notes,item=>item.version==note.version);
+            if(index<0)return;
+            var english=English;
+            var changed=!Lines(notes[index],english).SequenceEqual(Lines(note,english));
+            notes[index]=note;
+            if(!changed)return;
+            var scroll=(ScrollViewer)Window.FindName("NotesScroll");
+            var offset=scroll.VerticalOffset;
+            RenderEntries((StackPanel)Window.FindName("Entries"),version,notes,english);
+            scroll.ScrollToVerticalOffset(offset);
+        }
         static void RenderEntries(StackPanel entries,string version,ReleaseNote[] notes,bool english) {
             entries.Children.Clear();
             foreach(var note in notes) {
                 if(note.version!=version)AddHeading(entries,"v"+note.version,15,16);
-                var body=english&&!string.IsNullOrWhiteSpace(note.bodyEn)?note.bodyEn:note.body;
-                foreach(var raw in body.Split('\n')) {
-                    var line=raw.Trim();
-                    if(line.Length==0)continue;
+                foreach(var line in Lines(note,english)) {
                     if(line.StartsWith("### ",StringComparison.Ordinal)) {
                         AddHeading(entries,line.Substring(4),14,entries.Children.Count==0?0:8);
                     } else if(line.StartsWith("- ",StringComparison.Ordinal)) {

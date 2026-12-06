@@ -212,6 +212,7 @@ namespace Tappo {
         bool startupEnabled;
         ReleaseNotes releaseNotes;
         ReleaseNotesDialog releaseNotesDialog;
+        readonly ReleaseNotesFeed releaseNotesFeed;
         internal Window ReleaseNotesWindow {get {return releaseNotesDialog==null?null:releaseNotesDialog.Window;}}
         internal Func<bool> ReadStartup=()=>false;
         internal Action<bool> WriteStartup=enabled=>{};
@@ -219,6 +220,7 @@ namespace Tappo {
         public Func<Status> ReadStatus; public Action<string> DispatchOverride;
         internal Func<bool> ConfirmReset;
         internal bool AutoShowReleaseNotes;
+        internal Func<string,CancellationToken,Task<ReleaseNote>> ReleaseNotesCheck;
         internal Func<CancellationToken,Task<UpdateInfo>> UpdateCheck=Updates.Check;
         internal Func<UpdateInfo,Action<int>,CancellationToken,Task<string>> UpdateDownload=(info,progress,token)=>UpdateInstaller.Download(info,AppDomain.CurrentDomain.BaseDirectory,progress,token);
         internal Action<string> InstallUpdate=UpdateInstaller.Launch;
@@ -236,6 +238,8 @@ namespace Tappo {
             UseRewardResources=!preview;
             ReadActivityInBackground=!preview;
             install=initialStore.InstanceId==null?initialStore:new RuntimeStore(initialStore.BaseRoot);
+            releaseNotesFeed=new ReleaseNotesFeed(install);
+            if(!preview)ReleaseNotesCheck=ReleaseNotesFeed.Check;
             verifyIdentity=!preview;
             active=GetView(initialStore);
             appearance=AppearanceSettings.Read(install);
@@ -333,6 +337,9 @@ namespace Tappo {
             foreach(var name in new[]{"CloseButton","MiniCloseButton"})
                 E<Button>(name).Click+=async(s,e)=>await RequestClose();
             Text("VersionLabel","v"+Updates.DisplayVersion);
+            var notesButton=E<Button>("ReleaseNotesButton");
+            notesButton.Visibility=ReleaseNotes.Valid(Updates.BuildVersion)?Visibility.Visible:Visibility.Collapsed;
+            notesButton.Click+=(s,e)=>ShowReleaseNotes(manual:true);
             UpdateCaption("检查更新");
             E<Button>("UpdateButton").Click+=async(s,e)=>await UpdateAction();
             E<Button>("ProjectHomeButton").Click+=(s,e)=>OpenProjectLink(Updates.ProjectUrl);
@@ -1711,22 +1718,40 @@ namespace Tappo {
                 await UserAction(runAction);
             } catch(Exception error) {SetNotice(view,error.Message);Refresh();}
         }
-        internal void ShowReleaseNotes(string version=null,ReleaseNote[] entries=null) {
-            if(releaseNotes!=null||disposed)return;
+        internal void ShowReleaseNotes(string version=null,ReleaseNote[] entries=null,bool manual=false) {
+            if(disposed)return;
+            if(releaseNotesDialog!=null) {
+                if(manual) {
+                    releaseNotesDialog.Window.Activate();
+                    RefreshReleaseNotes(releaseNotes.Version,releaseNotesDialog);
+                }
+                return;
+            }
             try {
-                releaseNotes=ReleaseNotes.Open(store.BaseRoot,version??Updates.BuildVersion,entries??Json.Decode<ReleaseNote[]>(Resources.Text("ReleaseNotes.json")));
+                releaseNotes=ReleaseNotes.Open(install.Root,version??Updates.BuildVersion,
+                    entries??Json.Decode<ReleaseNote[]>(Resources.Text("ReleaseNotes.json")),manual);
                 if(releaseNotes==null)return;
-                releaseNotesDialog=new ReleaseNotesDialog(Window,releaseNotes.Version,releaseNotes.Entries);
+                releaseNotesDialog=new ReleaseNotesDialog(Window,releaseNotes.Version,releaseNotes.Entries.Select(releaseNotesFeed.WithCache).ToArray());
                 releaseNotesDialog.Window.Closed+=(s,e)=>{
                     try {if(!disposed&&!AllowExit)releaseNotes.MarkRead();}
                     catch {SetNotice("更新内容已关闭，但未能保存已读状态，下次打开时可能再次显示。");Refresh();}
                     finally {releaseNotes.Dispose();releaseNotes=null;releaseNotesDialog=null;}
                 };
                 releaseNotesDialog.Window.Show();
+                RefreshReleaseNotes(releaseNotes.Version,releaseNotesDialog);
             } catch {
                 if(releaseNotes!=null)releaseNotes.Dispose();releaseNotes=null;releaseNotesDialog=null;
                 SetNotice("暂时无法显示更新内容，请稍后重新打开助手。");Refresh();
             }
+        }
+        async void RefreshReleaseNotes(string version,ReleaseNotesDialog dialog) {
+            var note=await releaseNotesFeed.Refresh(version,ReleaseNotesCheck,ReadClock(),remoteCancellation.Token).ConfigureAwait(false);
+            if(note==null)return;
+            try {
+                await dialog.Window.Dispatcher.InvokeAsync(()=>{
+                    if(!disposed&&ReferenceEquals(releaseNotesDialog,dialog))dialog.Update(note);
+                }).Task.ConfigureAwait(false);
+            } catch(OperationCanceledException) { } // The dispatcher can shut down after the request completes.
         }
         void RefreshStartup() {
             string error=null;

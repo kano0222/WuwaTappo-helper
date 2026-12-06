@@ -1702,6 +1702,8 @@
                   <TextBlock Text="关于助手" Style="{StaticResource GroupHeading}" Margin="0,0,0,3"/>
                   <DockPanel Style="{StaticResource SettingsRow}">
                     <TextBlock x:Name="VersionLabel" DockPanel.Dock="Right" Style="{StaticResource RecordTimeText}"/>
+                    <Button x:Name="ReleaseNotesButton" DockPanel.Dock="Right" Content="查看更新内容"
+                            Style="{StaticResource ButtonBase}" Height="28" Padding="8,0" Margin="0,0,10,0" Visibility="Collapsed"/>
                     <TextBlock Text="软件版本" VerticalAlignment="Center"/>
                   </DockPanel>
                   <Border Style="{StaticResource SettingsDivider}"/>
