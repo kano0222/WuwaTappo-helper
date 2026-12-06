@@ -1740,9 +1740,9 @@ namespace Tappo {
                     entries??Json.Decode<ReleaseNote[]>(Resources.Text("ReleaseNotes.json")),manual);
                 if(releaseNotes==null)return;
                 releaseNotesDialog=new ReleaseNotesDialog(Window,releaseNotes.Version,releaseNotes.Entries.Select(releaseNotesFeed.WithCache).ToArray());
-                if(!manual)releaseNotesDialog.Window.Closing+=(s,e)=>{
+                releaseNotesDialog.Window.Closing+=(s,e)=>{
                     var dialog=(Window)s;
-                    // Keep the user's foreground app when a background startup dialog closes.
+                    // Keep the user's foreground app when a background notes window closes.
                     if(!disposed&&!AllowExit&&Window.IsVisible&&Window.WindowState!=WindowState.Minimized&&
                         GetForegroundWindow()==new WindowInteropHelper(dialog).Handle) Window.Activate();
                 };

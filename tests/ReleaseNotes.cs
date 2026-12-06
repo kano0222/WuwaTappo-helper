@@ -140,7 +140,8 @@ namespace Tappo {
                         bool handedOff=false;
                         dialog.Closing+=(s,e)=>handedOff=GetForegroundWindow()==ownerHandle;
                         ((Button)dialog.FindName("DismissButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                        Check(!dialogWasForeground||handedOff,"startup popup lost the foreground instead of handing it to its owner");
+                        Check(!dialogWasForeground||(handedOff&&GetForegroundWindow()==ownerHandle),
+                            "startup popup did not keep its owner in the foreground after dismissal");
                         Check(panel.ReleaseNotesWindow==null&&panel.Window.IsVisible&&IsWindowVisible(ownerHandle)&&
                             upgrade.Read<ReleaseNotesRead>("release-notes-read.json").version==Updates.BuildVersion,
                             "startup dismissal hid the owner or failed to save the read version");
@@ -151,8 +152,13 @@ namespace Tappo {
                         notesButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         Check(notesButton.Visibility==Visibility.Visible&&panel.ReleaseNotesWindow!=null&&manualVersion==Updates.BuildVersion,
                             "About did not reopen or refresh the current release notes");
-                        panel.ReleaseNotesWindow.Close();
-                        Check(IsWindowVisible(ownerHandle),"manual dismissal hid the owner");
+                        dialog=panel.ReleaseNotesWindow;
+                        dialogWasForeground=GetForegroundWindow()==new WindowInteropHelper(dialog).Handle;
+                        handedOff=false;
+                        dialog.Closing+=(s,e)=>handedOff=GetForegroundWindow()==ownerHandle;
+                        ((Button)dialog.FindName("CloseButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Check(panel.ReleaseNotesWindow==null&&IsWindowVisible(ownerHandle)&&
+                            (!dialogWasForeground||(handedOff&&GetForegroundWindow()==ownerHandle)),"manual dismissal did not return to the owner");
                         panel.AllowExit=true;panel.Window.Close();
                     }
                 }
