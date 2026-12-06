@@ -211,11 +211,39 @@ namespace Tappo {
                 // Check before deleting anything: otherwise a locked runner could leave a directory without its completion marker.
                 try {
                     if((File.GetAttributes(stage)&FileAttributes.ReparsePoint)!=0)continue;
+                    // Older updaters already leave the real previous executable in a completed stage.
+                    PreserveReleaseNotesUpgrade(root,stage,Updates.BuildVersion);
                     var runner=Path.Combine(stage,"updater.exe");
                     if(File.Exists(runner))using(var unlocked=new FileStream(runner,FileMode.Open,FileAccess.ReadWrite,FileShare.None)) { }
                     Directory.Delete(stage,true);
                 }catch(IOException){ }catch(UnauthorizedAccessException){ }
             }
+        }
+        internal static void PreserveReleaseNotesUpgrade(string root,string stage,string current) {
+            var marker=Path.Combine(stage,"completed");
+            if(!ReleaseNotes.Valid(current)||!File.Exists(marker))return;
+            var backup=Path.Combine(stage,"backup",Files[0]);
+            if(!File.Exists(backup))return;
+            UpdatePlan plan;
+            try {plan=Json.Decode<UpdatePlan>(RuntimeStore.ReadText(Path.Combine(stage,"plan.json")));}
+            catch(ArgumentException) {return;}
+            catch(InvalidOperationException) {return;}
+            if(plan==null||plan.root==null||!string.Equals(plan.root.TrimEnd('\\','/'),root.TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase)||
+                plan.version!=current.Split('-')[0])return;
+            string numeric;
+            try {numeric=AssemblyName.GetAssemblyName(backup).Version.ToString(3);}
+            catch(BadImageFormatException) {return;}
+            catch(System.Security.SecurityException) {return;}
+            string previous;
+            try {previous=FileVersionInfo.GetVersionInfo(backup).ProductVersion;}
+            catch(System.ComponentModel.Win32Exception) {previous=null;}
+            if(!ReleaseNotes.Valid(previous)||previous.Split('-')[0]!=numeric)previous=numeric;
+            if(!ReleaseNotes.Valid(previous)||ReleaseNotes.Compare(previous,current)>=0)return;
+            var store=new RuntimeStore(root);
+            var known=ReleaseNotes.ReadUpgrade(store);
+            var completed=File.GetLastWriteTimeUtc(marker).Ticks;
+            if(known!=null&&known.to==current&&known.completed>=completed)return;
+            store.Write(ReleaseNotes.UpgradeFile,new ReleaseNotesUpgrade {from=previous,to=current,completed=completed});
         }
     }
 }

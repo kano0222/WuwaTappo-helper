@@ -160,6 +160,20 @@ namespace Tappo {
                 }
                 File.WriteAllText(Path.Combine(stage,"completed"),"ok");UpdateInstaller.Cleanup(root);
                 Check(!Directory.Exists(stage),"completed update not cleaned");
+                var notesStore=new RuntimeStore(Path.Combine(root,"release-notes-upgrade"));
+                var notesStage=Stage(notesStore.Root);
+                var backup=Path.Combine(notesStage,"backup");Directory.CreateDirectory(backup);
+                File.Copy(typeof(Updates).Assembly.Location,Path.Combine(backup,UpdateInstaller.Files[0]));
+                var installedVersion=Updates.ParseVersion(Updates.CurrentVersion);
+                var notesTarget=new Version(installedVersion.Major,installedVersion.Minor,installedVersion.Build+1).ToString(3);
+                RuntimeStore.AtomicWrite(Path.Combine(notesStage,"plan.json"),new UpdatePlan {root=notesStore.Root,version=notesTarget});
+                UpdateInstaller.PreserveReleaseNotesUpgrade(notesStore.Root,notesStage,notesTarget);
+                Check(!notesStore.Exists(ReleaseNotes.UpgradeFile),"incomplete update supplied a release notes origin");
+                File.WriteAllText(Path.Combine(notesStage,"completed"),"ok");
+                UpdateInstaller.PreserveReleaseNotesUpgrade(notesStore.Root,notesStage,notesTarget);
+                var origin=ReleaseNotes.ReadUpgrade(notesStore);
+                var expectedFrom=ReleaseNotes.Valid(Updates.BuildVersion)?Updates.BuildVersion:Updates.CurrentVersion;
+                Check(origin!=null&&origin.from==expectedFrom&&origin.to==notesTarget,"completed update did not preserve the backed-up version");
                 await CrossProcess(root,zip,children).ConfigureAwait(false);
                 passed=true;
                 return checks;

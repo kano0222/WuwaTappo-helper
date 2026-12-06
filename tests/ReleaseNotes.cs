@@ -44,11 +44,14 @@ namespace Tappo {
             Check(ReleaseNotes.Select(Notes,"0.2.3",null).Single().version=="0.2.3","first install displayed historical notes");
             Check(ReleaseNotes.Select(Notes,"0.2.3","invalid").Length==1,"invalid read state did not use current version");
             Check(ReleaseNotes.Select(Notes,"0.2.3","9999999999999999999999.2.3").Length==1&&ReleaseNotes.Select(Notes,"0.2.3","0.2.3-beta.9999999999999999999999").Length==1,"malformed read version prevented the notice");
-            Check(string.Join(",",ReleaseNotes.Select(Notes,"0.2.3","0.2.0").Select(n=>n.version))=="0.2.3,0.2.2,0.2.1","skipped versions missing or incorrectly ordered");
+            Check(ReleaseNotes.Select(Notes,"0.2.3","0.2.0").Single().version=="0.2.3","read state alone was mistaken for the installed version");
+            Check(string.Join(",",ReleaseNotes.Select(Notes,"0.2.3",null,"0.2.0").Select(n=>n.version))=="0.2.3,0.2.2,0.2.1","upgrade without a read record lost the crossed versions");
             Check(ReleaseNotes.Select(Notes,"0.2.3","0.2.3").Length==0&&ReleaseNotes.Select(Notes,"0.2.2","0.2.3").Length==0,"same version or downgrade prompted again");
             Check(ReleaseNotes.Select(Notes,"0.2.4",null).Length==0&&ReleaseNotes.Select(Notes,"0.2.3.1-dev",null).Length==0,"missing or development release has misleading notes");
             var beta=Notes.Concat(new[]{new ReleaseNote {version="0.2.3-beta.1",body="- 测试内容"}}).ToArray();
-            Check(ReleaseNotes.Select(beta,"0.2.3","0.2.3-beta.1").Single().version=="0.2.3","beta to stable update ignored");
+            Check(ReleaseNotes.Select(beta,"0.2.3",null,"0.2.3-beta.1").Single().version=="0.2.3","beta to stable update ignored");
+            Check(ReleaseNotes.Select(beta,"0.2.3","0.2.0","0.2.2").Single().version=="0.2.3","stable upgrade showed a beta or pre-upgrade history");
+            Check(ReleaseNotes.Select(beta,"0.2.3-beta.1",null,"0.2.2").Single().version=="0.2.3-beta.1","beta upgrade filtered out the target beta");
             var embedded=Json.Decode<ReleaseNote[]>(Resources.Text("ReleaseNotes.json"));
             Check(embedded.Length>0&&embedded.Any(n=>n.version=="0.2.2"&&n.body.Contains("安全余量")),"embedded changelog missing release content");
             var currentBeta=embedded.Single(n=>n.version=="0.3.3-beta.1");
@@ -69,6 +72,8 @@ namespace Tappo {
                 }
                 using(var retry=ReleaseNotes.Open(root,"0.2.1",Notes)) {Check(retry!=null,"undismissed notice lost after restart");retry.MarkRead();}
                 Check(ReleaseNotes.Open(root,"0.2.1",Notes)==null,"dismissed notice shown again");
+                var store=new RuntimeStore(root);
+                store.Write(ReleaseNotes.UpgradeFile,new ReleaseNotesUpgrade {from="0.2.1",to="0.2.3"});
                 using(var skipped=ReleaseNotes.Open(root,"0.2.3",Notes))Check(skipped.Entries.Length==2,"persisted read state lost skipped versions");
                 using(var history=ReleaseNotes.Open(root,"0.2.2",Notes.Reverse().ToArray(),manual:true)) {
                     Check(history.Entries.Select(n=>n.version).SequenceEqual(new[]{"0.2.2","0.2.1","0.2.0"}),"manual history is unsorted or includes a newer version");
@@ -78,7 +83,6 @@ namespace Tappo {
                     Check(history.Entries.Length==3,"manual history disappeared after it was read");
                     history.MarkRead();
                 }
-                var store=new RuntimeStore(root);
                 store.Write("release-notes-read.json",new ReleaseNotesRead {version="0.2.1"});
                 store.Write("preferences.json",new Preference {mode="clicker",autoRun=true});
                 using(var panel=new Panel(store,true)) {
@@ -107,7 +111,7 @@ namespace Tappo {
                     panel.ShowReleaseNotes("0.2.3",Notes);Check(panel.ReleaseNotesWindow==null,"read notes reopened");
                 }
                 File.WriteAllText(Path.Combine(root,"runtime","release-notes-read.json"),"{corrupt");
-                using(var corrupt=ReleaseNotes.Open(root,"0.2.3",Notes))Check(corrupt.Entries.Length==1,"damaged read state prevented the notice");
+                using(var corrupt=ReleaseNotes.Open(root,"0.2.3",Notes))Check(corrupt.Entries.Length==2,"damaged read state discarded the known upgrade range");
                 File.Delete(Path.Combine(root,"runtime","release-notes-read.json"));
                 using(var panel=new Panel(store,true)) {
                     panel.Window.Show();panel.ShowReleaseNotes("0.2.3",Notes);panel.AllowExit=true;panel.Window.Close();
@@ -166,7 +170,7 @@ namespace Tappo {
                 using(var panel=new Panel(new RuntimeStore(Path.Combine(root,"preview")),preview:true)) {
                     panel.Window.WindowStartupLocation=WindowStartupLocation.Manual;panel.Window.Left=-10000;panel.Window.Top=-10000;
                     panel.Window.Show();
-                    Render(panel,ReleaseNotes.Select(Notes,"0.2.3","0.2.0"),currentBeta);
+                    Render(panel,ReleaseNotes.Select(Notes,"0.2.3","0.2.0","0.2.0"),currentBeta);
                 }
                 return checks;
             } finally {Directory.Delete(root,true);}

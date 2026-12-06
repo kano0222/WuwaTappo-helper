@@ -7,7 +7,9 @@ using System.Text.RegularExpressions;
 namespace Tappo {
     internal sealed class ReleaseNote { public string version,body,bodyEn; }
     internal sealed class ReleaseNotesRead { public string version; }
+    internal sealed class ReleaseNotesUpgrade { public string from,to; public long completed; }
     internal sealed class ReleaseNotes : IDisposable {
+        internal const string UpgradeFile="release-notes-upgrade.json";
         readonly string statePath;
         readonly bool unread;
         FileStream lease;
@@ -37,12 +39,24 @@ namespace Tappo {
             if(!notes.Any(n=>n.version==current))return new ReleaseNote[0];
             return notes;
         }
-        static ReleaseNote[] Unread(ReleaseNote[] history,string current,string read) {
-            if(!Valid(read))return history.Where(n=>n.version==current).ToArray();
-            return history.TakeWhile(n=>Compare(n.version,read)>0).ToArray();
+        static ReleaseNote[] Unread(ReleaseNote[] history,string current,string read,string previous) {
+            if(history.Length==0||Valid(read)&&Compare(read,current)>=0)return new ReleaseNote[0];
+            if(!Valid(previous)||Compare(previous,current)>=0)return history.Where(n=>n.version==current).ToArray();
+            var lower=Valid(read)&&Compare(read,previous)>0?read:previous;
+            bool stable=!previous.Contains("-beta.")&&!current.Contains("-beta.");
+            return history.TakeWhile(n=>Compare(n.version,lower)>0)
+                .Where(n=>!stable||!n.version.Contains("-beta.")).ToArray();
         }
-        internal static ReleaseNote[] Select(IEnumerable<ReleaseNote> entries,string current,string read) {
-            return Unread(HistoryThrough(entries,current),current,read);
+        internal static ReleaseNote[] Select(IEnumerable<ReleaseNote> entries,string current,string read,string previous=null) {
+            return Unread(HistoryThrough(entries,current),current,read,previous);
+        }
+        internal static ReleaseNotesUpgrade ReadUpgrade(RuntimeStore store) {
+            try {return store.Read<ReleaseNotesUpgrade>(UpgradeFile);}
+            catch(IOException) { }
+            catch(UnauthorizedAccessException) { }
+            catch(ArgumentException) { }
+            catch(InvalidOperationException) { }
+            return null;
         }
         internal static ReleaseNotes Open(string baseRoot,string current,ReleaseNote[] entries,bool manual=false) {
             var runtime=Path.Combine(baseRoot,"runtime");Directory.CreateDirectory(runtime);
@@ -58,7 +72,8 @@ namespace Tappo {
                     catch(InvalidOperationException) { }
                 }
                 var history=HistoryThrough(entries,current);
-                var unread=Unread(history,current,state==null?null:state.version);
+                var upgrade=ReadUpgrade(new RuntimeStore(baseRoot));
+                var unread=Unread(history,current,state==null?null:state.version,upgrade!=null&&upgrade.to==current?upgrade.from:null);
                 var selected=manual?history:unread;
                 if(selected.Length==0) {lease.Dispose();return null;}
                 return new ReleaseNotes(path,lease,current,selected,history,unread.Length>0);
