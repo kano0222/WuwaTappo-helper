@@ -11,9 +11,12 @@ namespace Tappo {
         readonly string version;
         ReleaseNote[] notes;
         string remoteStatus;
-        public ReleaseNotesDialog(Window owner,string version,ReleaseNote[] notes) {
+        bool manual;
+        bool historyExpanded;
+        public ReleaseNotesDialog(Window owner,string version,ReleaseNote[] notes,bool manual=false) {
             this.version=version;
             this.notes=(ReleaseNote[])notes.Clone();
+            this.manual=manual;
             var theme=UiTheme.For(owner);
             Window=theme.Parse(@"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
@@ -55,8 +58,20 @@ namespace Tappo {
       </ScrollViewer>
       <DockPanel Grid.Row='2' Margin='0,20,0,0'>
         <Button x:Name='DismissButton' DockPanel.Dock='Right' Content='知道了' Width='112' VerticalAlignment='Center'/>
-        <TextBlock x:Name='RemoteStatus' Margin='0,0,12,0' VerticalAlignment='Center' TextWrapping='Wrap'
-                   Foreground='{DynamicResource Muted}' Visibility='Collapsed'/>
+        <StackPanel Margin='0,0,12,0' VerticalAlignment='Center'>
+          <Button x:Name='ExpandHistoryButton' Content='查看更早版本' HorizontalAlignment='Left' Height='32' Padding='10,0'
+                  Background='{DynamicResource AccentTint}' BorderBrush='{DynamicResource AccentOutline}' Foreground='{DynamicResource AccentInk}'
+                  Visibility='Collapsed'>
+            <Button.Style>
+              <Style TargetType='Button' BasedOn='{StaticResource {x:Type Button}}'>
+                <Style.Triggers>
+                  <Trigger Property='IsKeyboardFocused' Value='True'><Setter Property='BorderThickness' Value='2'/></Trigger>
+                </Style.Triggers>
+              </Style>
+            </Button.Style>
+          </Button>
+          <TextBlock x:Name='RemoteStatus' TextWrapping='Wrap' Foreground='{DynamicResource Muted}' Visibility='Collapsed'/>
+        </StackPanel>
       </DockPanel>
     </Grid>
   </Border>
@@ -67,15 +82,22 @@ namespace Tappo {
             Window.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=owner.FindResource(typeof(System.Windows.Controls.Primitives.ScrollBar));
             ((ScrollViewer)Window.FindName("NotesScroll")).Style=(Style)owner.FindResource("RecordScroll");
             if(version.Contains("-beta."))((TextBlock)Window.FindName("BetaNotice")).Visibility=Visibility.Visible;
-            var heading=(TextBlock)Window.FindName("Heading");
-            var entries=(StackPanel)Window.FindName("Entries");
             theme.Localize(Window,()=>{
-                Window.Title=heading.Text=UiText.Format("v{0} 更新内容",version);
                 SetRemoteStatus(remoteStatus);
-                RenderEntries(entries,version,this.notes,English);
+                RenderNotes();
             });
             ((Button)Window.FindName("CloseButton")).Click+=(s,e)=>Window.Close();
             ((Button)Window.FindName("DismissButton")).Click+=(s,e)=>Window.Close();
+            var expand=(Button)Window.FindName("ExpandHistoryButton");
+            expand.Click+=(s,e)=>{
+                var scroll=(ScrollViewer)Window.FindName("NotesScroll");
+                var offset=scroll.VerticalOffset;
+                var focused=expand.IsKeyboardFocused;
+                historyExpanded=true;
+                RenderNotes();
+                scroll.ScrollToVerticalOffset(offset);
+                if(focused)scroll.Focus();
+            };
             ((Grid)Window.FindName("TitleGrip")).MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==MouseButtonState.Pressed)Window.DragMove();};
         }
         bool English {get{return string.Equals(Window.Language.IetfLanguageTag,"en-US",StringComparison.OrdinalIgnoreCase);}}
@@ -89,10 +111,18 @@ namespace Tappo {
         static IEnumerable<string> Lines(ReleaseNote note,bool english) {
             return Body(note,english).Split('\n').Select(line=>line.Trim()).Where(line=>line.Length>0);
         }
+        void RenderNotes() {
+            Window.Title=((TextBlock)Window.FindName("Heading")).Text=manual?UiText.Get("更新内容"):UiText.Format("v{0} 更新内容",version);
+            var visible=manual&&!historyExpanded?notes.Where(note=>!note.version.Contains("-beta.")).Take(3).ToArray():notes;
+            ((Button)Window.FindName("ExpandHistoryButton")).Visibility=visible.Length<notes.Length?Visibility.Visible:Visibility.Collapsed;
+            RenderEntries((StackPanel)Window.FindName("Entries"),manual?null:version,visible,English);
+        }
         internal void ShowHistory(ReleaseNote[] history,Func<ReleaseNote,ReleaseNote> withCache) {
-            if(notes.Length==history.Length)return; // The window already contains the complete history.
-            notes=history.Select(entry=>Array.Find(notes,current=>current.version==entry.version)??withCache(entry)).ToArray();
-            RenderEntries((StackPanel)Window.FindName("Entries"),version,notes,English);
+            if(manual)return;
+            manual=true;
+            if(notes.Length!=history.Length)
+                notes=history.Select(entry=>Array.Find(notes,current=>current.version==entry.version)??withCache(entry)).ToArray();
+            RenderNotes();
         }
         internal void Update(ReleaseNote note) {
             var index=Array.FindIndex(notes,item=>item.version==note.version);
@@ -103,7 +133,7 @@ namespace Tappo {
             if(!changed)return;
             var scroll=(ScrollViewer)Window.FindName("NotesScroll");
             var offset=scroll.VerticalOffset;
-            RenderEntries((StackPanel)Window.FindName("Entries"),version,notes,english);
+            RenderNotes();
             scroll.ScrollToVerticalOffset(offset);
         }
         static void RenderEntries(StackPanel entries,string version,ReleaseNote[] notes,bool english) {

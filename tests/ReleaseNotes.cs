@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -130,6 +131,7 @@ namespace Tappo {
                         var ownerHandle=new WindowInteropHelper(panel.Window).Handle;
                         Check(dialog!=null&&dialog.IsVisible&&ReferenceEquals(dialog.Owner,panel.Window)&&IsWindowVisible(ownerHandle),
                             "release startup did not keep the owner and embedded notes visible");
+                        Check(((Button)dialog.FindName("ExpandHistoryButton")).Visibility==Visibility.Collapsed,"startup notice offered manual history");
                         var revision=new ReleaseNote {version=Updates.BuildVersion,body="### 启动说明已同步"};
                         pending.SetResult(revision);
                         var entries=(StackPanel)dialog.FindName("Entries");
@@ -150,7 +152,8 @@ namespace Tappo {
                         panel.ReleaseNotesCheck=(version,token)=>{manualVersion=version;return Task.FromResult<ReleaseNote>(null);};
                         var notesButton=panel.E<Button>("ReleaseNotesButton");
                         notesButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                        Check(notesButton.Visibility==Visibility.Visible&&panel.ReleaseNotesWindow!=null&&manualVersion==Updates.BuildVersion,
+                        Check(notesButton.Visibility==Visibility.Visible&&panel.ReleaseNotesWindow!=null&&
+                            panel.ReleaseNotesWindow.Title=="更新内容"&&manualVersion==Updates.BuildVersion,
                             "About did not reopen or refresh the current release notes");
                         dialog=panel.ReleaseNotesWindow;
                         dialogWasForeground=GetForegroundWindow()==new WindowInteropHelper(dialog).Handle;
@@ -232,6 +235,7 @@ namespace Tappo {
         }
         static void RemoteWindow(RuntimeStore store) {
             long now=10000;
+            var history=Notes.Concat(new[]{new ReleaseNote {version="0.2.2-beta.1",body="- Beta"}}).ToArray();
             store.Write("release-notes-cache-0.2.1.json",new ReleaseNote {version="0.2.1",body="### 历史缓存",bodyEn="### Cached history"});
             using(var panel=new Panel(store,preview:true)) {
                 panel.ReadClock=()=>now;
@@ -239,7 +243,7 @@ namespace Tappo {
                 var response=new TaskCompletionSource<ReleaseNote>();
                 int requests=0;
                 panel.ReleaseNotesCheck=(version,token)=>{Check(version=="0.2.3","expanded history triggered a request for an older version");requests++;return response.Task;};
-                panel.ShowReleaseNotes("0.2.3",Notes);
+                panel.ShowReleaseNotes("0.2.3",history);
                 var window=panel.ReleaseNotesWindow;
                 var entries=(StackPanel)window.FindName("Entries");
                 Check(requests==1&&entries.Children.Count==2&&!store.Exists("release-notes-read.json"),
@@ -252,13 +256,19 @@ namespace Tappo {
                 panel.E<ComboBox>("LanguageSelect").SelectedIndex=1;
                 Check(((TextBlock)entries.Children[0]).Text=="Remote revision","language switch used stale embedded content");
                 panel.ShowReleaseNotes("0.2.3",Notes,manual:true);
-                Check(((TextBlock)entries.Children[0]).Text=="Remote revision"&&
+                Check(window.Title=="Release notes"&&((TextBlock)entries.Children[0]).Text=="v0.2.3"&&((TextBlock)entries.Children[1]).Text=="Remote revision"&&
                     entries.Children.OfType<TextBlock>().Select(row=>row.Text).Intersect(new[]{"v0.2.1","Cached history"}).Count()==2,
                     "manual review did not expand the open startup window or lost the current remote text");
-                var englishRow=entries.Children[0];
+                var expand=(Button)window.FindName("ExpandHistoryButton");
+                Func<IEnumerable<string>> headings=()=>entries.Children.OfType<TextBlock>().Select(row=>row.Text).Where(label=>label.StartsWith("v0."));
+                Check(expand.IsVisible&&headings().SequenceEqual(new[]{"v0.2.3","v0.2.2","v0.2.1"}),"manual review did not start with three stable releases");
+                expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(!expand.IsVisible&&headings().SequenceEqual(new[]{"v0.2.3","v0.2.2","v0.2.2-beta.1","v0.2.1","v0.2.0"})&&requests==1,
+                    "expansion did not reveal local history or issued a network request");
+                var englishRow=entries.Children[1];
                 panel.ShowReleaseNotes("0.2.3",Notes,manual:true);
                 PumpNotes(window);
-                Check(ReferenceEquals(englishRow,entries.Children[0])&&requests==1,"identical notes rebuilt the live list or repeated the request");
+                Check(ReferenceEquals(englishRow,entries.Children[1])&&requests==1,"identical notes rebuilt the live list or repeated the request");
                 window.Close();
 
                 panel.ShowReleaseNotes("0.2.3",Notes);
@@ -268,10 +278,11 @@ namespace Tappo {
                 panel.ShowReleaseNotes("0.2.3",Notes,manual:true);
                 window=panel.ReleaseNotesWindow;
                 entries=(StackPanel)window.FindName("Entries");
-                Check(requests==2&&((TextBlock)entries.Children[0]).Text=="Remote revision","manual reopen did not display the cache and refresh");
+                Check(requests==2&&window.Title=="Release notes"&&((TextBlock)entries.Children[1]).Text=="Remote revision","manual reopen did not display the cache and refresh");
+                Check(((Button)window.FindName("ExpandHistoryButton")).IsVisible&&headings().Count()==3,"a new manual window did not reset to three versions");
                 response.SetResult(new ReleaseNote {version="0.2.3",body="### 再次修订",bodyEn="### Revised again"});
-                PumpNotes(window,()=>((TextBlock)entries.Children[0]).Text=="Revised again");
-                Check(((TextBlock)entries.Children[0]).Text=="Revised again"&&
+                PumpNotes(window,()=>((TextBlock)entries.Children[1]).Text=="Revised again");
+                Check(((TextBlock)entries.Children[1]).Text=="Revised again"&&
                     store.Read<ReleaseNotesRead>("release-notes-read.json").version=="0.2.3","manual refresh did not apply or changed the read version");
                 window.Close();
                 now+=3000;
@@ -291,7 +302,7 @@ namespace Tappo {
                 var status=(TextBlock)window.FindName("RemoteStatus");
                 PumpNotes(window,()=>status.IsVisible);
                 Check(status.IsVisible&&status.Text.Contains("rate-limited requests")&&
-                    ((TextBlock)((StackPanel)window.FindName("Entries")).Children[0]).Text=="Remote revision",
+                    ((TextBlock)((StackPanel)window.FindName("Entries")).Children[1]).Text=="Remote revision",
                     "rate limit did not explain the retry time or displaced cached notes");
                 window.Close();
                 panel.ReleaseNotesCheck=null;
