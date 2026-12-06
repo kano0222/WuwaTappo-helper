@@ -1,37 +1,27 @@
 # 更新日志
 
-## [Unreleased]
+## [0.3.4] - 2026-12-06
 
 ### 版本说明与更新
 
-- 在线同步扩展至历史版本说明。
+本节包含发布后的改进。
+
+- 在「全局设置 → 关于助手」点击版本号，默认显示最近三个适用的正式版。Beta 中先显示当前 Beta，再补充最多两个正式版。可在原窗口展开更早的说明。
+- 打开版本说明时通过 GitHub Raw 同步当前及历史条目，离线时使用缓存或随软件附带的说明。文案修订不会让已读说明再次自动弹出。
 - 升级后按实际跨越的版本显示未读说明。正式版之间升级跳过 Beta。
-- 主动查看时默认显示最近三个适用的正式版。Beta 中优先显示当前 Beta，再补充最多两个正式版。可在原窗口展开更早的说明。
-- 关闭前台版本说明时将焦点交还主面板。从后台关闭时保留当前应用的前台状态。
-- 检查更新遇到匿名主配额耗尽且没有 `Retry-After` 时，最多等待一分钟即可主动重试，切换网络出口后也可重新查询。次级限流及 `Retry-After` 继续遵守 GitHub 的等待要求。
+- 关闭前台的版本说明时，焦点回到主面板。从后台关闭时，当前应用保留在前台。
+- 检查更新遇到限流时，可按界面提示的时间重试。
 
 <!-- en
 ### Release notes and updates
-- Online sync now covers earlier release notes.
-- After an upgrade, the app shows unread notes for the versions crossed. Upgrades between stable releases skip betas.
-- Opening release notes manually shows the three most recent applicable stable releases. In a beta, it shows the current beta and up to two stable releases. Expand earlier notes in the same window.
-- Closing foreground release notes returns focus to the main panel. Closing them in the background keeps the current app in the foreground.
-- If the anonymous primary quota runs out without a `Retry-After` header, you can retry an update check manually after at most one minute, including after switching network exits. Secondary limits and `Retry-After` still follow GitHub's requirements.
--->
 
-## [0.3.4] - 2026-12-06
+This section includes improvements made after release.
 
-### 版本说明
-
-- 在「全局设置 → 关于助手」点击右侧版本号，可按版本倒序查看当前及历史说明。当前版本的说明支持在线同步，发布页修订后重新打开即可获取最新文案。
-- 离线时仍可查看该版本上次同步的说明或随软件附带的说明。文案修订不会让已读说明再次自动弹出。
-- 修复升级后点击「知道了」时，主面板可能退到其他应用窗口后面的问题。
-
-<!-- en
-### Release notes
-- In Settings → About, select the version number to view current and past release notes in descending version order. Reopen the notes to sync revisions to the current version from its release page.
-- You can still view the last synced or bundled notes while offline. Revisions do not reopen notes you have already read.
-- Fixed the main window sometimes falling behind another app after dismissing the release notes shown after an upgrade.
+- In Settings → About, select the version number to see the three most recent applicable stable releases. In a beta, the current beta appears first, followed by up to two stable releases. Expand earlier notes in the same window.
+- Opening release notes syncs current and past entries through GitHub Raw. Cached or bundled notes are available offline. Revisions do not reopen notes you have already read.
+- After upgrading, the app shows unread notes for the versions crossed. Upgrades between stable releases skip betas.
+- Closing release notes in the foreground returns focus to the main panel. Closing them in the background keeps the current app in the foreground.
+- If an update check is rate-limited, retry at the time shown in the app.
 -->
 
 ## [0.3.3] - 2026-12-06
@@ -45,7 +35,7 @@
 ### 次数、宝箱与收获
 
 - 次数补充统一使用储备目标和补充速度，两项均可自定义，面板显示允许的数值范围。
-- 新增自动升阶合成，适用于已适配的国服与国际服桌宠 1.0.6。可在离线时按实例配置，默认关闭。每种收集物至少保留一件，结果不明时保留原记录供核对。
+- 新增自动升阶合成，适用于已适配的国服与国际服桌宠 1.0.6。可在离线时按实例配置，默认关闭。选材时预留每种收集物的最后一件，结果不明时保留原记录供核对。
 - 完善收获统计、奖励获取记录和宝箱稀有度统计。奖励支持按名称搜索，可与时间筛选同时使用，覆盖所选时段的全部分页。
 - 改善奖励记录和运行日志在搜索输入、清空和刷新时的响应。切换页面时复用已加载的奖励缩略图，并修复部分历史缩略图显示异常。
 
@@ -143,7 +133,7 @@
 ### 次数补充与升阶
 
 - 次数补充统一使用储备目标和补充速度，均支持自定义。旧暴力和连点器模式沿用已生效参数，旧人类模式保留储备目标，速度从每秒 1 次开始。
-- 已适配的两服桌宠 1.0.6 可按实例开启自动升阶，默认关闭。每种收集物至少保留一件。结果不明时保留记录供核对。
+- 已适配的两服桌宠 1.0.6 可按实例开启自动升阶，默认关闭。选材时预留每种收集物的最后一件。结果不明时保留记录供核对。
 
 ### 公告与更新
 
@@ -160,7 +150,7 @@
 - Improved instance switching and record refresh. Fixed some older reward thumbnails and window position drift. Export a diagnostic ZIP from the activity log.
 ### Replenishment and Enhance Synthesis
 - Set a reserve target and replenishment rate. Existing Fast and Autoclicker settings carry over. Human mode keeps its target and starts at one click per second.
-- Automatic Enhance Synthesis can be enabled per instance for supported CN and Global 1.0.6 clients. It is off by default. At least one of each collectible is kept, and unconfirmed results are kept for review.
+- Automatic Enhance Synthesis can be enabled per instance for supported CN and Global 1.0.6 clients. It is off by default. Material selection leaves the last copy of each collectible out of the plan, and unconfirmed results are kept for review.
 ### Announcements and updates
 - Read important announcements in Global Settings, Mini, or the tray. App updates are checked manually.
 -->
