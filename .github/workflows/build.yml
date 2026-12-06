@@ -105,22 +105,48 @@ jobs:
         with:
           name: WuwaTappoHelper-win-x64-${{ github.run_number }}
           path: release-assets
-      - name: Publish GitHub Release
+      - name: Prepare GitHub Release draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
+          asset=release-assets/WuwaTappoHelper-win-x64.zip
+          test -s "$asset"
           flags=()
+          prerelease=false
           if [[ "$RELEASE_TAG" == *-beta.* ]]; then
-            flags+=(--prerelease --latest=false)
+            flags+=(--prerelease)
+            prerelease=true
           fi
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release edit "$RELEASE_TAG" --notes-file release-notes.md "${flags[@]}"
-            gh release upload "$RELEASE_TAG" \
-              release-assets/WuwaTappoHelper-win-x64.zip --clobber
-          else
-            gh release create "$RELEASE_TAG" \
-              release-assets/WuwaTappoHelper-win-x64.zip \
+
+          # The release-by-tag API only returns published releases. The authenticated list includes drafts.
+          matches=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$RELEASE_TAG\") | [(.id | tostring), (.draft | tostring)] | @tsv")
+          if [[ -z "$matches" ]]; then
+            gh release create "$RELEASE_TAG" "$asset" --draft --latest=false \
               --verify-tag --title "$RELEASE_TAG" --notes-file release-notes.md "${flags[@]}"
+            exit 0
           fi
+          if [[ "$matches" == *$'\n'* ]]; then
+            echo "::error::Multiple releases match $RELEASE_TAG. Resolve the duplicate releases before rerunning."
+            exit 1
+          fi
+
+          IFS=$'\t' read -r release_id is_draft <<< "$matches"
+          release_api="repos/$GH_REPO/releases/$release_id"
+          require_draft() {
+            if [[ "$1" != true ]]; then
+              echo "::error::Release $RELEASE_TAG is already public. Its notes and assets cannot be overwritten by this workflow."
+              exit 1
+            fi
+          }
+
+          require_draft "$is_draft"
+          draft=$(gh api "$release_api" --jq '.draft')
+          require_draft "$draft"
+          draft=$(gh api --method PATCH "$release_api" -f "tag_name=$RELEASE_TAG" \
+            -F 'body=@release-notes.md' -F "prerelease=$prerelease" --jq '.draft')
+          require_draft "$draft"
+          gh release upload "$RELEASE_TAG" "$asset" --clobber
