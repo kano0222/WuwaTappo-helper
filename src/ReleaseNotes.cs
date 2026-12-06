@@ -13,8 +13,9 @@ namespace Tappo {
         FileStream lease;
         public readonly string Version;
         public readonly ReleaseNote[] Entries;
-        ReleaseNotes(string path,FileStream lease,string version,ReleaseNote[] entries,bool unread) {
-            statePath=path;this.lease=lease;Version=version;Entries=entries;this.unread=unread;
+        public readonly ReleaseNote[] History;
+        ReleaseNotes(string path,FileStream lease,string version,ReleaseNote[] entries,ReleaseNote[] history,bool unread) {
+            statePath=path;this.lease=lease;Version=version;Entries=entries;History=history;this.unread=unread;
         }
         internal static bool Valid(string version) {
             if(version==null||!Regex.IsMatch(version,@"^\d+\.\d+\.\d+(-beta\.[1-9]\d*)?$"))return false;
@@ -29,13 +30,19 @@ namespace Tappo {
             if(b.Length==1)return -1;
             return long.Parse(a[1].Substring(5)).CompareTo(long.Parse(b[1].Substring(5)));
         }
-        internal static ReleaseNote[] Select(IEnumerable<ReleaseNote> entries,string current,string read) {
+        static ReleaseNote[] HistoryThrough(IEnumerable<ReleaseNote> entries,string current) {
             if(!Valid(current))return new ReleaseNote[0]; // Development builds have no published release notes.
-            var notes=entries.Where(n=>n!=null&&Valid(n.version)&&!string.IsNullOrWhiteSpace(n.body)).ToArray();
-            if(!notes.Any(n=>n.version==current))return new ReleaseNote[0];
-            if(!Valid(read))return notes.Where(n=>n.version==current).ToArray();
-            return notes.Where(n=>Compare(n.version,read)>0&&Compare(n.version,current)<=0)
+            var notes=entries.Where(n=>n!=null&&Valid(n.version)&&!string.IsNullOrWhiteSpace(n.body)&&Compare(n.version,current)<=0)
                 .OrderByDescending(n=>n.version,Comparer<string>.Create(Compare)).ToArray();
+            if(!notes.Any(n=>n.version==current))return new ReleaseNote[0];
+            return notes;
+        }
+        static ReleaseNote[] Unread(ReleaseNote[] history,string current,string read) {
+            if(!Valid(read))return history.Where(n=>n.version==current).ToArray();
+            return history.TakeWhile(n=>Compare(n.version,read)>0).ToArray();
+        }
+        internal static ReleaseNote[] Select(IEnumerable<ReleaseNote> entries,string current,string read) {
+            return Unread(HistoryThrough(entries,current),current,read);
         }
         internal static ReleaseNotes Open(string baseRoot,string current,ReleaseNote[] entries,bool manual=false) {
             var runtime=Path.Combine(baseRoot,"runtime");Directory.CreateDirectory(runtime);
@@ -50,11 +57,11 @@ namespace Tappo {
                     catch(ArgumentException) { }
                     catch(InvalidOperationException) { }
                 }
-                var selected=Select(entries,current,state==null?null:state.version);
-                var unread=selected.Length>0;
-                if(manual&&!unread&&Valid(current))selected=Select(entries,current,null);
+                var history=HistoryThrough(entries,current);
+                var unread=Unread(history,current,state==null?null:state.version);
+                var selected=manual?history:unread;
                 if(selected.Length==0) {lease.Dispose();return null;}
-                return new ReleaseNotes(path,lease,current,selected,unread);
+                return new ReleaseNotes(path,lease,current,selected,history,unread.Length>0);
             } catch {lease.Dispose();throw;}
         }
         public void MarkRead() {

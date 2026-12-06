@@ -28,6 +28,8 @@ namespace Tappo {
         }
         [DllImport("user32.dll")]
         static extern bool IsWindowVisible(IntPtr handle);
+        [DllImport("user32.dll")]
+        static extern IntPtr GetForegroundWindow();
 
         static int checks;
         static void Check(bool pass,string message) {checks++;if(!pass)throw new Exception(message);}
@@ -68,7 +70,16 @@ namespace Tappo {
                 using(var retry=ReleaseNotes.Open(root,"0.2.1",Notes)) {Check(retry!=null,"undismissed notice lost after restart");retry.MarkRead();}
                 Check(ReleaseNotes.Open(root,"0.2.1",Notes)==null,"dismissed notice shown again");
                 using(var skipped=ReleaseNotes.Open(root,"0.2.3",Notes))Check(skipped.Entries.Length==2,"persisted read state lost skipped versions");
+                using(var history=ReleaseNotes.Open(root,"0.2.2",Notes.Reverse().ToArray(),manual:true)) {
+                    Check(history.Entries.Select(n=>n.version).SequenceEqual(new[]{"0.2.2","0.2.1","0.2.0"}),"manual history is unsorted or includes a newer version");
+                    history.MarkRead();
+                }
+                using(var history=ReleaseNotes.Open(root,"0.2.2",Notes,manual:true)) {
+                    Check(history.Entries.Length==3,"manual history disappeared after it was read");
+                    history.MarkRead();
+                }
                 var store=new RuntimeStore(root);
+                store.Write("release-notes-read.json",new ReleaseNotesRead {version="0.2.1"});
                 store.Write("preferences.json",new Preference {mode="clicker",autoRun=true});
                 using(var panel=new Panel(store,true)) {
                     panel.InitializeTray();panel.Window.Show();
@@ -103,18 +114,41 @@ namespace Tappo {
                     Check(!File.Exists(Path.Combine(root,"runtime","release-notes-read.json")),"application exit marked unread notes read");
                 }
                 if(embedded.Any(n=>n.version==Updates.BuildVersion)) {
-                    using(var panel=new Panel(new RuntimeStore(Path.Combine(root,"startup")))) {
-                        panel.ReleaseNotesCheck=null;
+                    var upgrade=new RuntimeStore(Path.Combine(root,"startup"));
+                    var previous=embedded.FirstOrDefault(n=>ReleaseNotes.Compare(n.version,Updates.BuildVersion)<0);
+                    if(previous!=null)upgrade.Write("release-notes-read.json",new ReleaseNotesRead {version=previous.version});
+                    using(var panel=new Panel(upgrade)) {
+                        var pending=new TaskCompletionSource<ReleaseNote>();
+                        panel.ReleaseNotesCheck=(version,token)=>pending.Task;
                         panel.AutoShowReleaseNotes=true;panel.Window.Show();
-                        panel.Window.Dispatcher.Invoke(new Action(()=>{}),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                        Check(panel.ReleaseNotesWindow!=null&&panel.ReleaseNotesWindow.IsVisible,"release startup did not show embedded notes");
-                        panel.ReleaseNotesWindow.Close();
+                        PumpNotes(panel.Window,()=>panel.ReleaseNotesWindow!=null);
+                        var dialog=panel.ReleaseNotesWindow;
+                        var ownerHandle=new WindowInteropHelper(panel.Window).Handle;
+                        Check(dialog!=null&&dialog.IsVisible&&ReferenceEquals(dialog.Owner,panel.Window)&&IsWindowVisible(ownerHandle),
+                            "release startup did not keep the owner and embedded notes visible");
+                        var revision=new ReleaseNote {version=Updates.BuildVersion,body="### 启动说明已同步"};
+                        pending.SetResult(revision);
+                        var entries=(StackPanel)dialog.FindName("Entries");
+                        PumpNotes(dialog,()=>entries.Children.Count==1&&((TextBlock)entries.Children[0]).Text=="启动说明已同步");
+                        Check(entries.Children.Count==1&&((TextBlock)entries.Children[0]).Text=="启动说明已同步"&&
+                            ReferenceEquals(dialog,panel.ReleaseNotesWindow)&&IsWindowVisible(ownerHandle),"startup refresh hid or replaced a window");
+                        bool dialogWasForeground=GetForegroundWindow()==new WindowInteropHelper(dialog).Handle;
+                        bool handedOff=false;
+                        dialog.Closing+=(s,e)=>handedOff=GetForegroundWindow()==ownerHandle;
+                        ((Button)dialog.FindName("DismissButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Check(!dialogWasForeground||handedOff,"startup popup lost the foreground instead of handing it to its owner");
+                        Check(panel.ReleaseNotesWindow==null&&panel.Window.IsVisible&&IsWindowVisible(ownerHandle)&&
+                            upgrade.Read<ReleaseNotesRead>("release-notes-read.json").version==Updates.BuildVersion,
+                            "startup dismissal hid the owner or failed to save the read version");
                         var manualVersion="";
+                        panel.ReadClock=()=>RuntimeStore.Now+5000;
                         panel.ReleaseNotesCheck=(version,token)=>{manualVersion=version;return Task.FromResult<ReleaseNote>(null);};
                         var notesButton=panel.E<Button>("ReleaseNotesButton");
                         notesButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         Check(notesButton.Visibility==Visibility.Visible&&panel.ReleaseNotesWindow!=null&&manualVersion==Updates.BuildVersion,
                             "About did not reopen or refresh the current release notes");
+                        panel.ReleaseNotesWindow.Close();
+                        Check(IsWindowVisible(ownerHandle),"manual dismissal hid the owner");
                         panel.AllowExit=true;panel.Window.Close();
                     }
                 }
@@ -188,12 +222,13 @@ namespace Tappo {
         }
         static void RemoteWindow(RuntimeStore store) {
             long now=10000;
+            store.Write("release-notes-cache-0.2.1.json",new ReleaseNote {version="0.2.1",body="### 历史缓存",bodyEn="### Cached history"});
             using(var panel=new Panel(store,preview:true)) {
                 panel.ReadClock=()=>now;
                 panel.Window.Show();
                 var response=new TaskCompletionSource<ReleaseNote>();
                 int requests=0;
-                panel.ReleaseNotesCheck=(version,token)=>{requests++;return response.Task;};
+                panel.ReleaseNotesCheck=(version,token)=>{Check(version=="0.2.3","expanded history triggered a request for an older version");requests++;return response.Task;};
                 panel.ShowReleaseNotes("0.2.3",Notes);
                 var window=panel.ReleaseNotesWindow;
                 var entries=(StackPanel)window.FindName("Entries");
@@ -205,8 +240,12 @@ namespace Tappo {
                 Check(ReferenceEquals(window,panel.ReleaseNotesWindow)&&((TextBlock)entries.Children[0]).Text=="远程修订"&&
                     !store.Exists("release-notes-read.json"),"remote revisions opened a second window or marked it read");
                 panel.E<ComboBox>("LanguageSelect").SelectedIndex=1;
+                Check(((TextBlock)entries.Children[0]).Text=="Remote revision","language switch used stale embedded content");
+                panel.ShowReleaseNotes("0.2.3",Notes,manual:true);
+                Check(((TextBlock)entries.Children[0]).Text=="Remote revision"&&
+                    entries.Children.OfType<TextBlock>().Select(row=>row.Text).Intersect(new[]{"v0.2.1","Cached history"}).Count()==2,
+                    "manual review did not expand the open startup window or lost the current remote text");
                 var englishRow=entries.Children[0];
-                Check(((TextBlock)englishRow).Text=="Remote revision","language switch used stale embedded content");
                 panel.ShowReleaseNotes("0.2.3",Notes,manual:true);
                 PumpNotes(window);
                 Check(ReferenceEquals(englishRow,entries.Children[0])&&requests==1,"identical notes rebuilt the live list or repeated the request");

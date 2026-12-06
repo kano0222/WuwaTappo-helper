@@ -9,7 +9,7 @@ namespace Tappo {
     internal sealed class ReleaseNotesDialog {
         public readonly Window Window;
         readonly string version;
-        readonly ReleaseNote[] notes;
+        ReleaseNote[] notes;
         public ReleaseNotesDialog(Window owner,string version,ReleaseNote[] notes) {
             this.version=version;
             this.notes=(ReleaseNote[])notes.Clone();
@@ -76,6 +76,11 @@ namespace Tappo {
         static string Body(ReleaseNote note,bool english) {return english&&!string.IsNullOrWhiteSpace(note.bodyEn)?note.bodyEn:note.body;}
         static IEnumerable<string> Lines(ReleaseNote note,bool english) {
             return Body(note,english).Split('\n').Select(line=>line.Trim()).Where(line=>line.Length>0);
+        }
+        internal void ShowHistory(ReleaseNote[] history,Func<ReleaseNote,ReleaseNote> withCache) {
+            if(notes.Length==history.Length)return; // The window already contains the complete history.
+            notes=history.Select(entry=>Array.Find(notes,current=>current.version==entry.version)??withCache(entry)).ToArray();
+            RenderEntries((StackPanel)Window.FindName("Entries"),version,notes,English);
         }
         internal void Update(ReleaseNote note) {
             var index=Array.FindIndex(notes,item=>item.version==note.version);

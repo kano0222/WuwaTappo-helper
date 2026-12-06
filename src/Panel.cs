@@ -930,6 +930,8 @@ namespace Tappo {
         [DllImport("user32.dll")]
         static extern bool GetWindowRect(IntPtr window,out NativeRect rect);
         [DllImport("user32.dll")]
+        static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
         static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int width,int height,uint flags);
         static void ShowClippedNumberToolTip(object sender,ToolTipEventArgs e) {
             var value=(TextBlock)sender;
@@ -1725,6 +1727,7 @@ namespace Tappo {
             if(disposed)return;
             if(releaseNotesDialog!=null) {
                 if(manual) {
+                    releaseNotesDialog.ShowHistory(releaseNotes.History,releaseNotesFeed.WithCache);
                     releaseNotesDialog.Window.Activate();
                     RefreshReleaseNotes(releaseNotes.Version,releaseNotesDialog);
                 }
@@ -1735,6 +1738,12 @@ namespace Tappo {
                     entries??Json.Decode<ReleaseNote[]>(Resources.Text("ReleaseNotes.json")),manual);
                 if(releaseNotes==null)return;
                 releaseNotesDialog=new ReleaseNotesDialog(Window,releaseNotes.Version,releaseNotes.Entries.Select(releaseNotesFeed.WithCache).ToArray());
+                if(!manual)releaseNotesDialog.Window.Closing+=(s,e)=>{
+                    var dialog=(Window)s;
+                    // Keep the user's foreground app when a background startup dialog closes.
+                    if(!disposed&&!AllowExit&&Window.IsVisible&&Window.WindowState!=WindowState.Minimized&&
+                        GetForegroundWindow()==new WindowInteropHelper(dialog).Handle) Window.Activate();
+                };
                 releaseNotesDialog.Window.Closed+=(s,e)=>{
                     try {if(!disposed&&!AllowExit)releaseNotes.MarkRead();}
                     catch {SetNotice("更新内容已关闭，但未能保存已读状态，下次打开时可能再次显示。");Refresh();}

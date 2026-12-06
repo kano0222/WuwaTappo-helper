@@ -4,11 +4,15 @@
 
 从仓库根目录运行 `.\scripts\Build.ps1`。助手使用 Windows 自带的 .NET Framework 编译器构建 x64 WPF 程序，最低支持 Windows 10 22H2 和 .NET Framework 4.8。选用 API 和 XAML 属性时按此环境核对。默认开发构建写入独立的 `build/X.Y.Z.N/`，显示为 `X.Y.Z.N-dev`；末位只区分本地构建。指定三位版本可用 `-Version X.Y.Z`。[构建脚本](../scripts/Build.ps1) · [验证选择](TESTING.md#选择验证)
 
-**发布。** 在 [CHANGELOG](../CHANGELOG.md) 新增 `## [X.Y.Z] - YYYY-MM-DD`，测试版使用 `X.Y.Z-beta.N`。条目同时供程序内更新窗口和 GitHub Release 使用。可用 `Build.ps1 -Version X.Y.Z-beta.N -Test` 构建并测试候选版本，显示版本带后缀，程序集版本为 `X.Y.Z.0`。完成验收后按授权推送对应的 `v` 标签。[工作流](../.github/workflows/build.yml) 以通过 Windows 回归和资源校验的 ZIP 发布。Beta 使用 Pre-release 且禁用 Latest 标记。推送 `main` 只生成构建产物。
+**准备发布。** 在 [CHANGELOG](../CHANGELOG.md) 新增 `## [X.Y.Z] - YYYY-MM-DD`，测试版使用 `X.Y.Z-beta.N`。条目同时供程序内更新窗口和 GitHub Release 使用。可用 `Build.ps1 -Version X.Y.Z-beta.N -Test` 构建并测试候选版本。Beta 的程序显示版本带后缀，程序集版本为 `X.Y.Z.0`。按授权推送对应的 `v` 标签后，[工作流](../.github/workflows/build.yml) 自动构建、测试、校验分发文件、打包并提取该版本的 CHANGELOG 条目。工作流创建或更新同一标签的 Draft Release。Beta 草稿带 Pre-release 标识，当前稳定版 Latest 保持原样。推送 `main` 只生成构建产物。若同标签 Release 已公开，发布准备步骤报错停止。
+
+**验收并公开。** 等标签工作流完成后，核对草稿正文与 CHANGELOG 相符，下载草稿 ZIP 并解压，确认程序内中英文版本说明、显示版本和程序集版本。核对五个分发文件、附件校验值，并运行 `--check`。验收通过后到 GitHub 手动公开草稿。稳定版按发布计划设为 Latest，Beta 保留 Pre-release 并保留当前稳定版 Latest。
+
+GitHub Actions 重跑使用原运行的提交和工作流。重跑前确认该提交已采用草稿流程，避免执行旧版自动发布步骤。
 
 **README 预览。** 有 FFmpeg 时运行 `.\scripts\Generate-ReadmePreview.ps1`，可用 `-FFmpeg` 指定程序路径，或用 `-Version` 生成指定版本的预览。脚本使用独立构建和模拟数据，复用真实面板渲染，在 `docs/images/` 输出完整面板动图和 Mini 静态图。[预览脚本](../scripts/Generate-ReadmePreview.ps1)
 
-**更新内容。** 版本条目可用三级标题分组。仅 GitHub Release 使用的文字放在 `<!-- release-only -->` 与 `<!-- /release-only -->` 之间。英文内容写在同一版本条目的 `<!-- en … -->` 注释中，旧条目缺少译文时沿用原文。升级后需要显示说明或从「关于助手」手动打开时，先显示按版本保存的有效缓存或内嵌条目，再异步读取当前显示版本对应的 GitHub Release 标签。成功解析后更新该版本的缓存及已打开的说明，失败沿用原内容。跨版本的历史列表仍按原规则选择条目，各条目使用自己的缓存或内嵌说明。远程修订不改变已读版本。
+**更新内容。** 版本条目可用三级标题分组。仅 GitHub Release 使用的文字放在 `<!-- release-only -->` 与 `<!-- /release-only -->` 之间。英文内容写在同一版本条目的 `<!-- en … -->` 注释中，旧条目缺少译文时沿用原文。升级后自动弹窗展示已读版本之后至当前版本的条目，从「关于助手」点击版本号则按版本倒序展示当前及全部历史条目。各条目先读取各自的有效缓存或内嵌说明，仅当前版本会异步查询对应的 GitHub Release 标签。成功解析后更新该版本的缓存及已打开的说明，失败沿用原内容。远程修订不改变已读版本。
 
 ## 代码入口
 
