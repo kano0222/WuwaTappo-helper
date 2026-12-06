@@ -1,5 +1,18 @@
 # 更新日志
 
+## [Unreleased]
+
+### 版本说明与更新
+
+- 打开版本说明时，通过 GitHub Raw 同步当前版本及适用的历史条目。离线时继续使用本地缓存或随软件附带的说明。
+- 检查更新独立使用 GitHub 正式版接口。收到限流响应后，当前会话按 GitHub 给出的时间恢复查询，重启后重新以服务器响应为准。
+
+<!-- en
+### Release notes and updates
+- Opening release notes syncs the current and applicable past versions from GitHub Raw. Cached or bundled notes remain available offline.
+- Update checks use the GitHub stable release endpoint independently. When GitHub rate-limits requests, the current session respects the retry time. Restarting the app establishes the limit from fresh responses.
+-->
+
 ## [0.3.4] - 2026-12-06
 
 ### 版本说明
