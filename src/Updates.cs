@@ -1,10 +1,6 @@
 using System;
-using System.Net;
-using System.Net.Http;
 using System.Reflection;
 using System.Text.RegularExpressions;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace Tappo {
     internal sealed class ReleaseAsset { public string name,browser_download_url,digest,state; public long size; }
@@ -14,7 +10,6 @@ namespace Tappo {
         internal const string ProjectUrl="https://github.com/kano0222/WuwaTappo-helper";
         internal const string IssuesUrl=ProjectUrl+"/issues";
         internal const string ReleasesUrl=ProjectUrl+"/releases";
-        internal const string LatestUrl="https://api.github.com/repos/kano0222/WuwaTappo-helper/releases/latest";
         internal static string CurrentVersion {get{return Assembly.GetExecutingAssembly().GetName().Version.ToString(3);}}
         internal static string BuildVersion {
             get {var value=(AssemblyInformationalVersionAttribute)Attribute.GetCustomAttribute(Assembly.GetExecutingAssembly(),typeof(AssemblyInformationalVersionAttribute));return value==null?CurrentVersion:value.InformationalVersion;}
@@ -42,20 +37,5 @@ namespace Tappo {
             }
             return new UpdateInfo {version=version.ToString(3),url=expected,available=version>local||(beta&&version==local),asset=asset};
         }
-        internal static async Task<UpdateInfo> Check(HttpMessageHandler handler,string current,CancellationToken cancellation) {
-            var json=await GetFeed(handler,LatestUrl,current,"application/vnd.github+json",cancellation,state=>{}).ConfigureAwait(false);
-            return Parse(json,current);
-        }
-        internal static Task<string> GetFeed(HttpMessageHandler handler,string url,string current,string mediaType,CancellationToken cancellation,Action<GitHubLimitState> observeLimit) {
-            return RemoteFeed.Get(handler,url,current,mediaType,cancellation,async (response,token)=>{
-                var limit=await GitHubLimitState.Read(response,token).ConfigureAwait(false);
-                if(limit!=null) {
-                    observeLimit(limit);
-                    if(!response.IsSuccessStatusCode)throw new GitHubRateLimitException(limit);
-                }
-                if(response.StatusCode==HttpStatusCode.NotFound)throw new InvalidOperationException("暂未找到正式版本");
-            });
-        }
-        internal static Task<UpdateInfo> Check(CancellationToken cancellation) {return Check(new HttpClientHandler(),DisplayVersion,cancellation);}
     }
 }

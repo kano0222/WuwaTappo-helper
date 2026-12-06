@@ -239,7 +239,7 @@ namespace Tappo {
             ReadActivityInBackground=!preview;
             install=initialStore.InstanceId==null?initialStore:new RuntimeStore(initialStore.BaseRoot);
             releaseNotesFeed=new ReleaseNotesFeed(install);
-            var releases=new GitHubReleases(install);
+            var releases=new GitHubReleases();
             UpdateCheck=releases.CheckUpdate;
             if(!preview)ReleaseNotesCheck=ReleaseNotesFeed.Check;
             verifyIdentity=!preview;

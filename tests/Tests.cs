@@ -80,7 +80,7 @@ namespace Tappo {
                     (debug?switches.Length==1&&switches[0]=="--edge-webview-switches="+StartupChecks.DebugArguments:switches.Length==0)?0:1;
             }
             if(args.Length==2&&args[0]=="--update-probe") {
-                try {var update=Updates.Check(CancellationToken.None).GetAwaiter().GetResult();File.WriteAllText(args[1],Json.Encode(new {current=Updates.CurrentVersion,build=Updates.BuildVersion,latest=update.version,available=update.available,url=update.url}));return 0;}
+                try {var update=new GitHubReleases().CheckUpdate(CancellationToken.None).GetAwaiter().GetResult();File.WriteAllText(args[1],Json.Encode(new {current=Updates.CurrentVersion,build=Updates.BuildVersion,latest=update.version,available=update.available,url=update.url}));return 0;}
                 catch(Exception error){Console.Error.WriteLine("TLS="+System.Net.ServicePointManager.SecurityProtocol);while(error!=null){Console.Error.WriteLine(error.GetType().Name+": "+error.Message);error=error.InnerException;}return 1;}
             }
             if(args.Length==2&&args[0]=="--process-check") {
@@ -1080,7 +1080,7 @@ namespace Tappo {
                     store.Log("read-query-retry",new {stage="query",connectionFailure=kind});panel.Refresh();
                     Check(Tests.ActivitySummary(panel).Split('\n')[0].Contains(Connection.RetryMessage("query",kind)),"connection activity misclassified");
                 }
-                var limitError=new GitHubRateLimitException(new GitHubLimitState {primary=true,retryAt=DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeMilliseconds()});
+                var limitError=new GitHubRateLimitException(true,DateTimeOffset.UtcNow.AddMinutes(5));
                 panel.UpdateCheck=token=>{throw limitError;};panel.CheckForUpdates().GetAwaiter().GetResult();
                 Check(resultLabel.Text==limitError.Message&&resultLabel.Text.Contains("后重试"),"update rate limit did not show its retry time");
                 panel.E<ComboBox>("LanguageSelect").SelectedIndex=1;
