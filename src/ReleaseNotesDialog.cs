@@ -10,6 +10,7 @@ namespace Tappo {
         public readonly Window Window;
         readonly string version;
         ReleaseNote[] notes;
+        string remoteStatus;
         public ReleaseNotesDialog(Window owner,string version,ReleaseNote[] notes) {
             this.version=version;
             this.notes=(ReleaseNote[])notes.Clone();
@@ -52,7 +53,11 @@ namespace Tappo {
       <ScrollViewer x:Name='NotesScroll' Grid.Row='1'>
         <StackPanel x:Name='Entries'/>
       </ScrollViewer>
-      <Button x:Name='DismissButton' Grid.Row='2' Content='知道了' Width='112' HorizontalAlignment='Right' Margin='0,20,0,0'/>
+      <DockPanel Grid.Row='2' Margin='0,20,0,0'>
+        <Button x:Name='DismissButton' DockPanel.Dock='Right' Content='知道了' Width='112' VerticalAlignment='Center'/>
+        <TextBlock x:Name='RemoteStatus' Margin='0,0,12,0' VerticalAlignment='Center' TextWrapping='Wrap'
+                   Foreground='{DynamicResource Muted}' Visibility='Collapsed'/>
+      </DockPanel>
     </Grid>
   </Border>
 </Window>");
@@ -66,6 +71,7 @@ namespace Tappo {
             var entries=(StackPanel)Window.FindName("Entries");
             theme.Localize(Window,()=>{
                 Window.Title=heading.Text=UiText.Format("v{0} 更新内容",version);
+                SetRemoteStatus(remoteStatus);
                 RenderEntries(entries,version,this.notes,English);
             });
             ((Button)Window.FindName("CloseButton")).Click+=(s,e)=>Window.Close();
@@ -73,6 +79,12 @@ namespace Tappo {
             ((Grid)Window.FindName("TitleGrip")).MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==MouseButtonState.Pressed)Window.DragMove();};
         }
         bool English {get{return string.Equals(Window.Language.IetfLanguageTag,"en-US",StringComparison.OrdinalIgnoreCase);}}
+        internal void SetRemoteStatus(string status) {
+            remoteStatus=status;
+            var label=(TextBlock)Window.FindName("RemoteStatus");
+            label.Text=UiText.Display(status);
+            label.Visibility=string.IsNullOrEmpty(status)?Visibility.Collapsed:Visibility.Visible;
+        }
         static string Body(ReleaseNote note,bool english) {return english&&!string.IsNullOrWhiteSpace(note.bodyEn)?note.bodyEn:note.body;}
         static IEnumerable<string> Lines(ReleaseNote note,bool english) {
             return Body(note,english).Split('\n').Select(line=>line.Trim()).Where(line=>line.Length>0);

@@ -273,6 +273,17 @@ namespace Tappo {
                 PumpNotes(panel.Window,()=>feed.WithCache(Notes.Last()).body==remote.body);
                 Check(panel.ReleaseNotesWindow==null&&feed.WithCache(Notes.Last()).body==remote.body,
                     "a late remote response reopened the dismissed window or failed to refresh its cache");
+                now+=3000;
+                var limit=new GitHubRateLimitException(new GitHubLimitState {retryAt=DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeMilliseconds()});
+                panel.ReleaseNotesCheck=(version,token)=>Task.FromException<ReleaseNote>(limit);
+                panel.ShowReleaseNotes("0.2.3",Notes,manual:true);
+                window=panel.ReleaseNotesWindow;
+                var status=(TextBlock)window.FindName("RemoteStatus");
+                PumpNotes(window,()=>status.IsVisible);
+                Check(status.IsVisible&&status.Text.Contains("rate-limited requests")&&
+                    ((TextBlock)((StackPanel)window.FindName("Entries")).Children[0]).Text=="Remote revision",
+                    "rate limit did not explain the retry time or displaced cached notes");
+                window.Close();
                 panel.ReleaseNotesCheck=null;
                 panel.ShowReleaseNotes("0.2.2",Notes,manual:true);
                 panel.ReleaseNotesWindow.Close();

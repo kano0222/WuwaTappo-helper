@@ -522,7 +522,8 @@ v{0} 更新内容	v{0} Release notes
 没有可下载的更新。	No update is available to download.
 请手动打开助手：{0}	Open Helper manually: {0}
 重新打开助手失败	Could not reopen Helper
-GitHub 暂时限制查询，请稍后重试	GitHub temporarily limited update checks. Try again later.
+GitHub 配额已用完，{0} 后重试	GitHub quota exhausted. Retry after {0}.
+GitHub 暂时限流，{0} 后重试	GitHub temporarily rate-limited requests. Retry after {0}.
 发布包含重复更新包	The release contains duplicate update packages.
 发布地址不匹配	The release URL did not match.
 暂未找到正式版本	No stable release was found.

@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 namespace Tappo {
     internal sealed class ReleaseAsset { public string name,browser_download_url,digest,state; public long size; }
-    internal sealed class ReleaseInfo { public string tag_name,html_url; public bool draft,prerelease; public ReleaseAsset[] assets; }
+    internal sealed class ReleaseInfo { public string tag_name,html_url,body; public bool draft,prerelease; public ReleaseAsset[] assets; }
     internal sealed class UpdateInfo { public string version,url; public bool available; public ReleaseAsset asset; }
     internal static class Updates {
         internal const string ProjectUrl="https://github.com/kano0222/WuwaTappo-helper";
@@ -27,7 +27,9 @@ namespace Tappo {
             return version;
         }
         internal static UpdateInfo Parse(string json,string current) {
-            var release=Json.Decode<ReleaseInfo>(json);
+            return Parse(Json.Decode<ReleaseInfo>(json),current);
+        }
+        internal static UpdateInfo Parse(ReleaseInfo release,string current) {
             if(release==null||release.draft||release.prerelease)throw new InvalidOperationException("暂未找到正式版本");
             var beta=Regex.IsMatch(current,@"^\d+\.\d+\.\d+-beta\.[1-9]\d*$");
             var version=ParseVersion(release.tag_name);var local=ParseVersion(beta?current.Split('-')[0]:current);
@@ -41,10 +43,10 @@ namespace Tappo {
             return new UpdateInfo {version=version.ToString(3),url=expected,available=version>local||(beta&&version==local),asset=asset};
         }
         internal static async Task<UpdateInfo> Check(HttpMessageHandler handler,string current,CancellationToken cancellation) {
-            var json=await GetFeed(handler,LatestUrl,current,"application/vnd.github+json",cancellation).ConfigureAwait(false);
+            var json=await GetFeed(handler,LatestUrl,current,"application/vnd.github+json",cancellation,state=>{}).ConfigureAwait(false);
             return Parse(json,current);
         }
-        internal static async Task<string> GetFeed(HttpMessageHandler handler,string url,string current,string mediaType,CancellationToken cancellation) {
+        internal static async Task<string> GetFeed(HttpMessageHandler handler,string url,string current,string mediaType,CancellationToken cancellation,Action<GitHubLimitState> observeLimit=null) {
             using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancellation))
             using(var http=new HttpClient(handler) {Timeout=TimeSpan.FromSeconds(8)})
             using(var request=new HttpRequestMessage(HttpMethod.Get,url)) {
@@ -52,21 +54,29 @@ namespace Tappo {
                 request.Headers.UserAgent.ParseAdd("WuwaTappoHelper/"+current);
                 request.Headers.Accept.ParseAdd(mediaType);
                 using(var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,deadline.Token).ConfigureAwait(false)) {
-                    if(url==LatestUrl) {
-                        if(response.StatusCode==HttpStatusCode.Forbidden||(int)response.StatusCode==429)throw new InvalidOperationException("GitHub 暂时限制查询，请稍后重试");
-                        if(response.StatusCode==HttpStatusCode.NotFound)throw new InvalidOperationException("暂未找到正式版本");
-                    }
-                    response.EnsureSuccessStatusCode();
-                    if(response.Content.Headers.ContentLength>262144)throw new InvalidOperationException("版本信息过大");
-                    using(var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                    using(var output=new System.IO.MemoryStream()) {
-                        var buffer=new byte[8192];int count;
-                        while((count=await stream.ReadAsync(buffer,0,buffer.Length,deadline.Token).ConfigureAwait(false))>0) {
-                            if(output.Length+count>262144)throw new InvalidOperationException("版本信息过大");output.Write(buffer,0,count);
+                    if(observeLimit!=null) {
+                        var limit=await GitHubLimitState.Read(response,deadline.Token).ConfigureAwait(false);
+                        if(limit!=null) {
+                            observeLimit(limit);
+                            if(!response.IsSuccessStatusCode)throw new GitHubRateLimitException(limit);
                         }
-                        return System.Text.Encoding.UTF8.GetString(output.ToArray());
                     }
+                    if(url==LatestUrl&&response.StatusCode==HttpStatusCode.NotFound)throw new InvalidOperationException("暂未找到正式版本");
+                    response.EnsureSuccessStatusCode();
+                    return await ReadBody(response,deadline.Token).ConfigureAwait(false);
                 }
+            }
+        }
+        internal static async Task<string> ReadBody(HttpResponseMessage response,CancellationToken token,int maximum=262144) {
+            if(response.Content==null)return "";
+            if(response.Content.Headers.ContentLength>maximum)throw new InvalidOperationException("版本信息过大");
+            using(var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+            using(var output=new System.IO.MemoryStream()) {
+                var buffer=new byte[8192];int count;
+                while((count=await stream.ReadAsync(buffer,0,buffer.Length,token).ConfigureAwait(false))>0) {
+                    if(output.Length+count>maximum)throw new InvalidOperationException("版本信息过大");output.Write(buffer,0,count);
+                }
+                return System.Text.Encoding.UTF8.GetString(output.ToArray());
             }
         }
         internal static Task<UpdateInfo> Check(CancellationToken cancellation) {return Check(new HttpClientHandler(),DisplayVersion,cancellation);}

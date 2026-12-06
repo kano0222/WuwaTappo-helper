@@ -1735,7 +1735,8 @@
                     <Button x:Name="UpdateButton" DockPanel.Dock="Right" Style="{StaticResource UpdateAction}" Content="检查更新"
                             MinWidth="96" Height="28" VerticalAlignment="Center" Padding="8,0" FontSize="12" Opacity="1"/>
                     <TextBlock x:Name="UpdateCheckResult" DockPanel.Dock="Right" Visibility="Collapsed"
-                               Style="{StaticResource RecordTimeText}" Margin="8,0,12,0"/>
+                               Style="{StaticResource RecordTimeText}" Margin="8,0,12,0" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                     <TextBlock Text="检查更新" VerticalAlignment="Center"/>
                   </DockPanel>
                   <Border Style="{StaticResource SettingsDivider}"/>

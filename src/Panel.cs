@@ -221,7 +221,7 @@ namespace Tappo {
         internal Func<bool> ConfirmReset;
         internal bool AutoShowReleaseNotes;
         internal Func<string,CancellationToken,Task<ReleaseNote>> ReleaseNotesCheck;
-        internal Func<CancellationToken,Task<UpdateInfo>> UpdateCheck=Updates.Check;
+        internal Func<CancellationToken,Task<UpdateInfo>> UpdateCheck;
         internal Func<UpdateInfo,Action<int>,CancellationToken,Task<string>> UpdateDownload=(info,progress,token)=>UpdateInstaller.Download(info,AppDomain.CurrentDomain.BaseDirectory,progress,token);
         internal Action<string> InstallUpdate=UpdateInstaller.Launch;
         internal Action<string> OpenUpdatePage=url=>{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});};
@@ -239,7 +239,9 @@ namespace Tappo {
             ReadActivityInBackground=!preview;
             install=initialStore.InstanceId==null?initialStore:new RuntimeStore(initialStore.BaseRoot);
             releaseNotesFeed=new ReleaseNotesFeed(install);
-            if(!preview)ReleaseNotesCheck=ReleaseNotesFeed.Check;
+            var releases=new GitHubReleases(install);
+            UpdateCheck=releases.CheckUpdate;
+            if(!preview)ReleaseNotesCheck=releases.CheckNotes;
             verifyIdentity=!preview;
             active=GetView(initialStore);
             appearance=AppearanceSettings.Read(install);
@@ -1757,11 +1759,15 @@ namespace Tappo {
             }
         }
         async void RefreshReleaseNotes(string version,ReleaseNotesDialog dialog) {
-            var note=await releaseNotesFeed.Refresh(version,ReleaseNotesCheck,ReadClock(),remoteCancellation.Token).ConfigureAwait(false);
-            if(note==null)return;
+            ReleaseNote note=null;
+            string status=null;
+            try {note=await releaseNotesFeed.Refresh(version,ReleaseNotesCheck,ReadClock(),remoteCancellation.Token).ConfigureAwait(false);}
+            catch(GitHubRateLimitException error) {status=error.Message;}
             try {
                 await dialog.Window.Dispatcher.InvokeAsync(()=>{
-                    if(!disposed&&ReferenceEquals(releaseNotesDialog,dialog))dialog.Update(note);
+                    if(disposed||!ReferenceEquals(releaseNotesDialog,dialog))return;
+                    dialog.SetRemoteStatus(status);
+                    if(note!=null)dialog.Update(note);
                 }).Task.ConfigureAwait(false);
             } catch(OperationCanceledException) { } // The dispatcher can shut down after the request completes.
         }
@@ -1827,11 +1833,11 @@ namespace Tappo {
                 update=result;button.Tag=result.available?"update":null;
                 ShowUpdateCheckResult(result.available?"发现新版 v"+result.version:"已是最新");
                 UpdateCaption(result.available?"下载新版":"检查更新");
-            } catch {
+            } catch(Exception error) {
                 if(disposed)return;
                 if(update!=null&&update.available)update=null;
                 button.Tag=null;
-                ShowUpdateCheckResult("无法检查更新");
+                ShowUpdateCheckResult(error is GitHubRateLimitException?error.Message:"无法检查更新");
                 UpdateCaption("检查更新");
             } finally {
                 checkingUpdates=false;

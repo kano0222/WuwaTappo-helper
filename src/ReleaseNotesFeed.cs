@@ -8,14 +8,12 @@ using System.Threading.Tasks;
 
 namespace Tappo {
     internal sealed class ReleaseNotesFeed {
-        const string ByTag="https://api.github.com/repos/kano0222/WuwaTappo-helper/releases/tags/v";
         const int ReuseMilliseconds=2000;
         static readonly Regex ReleaseOnly=new Regex(@"<!--\s*release-only\s*-->.*?<!--\s*/release-only\s*-->",RegexOptions.Singleline);
         static readonly Regex ReleaseOnlyMarker=new Regex(@"<!--\s*/?release-only\b");
         static readonly Regex English=new Regex(@"<!--\s*en\s+(.*?)-->",RegexOptions.Singleline);
         static readonly Regex Comment=new Regex(@"<!--.*?-->",RegexOptions.Singleline);
 
-        sealed class TaggedRelease { public string tag_name,html_url,body; public bool draft; }
         sealed class Request {
             internal Task<ReleaseNote> result;
             internal long started;
@@ -55,6 +53,7 @@ namespace Tappo {
         async Task<ReleaseNote> FetchAndCache(string version,Func<string,CancellationToken,Task<ReleaseNote>> fetch,CancellationToken token) {
             ReleaseNote note;
             try {note=await fetch(version,token).ConfigureAwait(false);}
+            catch(GitHubRateLimitException) {throw;}
             catch(HttpRequestException) {return null;}
             catch(OperationCanceledException) {return null;}
             catch(IOException) {return null;}
@@ -67,16 +66,15 @@ namespace Tappo {
             return note;
         }
 
-        internal static Task<ReleaseNote> Check(string version,CancellationToken token) {
-            return Check(new HttpClientHandler(),version,token);
-        }
         internal static async Task<ReleaseNote> Check(HttpMessageHandler handler,string version,CancellationToken token) {
             if(!ReleaseNotes.Valid(version)) {
                 handler.Dispose();
                 throw new ArgumentException("Invalid release version.","version");
             }
-            var json=await Updates.GetFeed(handler,ByTag+version,Updates.DisplayVersion,"application/vnd.github+json",token).ConfigureAwait(false);
-            var release=Json.Decode<TaggedRelease>(json);
+            var json=await Updates.GetFeed(handler,GitHubReleases.ByTag+version,Updates.DisplayVersion,"application/vnd.github+json",token,state=>{}).ConfigureAwait(false);
+            return Parse(Json.Decode<ReleaseInfo>(json),version);
+        }
+        internal static ReleaseNote Parse(ReleaseInfo release,string version) {
             if(release==null||release.draft||release.tag_name!="v"+version||
                 release.html_url!=Updates.ReleasesUrl+"/tag/v"+version||string.IsNullOrWhiteSpace(release.body))
                 throw new InvalidOperationException("Invalid release notes.");

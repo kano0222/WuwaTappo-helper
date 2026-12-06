@@ -1080,7 +1080,12 @@ namespace Tappo {
                     store.Log("read-query-retry",new {stage="query",connectionFailure=kind});panel.Refresh();
                     Check(Tests.ActivitySummary(panel).Split('\n')[0].Contains(Connection.RetryMessage("query",kind)),"connection activity misclassified");
                 }
-                panel.UpdateCheck=token=>{throw new InvalidOperationException("GitHub 暂时限制查询");};panel.CheckForUpdates().GetAwaiter().GetResult();
+                var limitError=new GitHubRateLimitException(new GitHubLimitState {primary=true,retryAt=DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeMilliseconds()});
+                panel.UpdateCheck=token=>{throw limitError;};panel.CheckForUpdates().GetAwaiter().GetResult();
+                Check(resultLabel.Text==limitError.Message&&resultLabel.Text.Contains("后重试"),"update rate limit did not show its retry time");
+                panel.E<ComboBox>("LanguageSelect").SelectedIndex=1;
+                Check(resultLabel.Text.StartsWith("GitHub quota exhausted.",StringComparison.Ordinal),"update rate limit was not localized");
+                panel.E<ComboBox>("LanguageSelect").SelectedIndex=0;
                 Check(panel.E<Button>("UpdateButton").IsEnabled&&panel.E<Button>("UpdateButton").Content.ToString()=="检查更新","update failure did not restore the check action");
                 Check(panel.E<TextBlock>("VersionLabel").Text==versionLabel&&updateButton.ToolTip==null,"failed check hid version or retains a tooltip");
                 panel.UpdateCheck=token=>{throw new System.Net.Http.HttpRequestException("offline");};panel.CheckForUpdates().GetAwaiter().GetResult();
