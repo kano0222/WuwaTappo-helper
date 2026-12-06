@@ -55,7 +55,7 @@ namespace Tappo {
         }
 
         internal static async Task<Announcement[]> Check(HttpMessageHandler handler,string current,CancellationToken cancellation) {
-            var json=await Updates.GetFeed(handler,Url,current,"application/json",cancellation).ConfigureAwait(false);
+            var json=await RemoteFeed.Get(handler,Url,current,"application/json",cancellation).ConfigureAwait(false);
             return Parse(json,current);
         }
     }

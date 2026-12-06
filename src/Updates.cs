@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 namespace Tappo {
     internal sealed class ReleaseAsset { public string name,browser_download_url,digest,state; public long size; }
-    internal sealed class ReleaseInfo { public string tag_name,html_url,body; public bool draft,prerelease; public ReleaseAsset[] assets; }
+    internal sealed class ReleaseInfo { public string tag_name,html_url; public bool draft,prerelease; public ReleaseAsset[] assets; }
     internal sealed class UpdateInfo { public string version,url; public bool available; public ReleaseAsset asset; }
     internal static class Updates {
         internal const string ProjectUrl="https://github.com/kano0222/WuwaTappo-helper";
@@ -46,38 +46,15 @@ namespace Tappo {
             var json=await GetFeed(handler,LatestUrl,current,"application/vnd.github+json",cancellation,state=>{}).ConfigureAwait(false);
             return Parse(json,current);
         }
-        internal static async Task<string> GetFeed(HttpMessageHandler handler,string url,string current,string mediaType,CancellationToken cancellation,Action<GitHubLimitState> observeLimit=null) {
-            using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancellation))
-            using(var http=new HttpClient(handler) {Timeout=TimeSpan.FromSeconds(8)})
-            using(var request=new HttpRequestMessage(HttpMethod.Get,url)) {
-                deadline.CancelAfter(8000);
-                request.Headers.UserAgent.ParseAdd("WuwaTappoHelper/"+current);
-                request.Headers.Accept.ParseAdd(mediaType);
-                using(var response=await http.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,deadline.Token).ConfigureAwait(false)) {
-                    if(observeLimit!=null) {
-                        var limit=await GitHubLimitState.Read(response,deadline.Token).ConfigureAwait(false);
-                        if(limit!=null) {
-                            observeLimit(limit);
-                            if(!response.IsSuccessStatusCode)throw new GitHubRateLimitException(limit);
-                        }
-                    }
-                    if(url==LatestUrl&&response.StatusCode==HttpStatusCode.NotFound)throw new InvalidOperationException("暂未找到正式版本");
-                    response.EnsureSuccessStatusCode();
-                    return await ReadBody(response,deadline.Token).ConfigureAwait(false);
+        internal static Task<string> GetFeed(HttpMessageHandler handler,string url,string current,string mediaType,CancellationToken cancellation,Action<GitHubLimitState> observeLimit) {
+            return RemoteFeed.Get(handler,url,current,mediaType,cancellation,async (response,token)=>{
+                var limit=await GitHubLimitState.Read(response,token).ConfigureAwait(false);
+                if(limit!=null) {
+                    observeLimit(limit);
+                    if(!response.IsSuccessStatusCode)throw new GitHubRateLimitException(limit);
                 }
-            }
-        }
-        internal static async Task<string> ReadBody(HttpResponseMessage response,CancellationToken token,int maximum=262144) {
-            if(response.Content==null)return "";
-            if(response.Content.Headers.ContentLength>maximum)throw new InvalidOperationException("版本信息过大");
-            using(var stream=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-            using(var output=new System.IO.MemoryStream()) {
-                var buffer=new byte[8192];int count;
-                while((count=await stream.ReadAsync(buffer,0,buffer.Length,token).ConfigureAwait(false))>0) {
-                    if(output.Length+count>maximum)throw new InvalidOperationException("版本信息过大");output.Write(buffer,0,count);
-                }
-                return System.Text.Encoding.UTF8.GetString(output.ToArray());
-            }
+                if(response.StatusCode==HttpStatusCode.NotFound)throw new InvalidOperationException("暂未找到正式版本");
+            });
         }
         internal static Task<UpdateInfo> Check(CancellationToken cancellation) {return Check(new HttpClientHandler(),DisplayVersion,cancellation);}
     }

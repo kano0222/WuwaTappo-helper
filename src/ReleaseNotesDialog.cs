@@ -10,7 +10,6 @@ namespace Tappo {
         public readonly Window Window;
         readonly string version;
         ReleaseNote[] notes;
-        string remoteStatus;
         bool manual;
         bool historyExpanded;
         public ReleaseNotesDialog(Window owner,string version,ReleaseNote[] notes,bool manual=false) {
@@ -70,7 +69,6 @@ namespace Tappo {
               </Style>
             </Button.Style>
           </Button>
-          <TextBlock x:Name='RemoteStatus' TextWrapping='Wrap' Foreground='{DynamicResource Muted}' Visibility='Collapsed'/>
         </StackPanel>
       </DockPanel>
     </Grid>
@@ -82,10 +80,7 @@ namespace Tappo {
             Window.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=owner.FindResource(typeof(System.Windows.Controls.Primitives.ScrollBar));
             ((ScrollViewer)Window.FindName("NotesScroll")).Style=(Style)owner.FindResource("RecordScroll");
             if(version.Contains("-beta."))((TextBlock)Window.FindName("BetaNotice")).Visibility=Visibility.Visible;
-            theme.Localize(Window,()=>{
-                SetRemoteStatus(remoteStatus);
-                RenderNotes();
-            });
+            theme.Localize(Window,RenderNotes);
             ((Button)Window.FindName("CloseButton")).Click+=(s,e)=>Window.Close();
             ((Button)Window.FindName("DismissButton")).Click+=(s,e)=>Window.Close();
             var expand=(Button)Window.FindName("ExpandHistoryButton");
@@ -101,12 +96,6 @@ namespace Tappo {
             ((Grid)Window.FindName("TitleGrip")).MouseLeftButtonDown+=(s,e)=>{if(e.LeftButton==MouseButtonState.Pressed)Window.DragMove();};
         }
         bool English {get{return string.Equals(Window.Language.IetfLanguageTag,"en-US",StringComparison.OrdinalIgnoreCase);}}
-        internal void SetRemoteStatus(string status) {
-            remoteStatus=status;
-            var label=(TextBlock)Window.FindName("RemoteStatus");
-            label.Text=UiText.Display(status);
-            label.Visibility=string.IsNullOrEmpty(status)?Visibility.Collapsed:Visibility.Visible;
-        }
         static string Body(ReleaseNote note,bool english) {return english&&!string.IsNullOrWhiteSpace(note.bodyEn)?note.bodyEn:note.body;}
         static IEnumerable<string> Lines(ReleaseNote note,bool english) {
             return Body(note,english).Split('\n').Select(line=>line.Trim()).Where(line=>line.Length>0);
@@ -124,12 +113,15 @@ namespace Tappo {
                 notes=history.Select(entry=>Array.Find(notes,current=>current.version==entry.version)??withCache(entry)).ToArray();
             RenderNotes();
         }
-        internal void Update(ReleaseNote note) {
-            var index=Array.FindIndex(notes,item=>item.version==note.version);
-            if(index<0)return;
+        internal void Update(Dictionary<string,ReleaseNote> revisions) {
             var english=English;
-            var changed=!Lines(notes[index],english).SequenceEqual(Lines(note,english));
-            notes[index]=note;
+            bool changed=false;
+            for(int index=0;index<notes.Length;index++) {
+                ReleaseNote revision;
+                if(!revisions.TryGetValue(notes[index].version,out revision))continue;
+                changed|=!Lines(notes[index],english).SequenceEqual(Lines(revision,english));
+                notes[index]=revision;
+            }
             if(!changed)return;
             var scroll=(ScrollViewer)Window.FindName("NotesScroll");
             var offset=scroll.VerticalOffset;

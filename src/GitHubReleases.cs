@@ -36,7 +36,7 @@ namespace Tappo {
             bool primary=exhausted;
             if(!primary&&retry==null&&(int)response.StatusCode!=429) {
                 string body;
-                try {body=await Updates.ReadBody(response,token,8192).ConfigureAwait(false);}
+                try {body=await RemoteFeed.ReadBody(response,token,8192).ConfigureAwait(false);}
                 catch(InvalidOperationException) {return null;}
                 if(body.IndexOf("secondary rate limit",StringComparison.OrdinalIgnoreCase)<0) {
                     if(body.IndexOf("API rate limit exceeded",StringComparison.OrdinalIgnoreCase)<0)return null;
@@ -60,7 +60,6 @@ namespace Tappo {
     }
 
     internal sealed class GitHubReleases {
-        internal const string ByTag="https://api.github.com/repos/kano0222/WuwaTappo-helper/releases/tags/v";
         internal const string LimitFile="github-release-limit.json";
         const string MediaType="application/vnd.github+json";
         static readonly TimeSpan Reuse=TimeSpan.FromSeconds(2);
@@ -116,23 +115,6 @@ namespace Tappo {
             Task<ReleaseInfo> request;
             lock(sync) request=RecentLatest(clock())??(latest=FetchLatest(token));
             return Updates.Parse(await request.ConfigureAwait(false),Updates.DisplayVersion);
-        }
-        internal async Task<ReleaseNote> CheckNotes(string version,CancellationToken token) {
-            if(!ReleaseNotes.Valid(version))throw new ArgumentException("Invalid release version.");
-            token.ThrowIfCancellationRequested();
-            Task<ReleaseInfo> duringUpdate;
-            lock(sync) duringUpdate=RecentLatest(clock());
-            if(duringUpdate!=null) {
-                try {
-                    var release=await duringUpdate.ConfigureAwait(false);
-                    if(release!=null&&!release.prerelease&&release.tag_name=="v"+version)
-                        return ReleaseNotesFeed.Parse(release,version);
-                } catch(GitHubRateLimitException) {throw;}
-                catch(HttpRequestException) { }
-                catch(InvalidOperationException) { }
-                catch(ArgumentException) { }
-            }
-            return ReleaseNotesFeed.Parse(await Fetch(ByTag+version,token).ConfigureAwait(false),version);
         }
     }
 }

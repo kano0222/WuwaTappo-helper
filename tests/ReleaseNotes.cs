@@ -53,7 +53,7 @@ namespace Tappo {
             Check(ReleaseNotes.Select(beta,"0.2.3",null,"0.2.3-beta.1").Single().version=="0.2.3","beta to stable update ignored");
             Check(ReleaseNotes.Select(beta,"0.2.3","0.2.0","0.2.2").Single().version=="0.2.3","stable upgrade showed a beta or pre-upgrade history");
             Check(ReleaseNotes.Select(beta,"0.2.3-beta.1",null,"0.2.2").Single().version=="0.2.3-beta.1","beta upgrade filtered out the target beta");
-            var embedded=Json.Decode<ReleaseNote[]>(Resources.Text("ReleaseNotes.json"));
+            var embedded=ReleaseNotesFeed.Embedded;
             Check(embedded.Length>0&&embedded.Any(n=>n.version=="0.2.2"&&n.body.Contains("安全余量")),"embedded changelog missing release content");
             var currentBeta=embedded.Single(n=>n.version=="0.3.3-beta.1");
             Check(currentBeta.body.Contains("### 活动与收获")&&currentBeta.body.Contains("30 条活动和 20 条收获")&&
@@ -123,8 +123,8 @@ namespace Tappo {
                     var previous=embedded.FirstOrDefault(n=>ReleaseNotes.Compare(n.version,Updates.BuildVersion)<0);
                     if(previous!=null)upgrade.Write("release-notes-read.json",new ReleaseNotesRead {version=previous.version});
                     using(var panel=new Panel(upgrade)) {
-                        var pending=new TaskCompletionSource<ReleaseNote>();
-                        panel.ReleaseNotesCheck=(version,token)=>pending.Task;
+                        var pending=new TaskCompletionSource<string>();
+                        panel.ReleaseNotesCheck=token=>pending.Task;
                         panel.AutoShowReleaseNotes=true;panel.Window.Show();
                         PumpNotes(panel.Window,()=>panel.ReleaseNotesWindow!=null);
                         var dialog=panel.ReleaseNotesWindow;
@@ -132,8 +132,7 @@ namespace Tappo {
                         Check(dialog!=null&&dialog.IsVisible&&ReferenceEquals(dialog.Owner,panel.Window)&&IsWindowVisible(ownerHandle),
                             "release startup did not keep the owner and embedded notes visible");
                         Check(((Button)dialog.FindName("ExpandHistoryButton")).Visibility==Visibility.Collapsed,"startup notice offered manual history");
-                        var revision=new ReleaseNote {version=Updates.BuildVersion,body="### 启动说明已同步"};
-                        pending.SetResult(revision);
+                        pending.SetResult(Section(Updates.BuildVersion,"### 启动说明已同步"));
                         var entries=(StackPanel)dialog.FindName("Entries");
                         PumpNotes(dialog,()=>entries.Children.Count==1&&((TextBlock)entries.Children[0]).Text=="启动说明已同步");
                         Check(entries.Children.Count==1&&((TextBlock)entries.Children[0]).Text=="启动说明已同步"&&
@@ -147,13 +146,13 @@ namespace Tappo {
                         Check(panel.ReleaseNotesWindow==null&&panel.Window.IsVisible&&IsWindowVisible(ownerHandle)&&
                             upgrade.Read<ReleaseNotesRead>("release-notes-read.json").version==Updates.BuildVersion,
                             "startup dismissal hid the owner or failed to save the read version");
-                        var manualVersion="";
+                        var manualRequests=0;
                         panel.ReadClock=()=>RuntimeStore.Now+5000;
-                        panel.ReleaseNotesCheck=(version,token)=>{manualVersion=version;return Task.FromResult<ReleaseNote>(null);};
+                        panel.ReleaseNotesCheck=token=>{manualRequests++;return Task.FromResult<string>(null);};
                         var notesButton=panel.E<Button>("ReleaseNotesButton");
                         notesButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         Check(notesButton.Visibility==Visibility.Visible&&panel.ReleaseNotesWindow!=null&&
-                            panel.ReleaseNotesWindow.Title=="更新内容"&&manualVersion==Updates.BuildVersion,
+                            panel.ReleaseNotesWindow.Title=="更新内容"&&manualRequests==1,
                             "About did not reopen or refresh the current release notes");
                         dialog=panel.ReleaseNotesWindow;
                         dialogWasForeground=GetForegroundWindow()==new WindowInteropHelper(dialog).Handle;
@@ -184,71 +183,77 @@ namespace Tappo {
                 return checks;
             } finally {Directory.Delete(root,true);}
         }
-        static FeedResponse Response(string version,string body) {
-            return new FeedResponse(HttpStatusCode.OK,Json.Encode(new {
-                tag_name="v"+version,html_url=Updates.ReleasesUrl+"/tag/v"+version,body
-            }));
+        static string Section(string version,string body) {
+            return "## ["+version+"] - 2026-01-01\n\n"+body+"\n";
         }
         static void RemoteFeed(RuntimeStore store) {
             const string current="0.2.3";
             const string beta="0.2.3-beta.1";
+            const string future="0.2.4";
             var source=new ReleaseNotesFeed(store);
             var fallback=Notes.Single(item=>item.version==current);
-            var remote=Response(current,"### 分类\r\n- 改进说明\r\n<!-- internal -->\r\n"+
-                "<!-- release-only -->\r\n### 下载说明\r\n<!-- /release-only -->\r\n<!-- en\n### Category\n- Improved notes\n-->");
-            var pending=new TaskCompletionSource<ReleaseNote>();
+            var markdown=Section(current,"### 分类\r\n- 改进说明\r\n<!-- internal -->\r\n"+
+                "<!-- release-only -->\r\n### 下载说明\r\n<!-- /release-only -->\r\n<!-- en\n### Category\n- Improved notes\n-->")+
+                Section(beta,"- 测试版说明")+Section("0.2.2","- 修订历史")+Section(future,"- 未来版本");
+            var remote=new FeedResponse(HttpStatusCode.OK,markdown);
+            var pending=new TaskCompletionSource<string>();
             var requests=0;
-            Func<string,CancellationToken,Task<ReleaseNote>> wait=(version,token)=>{requests++;return pending.Task;};
+            Func<CancellationToken,Task<string>> wait=token=>{requests++;return pending.Task;};
             var first=source.Refresh(current,wait,10000,CancellationToken.None);
             Check(ReferenceEquals(first,source.Refresh(current,wait,12001,CancellationToken.None))&&requests==1&&
                 ReferenceEquals(source.WithCache(fallback),fallback),"in-flight request duplicated or displaced the embedded fallback");
-            pending.SetResult(ReleaseNotesFeed.Check(remote,current,CancellationToken.None).GetAwaiter().GetResult());
-            var note=first.GetAwaiter().GetResult();
-            Check(remote.url.AbsoluteUri.EndsWith("/releases/tags/v0.2.3",StringComparison.Ordinal)&&
-                note.body=="### 分类\n- 改进说明"&&note.bodyEn=="### Category\n- Improved notes",
-                "tag endpoint, language extraction or release-only filtering failed");
+            pending.SetResult(ReleaseNotesFeed.Check(remote,CancellationToken.None).GetAwaiter().GetResult());
+            var notes=first.GetAwaiter().GetResult();
+            var note=notes[current];
+            Check(remote.url.AbsoluteUri==ReleaseNotesFeed.Url&&note.body=="### 分类\n- 改进说明"&&note.bodyEn=="### Category\n- Improved notes",
+                "raw endpoint, language extraction or release-only filtering failed");
             Check(ReferenceEquals(first,source.Refresh(current,wait,11000,CancellationToken.None))&&requests==1,
-                "rapid reopening issued a duplicate release request");
+                "rapid reopening issued a duplicate changelog request");
 
-            Func<string,CancellationToken,Task<ReleaseNote>> readBeta=(version,token)=>ReleaseNotesFeed.Check(Response(beta,"- 测试版说明"),version,token);
-            var betaNote=source.Refresh(beta,readBeta,12000,CancellationToken.None).GetAwaiter().GetResult();
             var reopened=new ReleaseNotesFeed(store);
-            Check(reopened.WithCache(fallback).body==note.body&&reopened.WithCache(betaNote).body=="- 测试版说明"&&
-                ReferenceEquals(reopened.WithCache(Notes[0]),Notes[0]),"stable, beta or uncached versions shared a cache entry");
+            Check(reopened.WithCache(fallback).body==note.body&&reopened.WithCache(notes[beta]).body=="- 测试版说明"&&
+                reopened.WithCache(Notes[2]).body=="- 修订历史"&&ReferenceEquals(reopened.WithCache(Notes[0]),Notes[0])&&
+                !store.Exists("release-notes-cache-"+future+".json"),"single changelog did not update the bounded history cache");
 
+            var revisions=ReleaseNotesFeed.Parse(Section(current,"<!-- release-only -->\n- 应用内隐藏\n<!-- /release-only -->")+
+                Section(beta,"- malformed\n<!-- en\n- missing close")+Section("0.2.2","- Valid history"));
+            Check(!revisions.ContainsKey(current)&&!revisions.ContainsKey(beta)&&revisions.ContainsKey("0.2.2"),
+                "empty or malformed sections displaced valid changelog history");
             var invalid=new[]{
-                new FeedResponse(HttpStatusCode.NotFound,"{}"),
-                Response(current,"<!-- release-only -->\n- 不在应用内展示\n<!-- /release-only -->"),
-                Response(current,"- malformed\n<!-- en\n- missing close"),
-                Response(beta,"- wrong version")
+                new FeedResponse(HttpStatusCode.NotFound,""),
+                new FeedResponse(HttpStatusCode.OK,Section(current,"- First")+Section(current,"- Duplicate"))
             };
             for(int i=0;i<invalid.Length;i++) {
                 var handler=invalid[i];
-                var failed=source.Refresh(current,(version,token)=>ReleaseNotesFeed.Check(handler,version,token),
+                var failed=source.Refresh(current,token=>ReleaseNotesFeed.Check(handler,token),
                     15000+i*3000,CancellationToken.None).GetAwaiter().GetResult();
-                Check(failed==null&&reopened.WithCache(fallback).body==note.body,"failed or mismatched release replaced the cache");
+                Check(failed==null&&reopened.WithCache(fallback).body==note.body,"failed changelog replaced the cache");
             }
-            var offline=source.Refresh(current,(version,token)=>{throw new HttpRequestException("offline");},29000,CancellationToken.None);
+            var offline=reopened.Refresh(current,token=>{throw new HttpRequestException("offline");},29000,CancellationToken.None);
             Check(offline.GetAwaiter().GetResult()==null&&reopened.WithCache(fallback).body==note.body&&
-                source.Refresh(current+".1-dev",wait,29000,CancellationToken.None).GetAwaiter().GetResult()==null&&requests==1,
+                reopened.Refresh(current+".1-dev",wait,29000,CancellationToken.None).GetAwaiter().GetResult()==null&&requests==1,
                 "offline or development request changed the fallback");
         }
         static void RemoteWindow(RuntimeStore store) {
             long now=10000;
-            var history=Notes.Concat(new[]{new ReleaseNote {version="0.2.2-beta.1",body="- Beta"}}).ToArray();
+            var history=Notes.Concat(new[]{new ReleaseNote {version="0.2.2-beta.1",body="- Beta"},
+                new ReleaseNote {version="0.2.4",body="- Future"}}).ToArray();
             store.Write("release-notes-cache-0.2.1.json",new ReleaseNote {version="0.2.1",body="### 历史缓存",bodyEn="### Cached history"});
             using(var panel=new Panel(store,preview:true)) {
                 panel.ReadClock=()=>now;
                 panel.Window.Show();
-                var response=new TaskCompletionSource<ReleaseNote>();
+                var response=new TaskCompletionSource<string>();
                 int requests=0;
-                panel.ReleaseNotesCheck=(version,token)=>{Check(version=="0.2.3","expanded history triggered a request for an older version");requests++;return response.Task;};
+                panel.ReleaseNotesCheck=token=>{requests++;return response.Task;};
                 panel.ShowReleaseNotes("0.2.3",history);
                 var window=panel.ReleaseNotesWindow;
                 var entries=(StackPanel)window.FindName("Entries");
                 Check(requests==1&&entries.Children.Count==2&&!store.Exists("release-notes-read.json"),
                     "pending request blocked initial display or marked notes read");
-                var remote=new ReleaseNote {version="0.2.3",body="### 远程修订",bodyEn="### Remote revision"};
+                var remote=Section("0.2.3","### 远程修订\n<!-- en\n### Remote revision\n-->")+
+                    Section("0.2.1","### 历史更新\n<!-- en\n### Revised history\n-->")+
+                    Section("0.2.0","### 更早的更新\n<!-- en\n### Older revision\n-->")+
+                    Section("0.2.4","### Future revision");
                 response.SetResult(remote);
                 PumpNotes(window,()=>entries.Children.Count==1);
                 Check(ReferenceEquals(window,panel.ReleaseNotesWindow)&&((TextBlock)entries.Children[0]).Text=="远程修订"&&
@@ -257,14 +262,15 @@ namespace Tappo {
                 Check(((TextBlock)entries.Children[0]).Text=="Remote revision","language switch used stale embedded content");
                 panel.ShowReleaseNotes("0.2.3",Notes,manual:true);
                 Check(window.Title=="Release notes"&&((TextBlock)entries.Children[0]).Text=="v0.2.3"&&((TextBlock)entries.Children[1]).Text=="Remote revision"&&
-                    entries.Children.OfType<TextBlock>().Select(row=>row.Text).Intersect(new[]{"v0.2.1","Cached history"}).Count()==2,
+                    entries.Children.OfType<TextBlock>().Select(row=>row.Text).Intersect(new[]{"v0.2.1","Revised history"}).Count()==2,
                     "manual review did not expand the open startup window or lost the current remote text");
                 var expand=(Button)window.FindName("ExpandHistoryButton");
                 Func<IEnumerable<string>> headings=()=>entries.Children.OfType<TextBlock>().Select(row=>row.Text).Where(label=>label.StartsWith("v0."));
                 Check(expand.IsVisible&&headings().SequenceEqual(new[]{"v0.2.3","v0.2.2","v0.2.1"}),"manual review did not start with three stable releases");
                 expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(!expand.IsVisible&&headings().SequenceEqual(new[]{"v0.2.3","v0.2.2","v0.2.2-beta.1","v0.2.1","v0.2.0"})&&requests==1,
-                    "expansion did not reveal local history or issued a network request");
+                Check(!expand.IsVisible&&headings().SequenceEqual(new[]{"v0.2.3","v0.2.2","v0.2.2-beta.1","v0.2.1","v0.2.0"})&&
+                    entries.Children.OfType<TextBlock>().Any(row=>row.Text=="Older revision")&&requests==1,
+                    "expansion missed synchronized history, showed a newer version or issued a network request");
                 var englishRow=entries.Children[1];
                 panel.ShowReleaseNotes("0.2.3",Notes,manual:true);
                 PumpNotes(window);
@@ -274,36 +280,36 @@ namespace Tappo {
                 panel.ShowReleaseNotes("0.2.3",Notes);
                 Check(panel.ReleaseNotesWindow==null&&requests==1,"an already read revision auto-opened or queried GitHub");
                 now+=3000;
-                response=new TaskCompletionSource<ReleaseNote>();
+                response=new TaskCompletionSource<string>();
                 panel.ShowReleaseNotes("0.2.3",Notes,manual:true);
                 window=panel.ReleaseNotesWindow;
                 entries=(StackPanel)window.FindName("Entries");
                 Check(requests==2&&window.Title=="Release notes"&&((TextBlock)entries.Children[1]).Text=="Remote revision","manual reopen did not display the cache and refresh");
                 Check(((Button)window.FindName("ExpandHistoryButton")).IsVisible&&headings().Count()==3,"a new manual window did not reset to three versions");
-                response.SetResult(new ReleaseNote {version="0.2.3",body="### 再次修订",bodyEn="### Revised again"});
+                response.SetResult(Section("0.2.3","### 再次修订\n<!-- en\n### Revised again\n-->"));
                 PumpNotes(window,()=>((TextBlock)entries.Children[1]).Text=="Revised again");
                 Check(((TextBlock)entries.Children[1]).Text=="Revised again"&&
                     store.Read<ReleaseNotesRead>("release-notes-read.json").version=="0.2.3","manual refresh did not apply or changed the read version");
                 window.Close();
                 now+=3000;
-                response=new TaskCompletionSource<ReleaseNote>();
+                response=new TaskCompletionSource<string>();
                 panel.ShowReleaseNotes("0.2.3",Notes,manual:true);
                 panel.ReleaseNotesWindow.Close();
                 response.SetResult(remote);
                 var feed=new ReleaseNotesFeed(store);
-                PumpNotes(panel.Window,()=>feed.WithCache(Notes.Last()).body==remote.body);
-                Check(panel.ReleaseNotesWindow==null&&feed.WithCache(Notes.Last()).body==remote.body,
+                PumpNotes(panel.Window,()=>feed.WithCache(Notes.Last()).body=="### 远程修订");
+                Check(panel.ReleaseNotesWindow==null&&feed.WithCache(Notes.Last()).body=="### 远程修订",
                     "a late remote response reopened the dismissed window or failed to refresh its cache");
                 now+=3000;
-                var limit=new GitHubRateLimitException(new GitHubLimitState {retryAt=DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeMilliseconds()});
-                panel.ReleaseNotesCheck=(version,token)=>Task.FromException<ReleaseNote>(limit);
+                panel.ReleaseNotesCheck=token=>Task.FromException<string>(new HttpRequestException("offline"));
                 panel.ShowReleaseNotes("0.2.3",Notes,manual:true);
                 window=panel.ReleaseNotesWindow;
-                var status=(TextBlock)window.FindName("RemoteStatus");
-                PumpNotes(window,()=>status.IsVisible);
-                Check(status.IsVisible&&status.Text.Contains("rate-limited requests")&&
-                    ((TextBlock)((StackPanel)window.FindName("Entries")).Children[1]).Text=="Remote revision",
-                    "rate limit did not explain the retry time or displaced cached notes");
+                entries=(StackPanel)window.FindName("Entries");
+                PumpNotes(window);
+                Check(((TextBlock)entries.Children[1]).Text=="Remote revision"&&
+                    entries.Children.OfType<TextBlock>().Any(row=>row.Text=="Revised history")&&
+                    entries.Children.OfType<DockPanel>().Any(row=>((TextBlock)row.Children[1]).Text=="自动领取增加安全余量。"),
+                    "offline reopen did not preserve cached and embedded notes");
                 window.Close();
                 panel.ReleaseNotesCheck=null;
                 panel.ShowReleaseNotes("0.2.2",Notes,manual:true);

@@ -220,7 +220,7 @@ namespace Tappo {
         public Func<Status> ReadStatus; public Action<string> DispatchOverride;
         internal Func<bool> ConfirmReset;
         internal bool AutoShowReleaseNotes;
-        internal Func<string,CancellationToken,Task<ReleaseNote>> ReleaseNotesCheck;
+        internal Func<CancellationToken,Task<string>> ReleaseNotesCheck;
         internal Func<CancellationToken,Task<UpdateInfo>> UpdateCheck;
         internal Func<UpdateInfo,Action<int>,CancellationToken,Task<string>> UpdateDownload=(info,progress,token)=>UpdateInstaller.Download(info,AppDomain.CurrentDomain.BaseDirectory,progress,token);
         internal Action<string> InstallUpdate=UpdateInstaller.Launch;
@@ -241,7 +241,7 @@ namespace Tappo {
             releaseNotesFeed=new ReleaseNotesFeed(install);
             var releases=new GitHubReleases(install);
             UpdateCheck=releases.CheckUpdate;
-            if(!preview)ReleaseNotesCheck=releases.CheckNotes;
+            if(!preview)ReleaseNotesCheck=ReleaseNotesFeed.Check;
             verifyIdentity=!preview;
             active=GetView(initialStore);
             appearance=AppearanceSettings.Read(install);
@@ -1737,7 +1737,7 @@ namespace Tappo {
             }
             try {
                 releaseNotes=ReleaseNotes.Open(install.Root,version??Updates.BuildVersion,
-                    entries??Json.Decode<ReleaseNote[]>(Resources.Text("ReleaseNotes.json")),manual);
+                    entries??ReleaseNotesFeed.Embedded,manual);
                 if(releaseNotes==null)return;
                 releaseNotesDialog=new ReleaseNotesDialog(Window,releaseNotes.Version,releaseNotes.Entries.Select(releaseNotesFeed.WithCache).ToArray(),manual);
                 releaseNotesDialog.Window.Closing+=(s,e)=>{
@@ -1759,15 +1759,12 @@ namespace Tappo {
             }
         }
         async void RefreshReleaseNotes(string version,ReleaseNotesDialog dialog) {
-            ReleaseNote note=null;
-            string status=null;
-            try {note=await releaseNotesFeed.Refresh(version,ReleaseNotesCheck,ReadClock(),remoteCancellation.Token).ConfigureAwait(false);}
-            catch(GitHubRateLimitException error) {status=error.Message;}
+            var notes=await releaseNotesFeed.Refresh(version,ReleaseNotesCheck,ReadClock(),remoteCancellation.Token).ConfigureAwait(false);
+            if(notes==null)return;
             try {
                 await dialog.Window.Dispatcher.InvokeAsync(()=>{
                     if(disposed||!ReferenceEquals(releaseNotesDialog,dialog))return;
-                    dialog.SetRemoteStatus(status);
-                    if(note!=null)dialog.Update(note);
+                    dialog.Update(notes);
                 }).Task.ConfigureAwait(false);
             } catch(OperationCanceledException) { } // The dispatcher can shut down after the request completes.
         }

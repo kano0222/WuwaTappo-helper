@@ -23,6 +23,7 @@ namespace Tappo {
                     Resources.Text("bridge.cooldown-scope-105.js");Resources.Text("bridge.cooldown-scope-106.js");
                     Resources.Text("bridge.synthesis-probe.js");
                     Resources.Text("bridge.synthesis-session.js");Resources.Text("bridge.synthesis-send.js");
+                    if(ReleaseNotesFeed.Embedded.Length==0)return 1;
                     using(var icon=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("helper.ico")) if(icon==null) return 1;
                     return 0;
                 } catch {return 1;}
