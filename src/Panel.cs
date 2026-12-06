@@ -1029,22 +1029,24 @@ namespace Tappo {
         void Text(string name,string text) { E<TextBlock>(name).Text=UiText.Display(text); }
         bool navigationOpen;
         void LayoutNavigation(double width) {
-            bool full=width>=940, icons=width>=775;
+            bool full=width>=940;
             if(full)navigationOpen=false;
             var sidebar=E<Border>("Sidebar");
             var expanded=full||navigationOpen;
-            E<ColumnDefinition>("NavigationColumn").Width=new GridLength(full?152:icons?56:0);
+            E<ColumnDefinition>("NavigationColumn").Width=new GridLength(full?152:56);
             E<Button>("NavigationMenu").Visibility=full?Visibility.Collapsed:Visibility.Visible;
             Grid.SetColumnSpan(sidebar,navigationOpen?2:1);
             sidebar.Width=expanded?152:56;
-            sidebar.Visibility=expanded||icons?Visibility.Visible:Visibility.Collapsed;
-            E<Grid>("SidebarContent").Margin=new Thickness(expanded?12:7,16,expanded?12:7,15);
+            // Compensate for the sidebar's right-only border in the icon rail.
+            var borderOffset=sidebar.BorderThickness.Right;
+            E<Grid>("SidebarContent").Margin=expanded?new Thickness(12,16,12,15):new Thickness(7+borderOffset,16,7-borderOffset,15);
             foreach(ListBoxItem item in E<ListBox>("Navigation").Items) {
                 var children=((StackPanel)item.Content).Children;
                 var label=children.OfType<TextBlock>().First();
                 label.Visibility=expanded?Visibility.Visible:Visibility.Collapsed;
                 ((FrameworkElement)children[0]).Margin=new Thickness(0,0,expanded?9:0,0);
-                item.Padding=expanded?new Thickness(10,0,10,0):new Thickness(9,0,0,0);
+                item.Padding=expanded?new Thickness(10,0,10,0):new Thickness(0);
+                item.HorizontalContentAlignment=expanded?HorizontalAlignment.Stretch:HorizontalAlignment.Center;
                 AutomationProperties.SetName(item,label.Text);
                 item.ToolTip=expanded?null:label.Text;
             }

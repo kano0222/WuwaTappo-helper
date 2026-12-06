@@ -465,7 +465,7 @@ namespace Tappo {
                 // Measure design sizes before a native window applies the system work-area constraints.
                 reopened.E<ComboBox>("ThemeSelect").SelectedIndex=3;
                 CheckHarvestSearchLayout(reopened,output,960,780,0,152,"expanded");
-                CheckHarvestSearchLayout(reopened,output,760,560,1,0,"minimum");
+                CheckHarvestSearchLayout(reopened,output,760,560,1,56,"minimum");
                 CheckHarvestSearchLayout(reopened,output,820,620,1,56,"collapsed");
             }
             var oldAppearance=AppearanceSettings.Read(primary);
@@ -944,15 +944,41 @@ namespace Tappo {
             Check(parameter.ActualWidth<=156+pixel&&activity.ActualWidth>defaultActivityWidth+150&&
                 Math.Abs(statisticsWidth-activity.ActualWidth)<=pixel,
                 "wide right cards do not share their width or input stretched: "+parameter.ActualWidth+", "+statisticsWidth+", "+activity.ActualWidth);
-            panel.Render(Path.Combine(output,"scroll-short.png"),720,430);
-            Check(panel.E<Border>("Sidebar").Visibility==Visibility.Collapsed,"narrow layout did not hide the sidebar");
-            panel.E<Button>("NavigationMenu").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check(panel.E<ListBoxItem>("GlobalSettingsNav").ToolTip==null&&panel.E<Border>("Sidebar").Width==152,"narrow menu cannot open the full sidebar");
+            panel.Render(Path.Combine(output,"scroll-minimum.png"),760,560);
+            var sidebar=panel.E<Border>("Sidebar");
+            var navigationMenu=panel.E<Button>("NavigationMenu");
+            var settings=panel.E<ListBoxItem>("GlobalSettingsNav");
+            Check(sidebar.Visibility==Visibility.Visible&&sidebar.Width==56&&(string)settings.ToolTip=="全局设置",
+                "minimum layout did not retain the collapsed sidebar and its tooltip");
+            foreach(ListBoxItem item in panel.E<ListBox>("Navigation").Items) {
+                var background=(Border)item.Template.FindName("NavSurface",item);
+                var icon=(FrameworkElement)((StackPanel)item.Content).Children[0];
+                var center=sidebar.ActualWidth/2;
+                var backgroundCenter=background.TranslatePoint(new Point(background.ActualWidth/2,0),sidebar).X;
+                var iconCenter=icon.TranslatePoint(new Point(icon.ActualWidth/2,0),sidebar).X;
+                Check(Math.Abs(backgroundCenter-center)<=pixel/2+0.01&&Math.Abs(iconCenter-backgroundCenter)<=pixel/2+0.01,
+                    "collapsed navigation background or icon was not horizontally centered: "+item.Tag);
+            }
+            navigationMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(settings.ToolTip==null&&sidebar.Width==152,"minimum layout cannot open the full sidebar");
+            navigationMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(sidebar.Width==56,"minimum layout cannot collapse the sidebar manually");
+            navigationMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var navigation=panel.E<ListBox>("Navigation");
-            panel.E<ListBoxItem>("GlobalSettingsNav").IsSelected=true;
-            Check(panel.E<Border>("Sidebar").Visibility==Visibility.Collapsed&&panel.E<Grid>("GlobalSettingsPage").Visibility==Visibility.Visible,"narrow sidebar cannot open global settings");
+            settings.IsSelected=true;
+            Check(sidebar.Visibility==Visibility.Visible&&sidebar.Width==56&&panel.E<Grid>("GlobalSettingsPage").Visibility==Visibility.Visible,
+                "selecting a page did not close the expanded sidebar overlay");
             panel.Render(Path.Combine(output,"global-settings-icons.png"),820,560);
             Check((string)panel.E<ListBoxItem>("GlobalSettingsNav").ToolTip=="全局设置","collapsed global settings icon has no label");
+            var language=panel.E<ComboBox>("LanguageSelect");
+            var previousLanguage=language.SelectedIndex;
+            language.SelectedIndex=1;
+            navigation.SelectedValue="SettingsPage";
+            panel.Render(Path.Combine(output,"settings-minimum-en.png"),760,560);
+            var description=panel.E<TextBlock>("AutoUpgradeSynthesisDescription");
+            Check(description.ActualWidth>450&&!Panel.IsTextClipped(description),
+                "pet settings collapsed after changing language at the minimum width");
+            language.SelectedIndex=previousLanguage;
             panel.Render(Path.Combine(output,"scroll-short.png"),720,430);
             navigation.SelectedValue="Overview";surface.UpdateLayout();
             double titleTop=title.TranslatePoint(new Point(),surface).Y;
@@ -961,6 +987,24 @@ namespace Tappo {
             Check(viewport.VerticalOffset>0&&title.TranslatePoint(new Point(),surface).Y==titleTop,"scroll fallback moved the window controls");
             panel.Render(Path.Combine(output,"scroll-restored.png"));
             Check(viewport.ScrollableHeight==0&&viewport.VerticalOffset==0,"default size did not restore the whole overview");
+            navigation.SelectedValue="GlobalSettingsPage";
+            var settingsScroll=panel.E<ScrollViewer>("GlobalSettingsScroll");
+            var cards=panel.E<StackPanel>("GlobalSettingsColumn");
+            panel.Render(Path.Combine(output,"settings-scrollbar-hidden.png"),1380,780);
+            var cardsWidth=cards.ActualWidth;
+            var cardsX=cards.TranslatePoint(new Point(),surface).X;
+            settingsScroll.VerticalScrollBarVisibility=ScrollBarVisibility.Visible;
+            try {
+                panel.Render(Path.Combine(output,"settings-scrollbar-visible.png"),1380,780);
+                var rail=(FrameworkElement)settingsScroll.Template.FindName("PART_VerticalScrollBar",settingsScroll);
+                var right=rail.TranslatePoint(new Point(rail.ActualWidth,0),surface).X;
+                Check(settingsScroll.ActualWidth>cards.ActualWidth+200&&Math.Abs(surface.ActualWidth-right-18)<=1&&
+                    Math.Abs(cards.ActualWidth-cardsWidth)<=pixel&&Math.Abs(cards.TranslatePoint(new Point(),surface).X-cardsX)<=pixel,
+                    "settings scrollbar did not stay at the viewport edge or moved the cards");
+            } finally {
+                settingsScroll.ClearValue(ScrollViewer.VerticalScrollBarVisibilityProperty);
+                navigation.SelectedValue="Overview";
+            }
         }
         static int HitTest(Window window,Point point) {
             const int wmNcHitTest=0x0084;

@@ -670,12 +670,13 @@
         <Setter Property="Margin" Value="0,0,0,5"/>
         <Setter Property="Foreground" Value="#5F5549"/>
         <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         <Setter Property="Template">
           <Setter.Value>
             <ControlTemplate TargetType="ListBoxItem">
               <Grid>
               <Border x:Name="NavSurface" Background="Transparent" CornerRadius="9" BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
-                <ContentPresenter VerticalAlignment="Center"/>
+                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
               </Border>
               <Border x:Name="TabFocusRing" Style="{StaticResource ButtonTabFocusRing}"/>
               </Grid>
@@ -1009,10 +1010,7 @@
           <Grid Grid.Row="2">
             <Grid.Resources>
               <Style x:Key="SettingsScroll" TargetType="ScrollViewer" BasedOn="{StaticResource RecordScroll}">
-                <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Grid}}"/>
-                <Setter Property="MaxWidth" Value="720"/>
-                <Setter Property="HorizontalAlignment" Value="Left"/>
-                <!-- Keep card widths equal when only one page needs the 8 DIP scrollbar. -->
+                <!-- Reserve the same 8 DIP at the viewport edge when the scrollbar is hidden. -->
                 <Setter Property="Padding" Value="0,0,8,0"/>
                 <Style.Triggers>
                   <Trigger Property="ComputedVerticalScrollBarVisibility" Value="Visible">
@@ -1502,6 +1500,8 @@
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
             <TextBlock Text="桌宠设置" Style="{StaticResource SettingsHeading}"/>
             <ScrollViewer Grid.Row="1" Style="{StaticResource SettingsScroll}" Focusable="False">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="712"/></Grid.ColumnDefinitions>
               <app:FrostedBorder Style="{StaticResource SettingsCard}" VerticalAlignment="Top">
                 <StackPanel>
                   <StackPanel Margin="0,0,0,10">
@@ -1538,6 +1538,7 @@
                   </DockPanel>
                 </StackPanel>
               </app:FrostedBorder>
+              </Grid>
             </ScrollViewer>
           </Grid>
           <Grid x:Name="GlobalSettingsPage" Margin="0,13,0,0" Visibility="Collapsed">
@@ -1590,6 +1591,8 @@
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
             <TextBlock Text="全局设置" Style="{StaticResource SettingsHeading}"/>
             <ScrollViewer x:Name="GlobalSettingsScroll" Grid.Row="1" Style="{StaticResource SettingsScroll}">
+              <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="712"/></Grid.ColumnDefinitions>
              <StackPanel x:Name="GlobalSettingsColumn">
               <app:FrostedBorder x:Name="AnnouncementsCard" Visibility="Collapsed" Style="{StaticResource SettingsCard}" Margin="0,0,0,8">
                 <StackPanel>
@@ -1742,6 +1745,7 @@
                 </StackPanel>
               </app:FrostedBorder>
             </StackPanel>
+              </Grid>
             </ScrollViewer>
           </Grid>
           </Grid>
