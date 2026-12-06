@@ -43,7 +43,13 @@ if (-not $OutputDirectory) {
 [void][IO.Directory]::CreateDirectory($OutputDirectory)
 $displayVersion=if ($releaseBuild) { $buildVersion+$versionSuffix } else { $buildVersion+'-dev' }
 $versionSource=Join-Path $OutputDirectory 'Version.cs'
-[IO.File]::WriteAllText($versionSource,('[assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")][assembly:System.Reflection.AssemblyVersion("'+$assemblyVersion+'")][assembly:System.Reflection.AssemblyInformationalVersion("'+$displayVersion+'")]'))
+[IO.File]::WriteAllLines($versionSource,@(
+    '[assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]'
+    '[assembly:System.Reflection.AssemblyTitle("Wuwa Tappo Helper")]'
+    '[assembly:System.Reflection.AssemblyProduct("Wuwa Tappo Helper")]'
+    ('[assembly:System.Reflection.AssemblyVersion("'+$assemblyVersion+'")]')
+    ('[assembly:System.Reflection.AssemblyInformationalVersion("'+$displayVersion+'")]')
+))
 $sources+=$versionSource
 # JSON models are populated by JavaScriptSerializer rather than C# assignments.
 $arguments=@('/nologo','/target:winexe','/platform:x64','/optimize+','/warn:4','/nowarn:0649','/main:Tappo.Program',('/out:'+(Join-Path $OutputDirectory 'WuwaTappoHelper.exe')),('/win32icon:'+(Join-Path $root 'assets\helper.ico')),('/win32manifest:'+(Join-Path $root 'src\app.manifest')))
