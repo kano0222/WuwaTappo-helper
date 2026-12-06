@@ -174,6 +174,19 @@ namespace Tappo {
                     ((Button)window.FindName("CloseButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Check(panel.ReleaseNotesWindow==null&&panel.Window.IsVisible&&
                         fresh.Read<ReleaseNotesRead>("release-notes-read.json").version==currentBeta.version,"top close did not preserve dismissal");
+
+                    panel.ShowReleaseNotes("0.3.3-beta.2",embedded,manual:true);
+                    window=panel.ReleaseNotesWindow;
+                    var entries=(StackPanel)window.FindName("Entries");
+                    Func<IEnumerable<string>> versions=()=>entries.Children.OfType<TextBlock>().Select(item=>item.Text)
+                        .Where(label=>label.StartsWith("v0.",StringComparison.Ordinal));
+                    var expand=(Button)window.FindName("ExpandHistoryButton");
+                    Check(versions().SequenceEqual(new[]{"v0.3.3-beta.2","v0.3.2","v0.3.1"})&&expand.IsVisible,
+                        "manual Beta notes did not put the current Beta before the two latest stable versions");
+                    expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(versions().Take(4).SequenceEqual(new[]{"v0.3.3-beta.2","v0.3.3-beta.1","v0.3.2","v0.3.1"})&&!expand.IsVisible,
+                        "expanded Beta notes omitted eligible history or showed a newer stable version");
+                    window.Close();
                 }
                 using(var panel=new Panel(new RuntimeStore(Path.Combine(root,"preview")),preview:true)) {
                     panel.Window.WindowStartupLocation=WindowStartupLocation.Manual;panel.Window.Left=-10000;panel.Window.Top=-10000;

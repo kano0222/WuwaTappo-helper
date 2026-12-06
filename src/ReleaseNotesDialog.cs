@@ -102,7 +102,8 @@ namespace Tappo {
         }
         void RenderNotes() {
             Window.Title=((TextBlock)Window.FindName("Heading")).Text=manual?UiText.Get("更新内容"):UiText.Format("v{0} 更新内容",version);
-            var visible=manual&&!historyExpanded?notes.Where(note=>!note.version.Contains("-beta.")).Take(3).ToArray():notes;
+            var visible=manual&&!historyExpanded?
+                notes.Where(note=>note.version==version||!note.version.Contains("-beta.")).Take(3).ToArray():notes;
             ((Button)Window.FindName("ExpandHistoryButton")).Visibility=visible.Length<notes.Length?Visibility.Visible:Visibility.Collapsed;
             RenderEntries((StackPanel)Window.FindName("Entries"),manual?null:version,visible,English);
         }
