@@ -1,5 +1,44 @@
 # 更新日志
 
+## [0.3.3] - 2026-12-06
+
+### 面板与外观
+
+- 在同一个窗口管理最多两个桌宠，分别保留运行状态、设置和收获记录。可在顶部切换实例，也可从托盘控制各实例的启停。
+- 重做完整面板和迷你模式。迷你模式保留启停、统计、宝箱进度和补充设置。窄窗口保留图标侧栏，设置页和窗口控件也更新了布局。
+- 支持莉莉、经典、现代和夜间主题，以及简体中文、English、自定义背景和界面不透明度。新安装默认使用莉莉，升级保留已保存的外观。
+
+### 次数、宝箱与收获
+
+- 次数补充统一使用储备目标和补充速度，两项均可自定义。旧暴力和连点器模式沿用已生效参数，旧人类模式保留储备目标，速度从每秒 1 次开始。
+- 可查看领取活动、奖励明细和宝箱稀有度统计。奖励可按名称和时间筛选，搜索覆盖全部分页。奖励和运行日志搜索均可一键清空。
+- 已适配的国服与国际服桌宠 1.0.6 可按实例设置自动升阶合成，默认关闭，可在离线时配置。升阶每种收集物至少保留一件，结果不明时保留原记录供核对。
+
+### 公告与更新
+
+- 可从全局设置、迷你模式及托盘查看维护公告。断网重启时保留最后一次获取的有效公告，已读或撤回后更新相应提示。
+- 在「全局设置 → 检查更新」手动查询正式版。启动时的更新说明按功能分组，支持中英文。
+
+<!-- en
+### Panels and appearance
+- Manage up to two desktop pets in one window. Each instance keeps its own status, settings, and reward history. Switch instances from the tabs and control them separately from the tray.
+- Redesigned the full panel and Mini. Mini retains start and stop controls, counts, chest progress, and refill settings. Narrow windows retain an icon sidebar.
+- Choose Lily, Classic, Modern, or Night, switch between Simplified Chinese and English, and customize the background and opacity. Lily is the default for fresh installs. Upgrades retain saved appearance settings.
+### Counts, chests, and rewards
+- Set a reserve target and refill rate. Existing Fast and Autoclicker settings carry over. Human mode keeps its reserve target and starts at one click per second.
+- View claim activity, reward history, and chest rarity statistics. Search rewards by name across all pages in the selected date range. Clear reward or activity searches in one click.
+- Configure Automatic Enhance Synthesis per instance for supported CN and Global desktop pet 1.0.6 clients, including while disconnected. It is off by default, retains at least one of each collectible, and keeps unconfirmed operations for review.
+### Announcements and updates
+- View maintenance announcements in Global Settings, Mini, or the tray. The last successfully fetched notices remain available after an offline restart. Indicators follow read and withdrawn notices.
+- Check for stable releases manually in Global Settings. Startup release notes group changes by feature and support both languages.
+-->
+
+<!-- release-only -->
+**从 v0.3.2 或 v0.3.3-beta.2 升级。** 可从「全局设置 → 检查更新」下载并重启更新。手动升级时，请先处理待确认操作并退出助手，解压 Windows x64 ZIP 覆盖分发文件，保留 `config.local.json` 和整个 `runtime/`。其中保存实例设置、外观、历史和待确认记录。
+
+如果从 v0.3.2 升级后未看到原来多开的桌宠，可用顶部「+」重新选择它原来的 `WuwaTappo.exe`，沿用该实例的数据。
+<!-- /release-only -->
+
 ## [0.3.3-beta.2] - 2026-12-05
 
 <!-- release-only -->
