@@ -338,8 +338,11 @@ namespace Tappo {
                 E<Button>(name).Click+=async(s,e)=>await RequestClose();
             Text("VersionLabel","v"+Updates.DisplayVersion);
             var notesButton=E<Button>("ReleaseNotesButton");
-            notesButton.Visibility=ReleaseNotes.Valid(Updates.BuildVersion)?Visibility.Visible:Visibility.Collapsed;
-            notesButton.Click+=(s,e)=>ShowReleaseNotes(manual:true);
+            if(ReleaseNotes.Valid(Updates.BuildVersion)) {
+                E<TextBlock>("VersionLabel").Visibility=Visibility.Collapsed;
+                notesButton.Visibility=Visibility.Visible;
+                notesButton.Click+=(s,e)=>ShowReleaseNotes(manual:true);
+            }
             UpdateCaption("检查更新");
             E<Button>("UpdateButton").Click+=async(s,e)=>await UpdateAction();
             E<Button>("ProjectHomeButton").Click+=(s,e)=>OpenProjectLink(Updates.ProjectUrl);

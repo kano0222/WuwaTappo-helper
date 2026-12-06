@@ -1567,6 +1567,22 @@
                   <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#EEE9E0"/></Trigger>
                 </Style.Triggers>
               </Style>
+              <Style x:Key="VersionLink" TargetType="Button" BasedOn="{StaticResource AboutLink}">
+                <Setter Property="Height" Value="28"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Padding" Value="6,0,4,0"/>
+                <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
+                <Style.Triggers>
+                  <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                      <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                      <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="{DynamicResource AccentHover}"/>
+                  </MultiDataTrigger>
+                  <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource AccentPressed}"/></Trigger>
+                </Style.Triggers>
+              </Style>
               <Pen x:Key="AboutLinkPen" Brush="{DynamicResource Ink}" Thickness="2"
                    StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/>
               <Style x:Key="AboutLinkIcon" TargetType="Image">
@@ -1702,8 +1718,16 @@
                   <TextBlock Text="关于助手" Style="{StaticResource GroupHeading}" Margin="0,0,0,3"/>
                   <DockPanel Style="{StaticResource SettingsRow}">
                     <TextBlock x:Name="VersionLabel" DockPanel.Dock="Right" Style="{StaticResource RecordTimeText}"/>
-                    <Button x:Name="ReleaseNotesButton" DockPanel.Dock="Right" Content="查看更新内容"
-                            Style="{StaticResource ButtonBase}" Height="28" Padding="8,0" Margin="0,0,10,0" Visibility="Collapsed"/>
+                    <Button x:Name="ReleaseNotesButton" DockPanel.Dock="Right" Style="{StaticResource VersionLink}"
+                            ToolTip="查看更新内容" AutomationProperties.Name="查看更新内容" Visibility="Collapsed">
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{Binding Text, ElementName=VersionLabel}" VerticalAlignment="Center"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        <Path Data="M1,1 L4,4 L1,7" Margin="6,0,0,0" VerticalAlignment="Center"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                      </StackPanel>
+                    </Button>
                     <TextBlock Text="软件版本" VerticalAlignment="Center"/>
                   </DockPanel>
                   <Border Style="{StaticResource SettingsDivider}"/>

@@ -1166,12 +1166,16 @@ namespace Tappo {
                 var button=panel.E<Button>("UpdateButton");var links=panel.E<StackPanel>("AboutLinks");var surface=panel.E<Border>("RootSurface");
                 var position=button.TranslatePoint(new Point(),surface);var other=links.TranslatePoint(new Point(),surface);
                 var column=panel.E<StackPanel>("GlobalSettingsColumn");
-                var version=panel.E<TextBlock>("VersionLabel");
+                var versionLabel=panel.E<TextBlock>("VersionLabel");
+                var versionLink=panel.E<Button>("ReleaseNotesButton");
+                bool hasVersionLink=versionLink.Visibility==Visibility.Visible;
+                FrameworkElement version=hasVersionLink?(FrameworkElement)versionLink:versionLabel;
+                var versionText=hasVersionLink?(TextBlock)((StackPanel)versionLink.Content).Children[0]:versionLabel;
                 var versionPosition=version.TranslatePoint(new Point(version.ActualWidth,version.ActualHeight/2),surface);
                 Check(column.ActualWidth>=424&&column.ActualWidth<=720&&button.ActualWidth>=90&&button.ActualHeight>=28&&links.Children.Count==3&&
                     other.Y>=position.Y+button.ActualHeight,"settings card or action rows lost their layout: "+name);
                 Check(Math.Abs(versionPosition.X-(position.X+button.ActualWidth))<=1&&versionPosition.Y<position.Y&&
-                    version.Text=="v"+Updates.DisplayVersion&&
+                    versionText.Text=="v"+Updates.DisplayVersion&&
                     (button.Content.ToString()=="重启更新"?button.ToolTip!=null:button.ToolTip==null),"version alignment or update tooltip changed");
                 Check(position.X>=0&&position.X+button.ActualWidth<=size.Width-20&&other.X>=0&&
                     other.X+links.ActualWidth<=size.Width-20&&other.Y+links.ActualHeight<=size.Height,"update or link controls overflow: "+name);
