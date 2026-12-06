@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Forms=System.Windows.Forms;
 
@@ -205,7 +205,48 @@ namespace Tappo {
             return "运行中";
         }
 
-        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
+        internal static Icon CreateTrayIcon(Bitmap bitmap) {
+            var width=bitmap.Width;var height=bitmap.Height;
+            var maskStride=((width+31)/32)*4;
+            var colorLength=width*height*4;
+            var mask=new byte[maskStride*height];
+            using(var stream=new MemoryStream())
+            using(var writer=new BinaryWriter(stream)) {
+                writer.Write((ushort)0);writer.Write((ushort)1);writer.Write((ushort)1);
+                writer.Write((byte)width);writer.Write((byte)height);
+                writer.Write((ushort)0);writer.Write((ushort)1);writer.Write((ushort)32);
+                writer.Write(40+colorLength+mask.Length);writer.Write(22);
+                // A single 32-bit DIB frame. The header height includes the trailing one-bit AND mask.
+                writer.Write(40);writer.Write(width);writer.Write(height*2);
+                writer.Write((ushort)1);writer.Write((ushort)32);
+                writer.Write(0);writer.Write(colorLength);
+                for(int field=0;field<4;field++)writer.Write(0);
+                for(int y=height-1;y>=0;y--)for(int x=0;x<width;x++) {
+                    var pixel=bitmap.GetPixel(x,y);
+                    writer.Write(pixel.ToArgb());
+                    // Keep the ARGB edge; the binary mask must not discard the partially opaque artwork.
+                    if(pixel.A<128)mask[(height-1-y)*maskStride+x/8]|=(byte)(0x80>>(x%8));
+                }
+                writer.Write(mask);
+                writer.Flush();stream.Position=0;
+                return new Icon(stream);
+            }
+        }
+
+        internal static Bitmap ReadTrayIconPixels(Size size) {
+            var source=ReadHelperIcon(size.Width);
+            if(source.PixelWidth!=size.Width||source.PixelHeight!=size.Height)
+                source=new System.Windows.Media.Imaging.TransformedBitmap(source,new System.Windows.Media.ScaleTransform(
+                    (double)size.Width/source.PixelWidth,(double)size.Height/source.PixelHeight));
+            var pixels=new System.Windows.Media.Imaging.FormatConvertedBitmap(source,System.Windows.Media.PixelFormats.Bgra32,null,0);
+            var bitmap=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppArgb);
+            try {
+                var data=bitmap.LockBits(new Rectangle(Point.Empty,size),ImageLockMode.WriteOnly,PixelFormat.Format32bppArgb);
+                try {pixels.CopyPixels(System.Windows.Int32Rect.Empty,data.Scan0,data.Stride*size.Height,data.Stride);}
+                finally {bitmap.UnlockBits(data);}
+                return bitmap;
+            } catch {bitmap.Dispose();throw;}
+        }
 
         void RefreshTrayIcon(bool unread) {
             if(tray==null)return;
@@ -213,7 +254,7 @@ namespace Tappo {
             var color=theme.AccentColor("AccentFocus");
             if(unreadIcon==null||unreadIconColor!=color) {
                 Icon replacement;
-                using(var bitmap=icon.ToBitmap()) {
+                using(var bitmap=ReadTrayIconPixels(icon.Size)) {
                     using(var graphics=Graphics.FromImage(bitmap))
                     using(var fill=new SolidBrush(ColorTranslator.FromHtml(color))) {
                         graphics.SmoothingMode=SmoothingMode.AntiAlias;
@@ -221,9 +262,7 @@ namespace Tappo {
                         graphics.FillEllipse(Brushes.White,bitmap.Width-size,0,size,size);
                         graphics.FillEllipse(fill,bitmap.Width-size+inset,inset,size-2*inset,size-2*inset);
                     }
-                    var handle=bitmap.GetHicon();
-                    try {using(var temporary=Icon.FromHandle(handle))replacement=(Icon)temporary.Clone();}
-                    finally {DestroyIcon(handle);}
+                    replacement=CreateTrayIcon(bitmap);
                 }
                 tray.Icon=replacement;
                 if(unreadIcon!=null)unreadIcon.Dispose();

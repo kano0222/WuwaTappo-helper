@@ -22,6 +22,7 @@ namespace Tappo {
 
     internal sealed class AnnouncementState {
         public string[] read,notified;
+        public Announcement[] active;
     }
 
     internal static class Announcements {
@@ -29,8 +30,11 @@ namespace Tappo {
         internal const string Url="https://raw.githubusercontent.com/kano0222/WuwaTappo-helper/main/announcement.json";
 
         internal static Announcement[] Parse(string json,string current) {
+            return ForVersion(Json.Decode<Announcement[]>(json),current);
+        }
+
+        internal static Announcement[] ForVersion(Announcement[] items,string current) {
             var version=Updates.ParseVersion(current);
-            var items=Json.Decode<Announcement[]>(json);
             if(items==null)throw new InvalidOperationException();
             var active=new List<Announcement>();
             var ids=new HashSet<string>(StringComparer.Ordinal);

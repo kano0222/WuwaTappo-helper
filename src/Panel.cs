@@ -371,10 +371,13 @@ namespace Tappo {
         void UpdateTitleIcon(DpiScale dpi) {
             var image=E<Image>("AppIcon");
             var pixels=(int)Math.Ceiling(image.Width*dpi.DpiScaleX);
+            image.Source=ReadHelperIcon(pixels);
+        }
+        static BitmapSource ReadHelperIcon(int pixels) {
             using(var stream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("helper.ico")) {
                 var decoder=new IconBitmapDecoder(stream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
                 var frames=decoder.Frames.OrderBy(frame=>frame.PixelWidth);
-                image.Source=frames.FirstOrDefault(frame=>frame.PixelWidth>=pixels)??frames.Last();
+                return frames.FirstOrDefault(frame=>frame.PixelWidth>=pixels)??frames.Last();
             }
         }
         void BindAppearance() {

@@ -9,6 +9,9 @@ using System.Windows.Threading;
 
 namespace Tappo {
     internal static class AutoRunChecks {
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool DrawIconEx(IntPtr dc,int x,int y,IntPtr icon,int width,int height,uint step,IntPtr brush,uint flags);
+
         static int checks;
         static void Check(bool pass,string message) {checks++;if(!pass)throw new Exception(message);}
         public static int Run() {
@@ -473,9 +476,11 @@ namespace Tappo {
         static void StartupAnnouncements(string root) {
             var store=new RuntimeStore(Path.Combine(root,"announcements"));
             store.Write("panel-mini.json",true);
-            var news=Announcements.Parse("[{\"id\":\"a\",\"minVersion\":\"1.2.3\",\"maxVersion\":\"1.2.3\",\"en\":{\"title\":\"Notice\",\"body\":\"Details\"}}]","1.2.3");
+            var version=Updates.CurrentVersion;
+            var news=Announcements.Parse("[{\"id\":\"a\",\"minVersion\":\""+version+"\",\"maxVersion\":\""+version+
+                "\",\"en\":{\"title\":\"Notice\",\"body\":\"Details\"}}]",version);
             Check(news.Length==1&&news[0].Text("zh-Hans").title=="Notice","inclusive version bounds or language fallback");
-            Check(Announcements.Parse(Json.Encode(news),"1.2.4").Length==0,"out-of-range announcement visible");
+            Check(Announcements.Parse(Json.Encode(news),"0.0.0").Length==0,"out-of-range announcement visible");
             long now=RuntimeStore.Now;
             int checks=0,updates=0;
             using(var panel=new Panel(store)) {
@@ -496,15 +501,40 @@ namespace Tappo {
                 var baseIcon=(System.Drawing.Icon)typeof(Panel).GetField("icon",fields).GetValue(panel);
                 var entry=(System.Windows.Forms.ToolStripMenuItem)typeof(Panel).GetField("trayAnnouncements",fields).GetValue(panel);
                 Check(tray.Icon!=baseIcon&&entry.Available&&entry.Text=="查看公告（未读）","unread announcement did not update the shared tray icon and entry");
+                CheckUnreadIconMask(tray.Icon);
                 Check(checks==1&&mini.IsVisible&&store.Read<AnnouncementState>(Announcements.StateFile).notified.SequenceEqual(new[]{"a"}),"unread Mini indicator or durable notification missing");
+                Check(tray.BalloonTipTitle=="Notice"&&tray.BalloonTipText=="Details"&&tray.BalloonTipIcon==System.Windows.Forms.ToolTipIcon.None&&
+                    Panel.AnnouncementSummary("- First\n- Second\n\n"+new string('字',150))=="First Second"&&
+                    Panel.AnnouncementSummary(new string('字',150)).Length<=120,"notification did not use the announcement preview");
                 mini.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(panel.E<ListBox>("Navigation").SelectedValue.ToString()=="GlobalSettingsPage","Mini did not open announcements");
                 panel.Window.UpdateLayout();
+                Check(store.Read<AnnouncementState>(Announcements.StateFile).active.Single().id=="a","successful response was not saved");
+            }
+            using(var panel=new Panel(store,true)) {
+                panel.ReadClock=()=>now;
+                panel.InitializeTray();
+                var fields=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                var tray=(System.Windows.Forms.NotifyIcon)typeof(Panel).GetField("tray",fields).GetValue(panel);
+                var baseIcon=(System.Drawing.Icon)typeof(Panel).GetField("icon",fields).GetValue(panel);
+                var entry=(System.Windows.Forms.ToolStripMenuItem)typeof(Panel).GetField("trayAnnouncements",fields).GetValue(panel);
+                Check(panel.E<FrameworkElement>("AnnouncementsCard").Visibility==Visibility.Visible&&
+                    panel.E<FrameworkElement>("AnnouncementsBadge").Visibility==Visibility.Visible&&entry.Available,
+                    "unread announcement was not restored before the first request");
+                panel.AnnouncementCheck=token=>{throw new System.Net.Http.HttpRequestException("offline");};
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(panel.E<FrameworkElement>("AnnouncementsCard").Visibility==Visibility.Visible&&
+                    panel.E<FrameworkElement>("AnnouncementsBadge").Visibility==Visibility.Visible,"offline restart lost the unread announcement");
+                now+=6*60*60*1000L;
+                panel.AnnouncementCheck=token=>Task.FromResult(news);
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(string.IsNullOrEmpty(tray.BalloonTipTitle),"already notified unread announcement notified again after restart");
                 panel.E<Button>("ReadAnnouncements").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(panel.E<FrameworkElement>("AnnouncementsCard").Visibility==Visibility.Visible&&
                     panel.E<FrameworkElement>("AnnouncementsBadge").Visibility==Visibility.Collapsed&&
                     store.Read<AnnouncementState>(Announcements.StateFile).read.SequenceEqual(new[]{"a"}),"marking read hid valid content or left a badge");
                 Check(tray.Icon==baseIcon&&entry.Available&&entry.Text=="查看公告","read announcement did not restore the regular icon while keeping its entry");
+                panel.UpdateCheck=token=>{updates++;return Task.FromResult(new UpdateInfo());};
                 panel.E<Button>("UpdateButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(updates==1,"manual update button did not check");
                 now+=6*60*60*1000L;
@@ -515,6 +545,8 @@ namespace Tappo {
             using(var panel=new Panel(store,true)) {
                 panel.ReadClock=()=>now;
                 panel.InitializeTray();
+                Check(panel.E<FrameworkElement>("AnnouncementsCard").Visibility==Visibility.Visible&&
+                    panel.E<FrameworkElement>("AnnouncementsBadge").Visibility==Visibility.Collapsed,"read announcement was not restored without its badge");
                 panel.AnnouncementCheck=token=>Task.FromResult(news);
                 panel.CheckAnnouncements().GetAwaiter().GetResult();
                 Check(panel.E<FrameworkElement>("AnnouncementsBadge").Visibility==Visibility.Collapsed,"read indicator returned after restart");
@@ -525,6 +557,25 @@ namespace Tappo {
                 var entry=(System.Windows.Forms.ToolStripMenuItem)typeof(Panel).GetField("trayAnnouncements",
                     System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(panel);
                 Check(!entry.Available,"withdrawn announcement stayed in the tray menu");
+            }
+            using(var panel=new Panel(store,true))
+                Check(panel.E<FrameworkElement>("AnnouncementsCard").Visibility==Visibility.Collapsed&&
+                    store.Read<AnnouncementState>(Announcements.StateFile).active.Length==0,"withdrawn announcement came back after restart");
+        }
+        static void CheckUnreadIconMask(System.Drawing.Icon icon) {
+            const uint drawMask=1;
+            using(var color=icon.ToBitmap())
+            using(var mask=new System.Drawing.Bitmap(color.Width,color.Height)) {
+                using(var graphics=System.Drawing.Graphics.FromImage(mask)) {
+                    var dc=graphics.GetHdc();
+                    try {
+                        Check(DrawIconEx(dc,0,0,icon.Handle,mask.Width,mask.Height,0,IntPtr.Zero,drawMask),"unread icon has no usable AND mask");
+                    } finally {graphics.ReleaseHdc(dc);}
+                }
+                int mismatches=0;
+                for(int y=0;y<mask.Height;y++)for(int x=0;x<mask.Width;x++)
+                    if((color.GetPixel(x,y).A<128)!=(mask.GetPixel(x,y).R>128))mismatches++;
+                Check(mismatches==0,"unread icon mask contradicts its alpha coverage");
             }
         }
         static void LauncherConflict(string root,string pet) {

@@ -1593,19 +1593,47 @@
              <StackPanel x:Name="GlobalSettingsColumn">
               <app:FrostedBorder x:Name="AnnouncementsCard" Visibility="Collapsed" Style="{StaticResource SettingsCard}" Margin="0,0,0,8">
                 <StackPanel>
-                  <TextBlock Text="公告" Style="{StaticResource GroupHeading}"/>
+                  <DockPanel MinHeight="28">
+                    <Button x:Name="ReadAnnouncements" DockPanel.Dock="Right" Content="标为已读" Visibility="Collapsed"
+                            Style="{StaticResource ButtonBase}" Height="28" Padding="8,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="公告" Style="{StaticResource GroupHeading}" VerticalAlignment="Center"/>
+                  </DockPanel>
                   <ItemsControl x:Name="AnnouncementItems">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate>
-                        <StackPanel Margin="0,8,0,0">
-                          <TextBlock Text="{Binding title}" FontWeight="{DynamicResource UiLabelEmphasis}" TextWrapping="Wrap"/>
-                          <TextBlock Text="{Binding body}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                        <StackPanel Margin="0,9,0,0">
+                          <TextBlock Text="{Binding title}" FontWeight="{DynamicResource UiLabelEmphasis}" TextWrapping="Wrap" Margin="0,0,0,5"/>
+                          <ItemsControl ItemsSource="{Binding lines}">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate>
+                                <Grid>
+                                  <Grid.Style>
+                                    <Style TargetType="Grid">
+                                      <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ParagraphBreak}" Value="True"><Setter Property="Margin" Value="0,7,0,0"/></DataTrigger>
+                                      </Style.Triggers>
+                                    </Style>
+                                  </Grid.Style>
+                                  <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                  <TextBlock Text="{Binding Marker}" MinWidth="14" Margin="0,0,5,0" Foreground="{DynamicResource Muted}"
+                                             LineHeight="22" LineStackingStrategy="BlockLineHeight">
+                                    <TextBlock.Style>
+                                      <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                          <DataTrigger Binding="{Binding Marker}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                        </Style.Triggers>
+                                      </Style>
+                                    </TextBlock.Style>
+                                  </TextBlock>
+                                  <TextBlock Grid.Column="1" Text="{Binding Text}" TextWrapping="Wrap" LineHeight="22" LineStackingStrategy="BlockLineHeight"/>
+                                </Grid>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
                         </StackPanel>
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <Button x:Name="ReadAnnouncements" Content="标为已读" Visibility="Collapsed"
-                          Style="{StaticResource ButtonBase}" HorizontalAlignment="Right" Margin="0,8,0,0"/>
                 </StackPanel>
               </app:FrostedBorder>
               <app:FrostedBorder Style="{StaticResource SettingsCard}" Margin="0,0,0,8">
