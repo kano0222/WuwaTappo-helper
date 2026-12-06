@@ -5,12 +5,14 @@
 ### 版本说明与更新
 
 - 打开版本说明时，通过 GitHub Raw 同步当前版本及适用的历史条目。离线时继续使用本地缓存或随软件附带的说明。
-- 检查更新独立使用 GitHub 正式版接口。收到限流响应后，当前会话按 GitHub 给出的时间恢复查询，重启后重新以服务器响应为准。
+- 检查更新独立使用 GitHub 正式版接口。匿名主配额用完且 GitHub 未返回 `Retry-After` 时，最多等一分钟即可主动重试，切换代理出口后无需等旧出口的配额重置。次级限流及 `Retry-After` 仍按 GitHub 的要求等待。
+- 在 Beta 中主动打开版本说明时，默认先显示当前 Beta，再补充最近两个适用的正式版。
 
 <!-- en
 ### Release notes and updates
 - Opening release notes syncs the current and applicable past versions from GitHub Raw. Cached or bundled notes remain available offline.
-- Update checks use the GitHub stable release endpoint independently. When GitHub rate-limits requests, the current session respects the retry time. Restarting the app establishes the limit from fresh responses.
+- Update checks use the GitHub stable release endpoint. If the anonymous primary quota runs out without a `Retry-After` header, you can manually retry after at most one minute, including after switching proxy exits. Secondary limits and `Retry-After` still follow GitHub's requirements.
+- Opening release notes manually in a beta shows the current beta first, followed by up to two recent stable releases.
 -->
 
 ## [0.3.4] - 2026-12-06
