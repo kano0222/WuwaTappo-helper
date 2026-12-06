@@ -1,5 +1,18 @@
 # 更新日志
 
+## [0.3.4] - 2026-12-06
+
+### 版本说明
+
+- 应用内版本说明支持在线同步。发布页修订说明后，重新打开「全局设置 → 关于助手 → 查看更新内容」即可获取最新文案。
+- 离线时仍可查看该版本上次同步的说明或随软件附带的说明。文案修订不会让已读说明再次自动弹出。
+
+<!-- en
+### Release notes
+- In-app release notes now sync online. Reopen View release notes under Global Settings → About to see revisions from the release page.
+- You can still view the last synced or bundled notes while offline. Revisions do not reopen notes you have already read.
+-->
+
 ## [0.3.3] - 2026-12-06
 
 ### 面板与外观

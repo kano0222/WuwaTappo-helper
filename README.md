@@ -11,7 +11,7 @@ Windows 上的 Wuwa Tappo 第三方后台助手，支持国服与国际服，可
 
 ## 下载与首次启动
 
-**下载版本。** [v0.3.3 正式版](https://github.com/kano0222/WuwaTappo-helper/releases/tag/v0.3.3) · [Windows x64 ZIP](https://github.com/kano0222/WuwaTappo-helper/releases/download/v0.3.3/WuwaTappoHelper-win-x64.zip)。已安装 v0.3.2 或 v0.3.3-beta.2 的用户也可在助手内检查更新。
+**下载版本。** [v0.3.4 正式版](https://github.com/kano0222/WuwaTappo-helper/releases/tag/v0.3.4) · [Windows x64 ZIP](https://github.com/kano0222/WuwaTappo-helper/releases/download/v0.3.4/WuwaTappoHelper-win-x64.zip)。已安装助手的用户也可在应用内检查更新。
 
 1. 在 Windows 10 22H2 或 Windows 11（64 位，.NET Framework 4.8）上安装并登录桌宠。下载所选版本的 `WuwaTappoHelper-win-x64.zip`，解压到当前用户可写的目录。
 2. 双击 `WuwaTappoHelper.exe`。助手会依次检查已保存的位置、正在运行的桌宠和已知安装位置。自动查找失败时，用总览的“选择程序”指定 `WuwaTappo.exe`。
@@ -70,6 +70,8 @@ Windows 上的 Wuwa Tappo 第三方后台助手，支持国服与国际服，可
 旧版本能正常使用时可以继续使用。助手启动后及运行期间会检查维护公告。有未读公告时，完整面板的全局设置入口、迷你模式和托盘图标都会提示。有效公告可从托盘打开，标为已读后仍可查看，直到维护者撤回。
 
 在完整面板的「全局设置」中点击「检查更新」可查询正式版。发现新版后选择「下载新版」，校验完成后点击「重启更新」。助手会等待当前操作结束，替换分发文件并重新打开主窗口。开启「自动运行」的实例在满足启动条件时会启动后台。
+
+可在「全局设置 → 关于助手」点击「查看更新内容」，重看当前版本说明。联网时可同步该版本在 GitHub Release 上修订的内容，离线时显示本机已有说明。
 
 从 v0.3.2 升级后，如果原来多开的桌宠未出现在顶部，用「+」重新选择它原来的 `WuwaTappo.exe`。助手会沿用该实例的设置、历史和待确认记录。
 
