@@ -1,5 +1,29 @@
 # 更新日志
 
+## [0.3.5-beta.1] - 2026-12-09
+
+### 测试版 · 宝箱领取与恢复
+
+- 修复领取调用异常后，原操作长期停在核验中并阻塞后续自动领取与补数的问题。助手会尝试找回同一操作的回执与领取前证据，再按扣数、冷却和背包增量核验。
+- 如果原始证据已无法找回，助手会提示处理。请先在桌宠中核对结果，再点击「确认并继续」将该操作按结果未知归档。原请求不会重发，手动暂停状态继续生效。
+- 当背包已确认到账、账号数据仍在同步时，面板和领取记录会显示当前阶段。累计领取在最终核验完成后更新。
+- 首次调用失败和「客户端点击数异常」的具体原因仍在排查。遇到异常时，请从运行记录导出日志，并在 [Issue #8](https://github.com/kano0222/WuwaTappo-helper/issues/8) 反馈。
+
+<!-- en
+### Beta · Chest claims and recovery
+
+- Fixed a recovery loop that could block later automatic claims and refills after a chest call failed. The helper attempts to recover the original receipt and pre-claim evidence, then verifies the click debit, cooldown, and inventory increase.
+- If the original evidence is unavailable, check the result in the desktop pet and select “Confirm and continue” to archive the outcome as unknown. The original request is never resent, and a manual pause stays in effect.
+- The panel and claim history distinguish rewards already seen in inventory from account data still syncing. Claim totals update after final verification.
+- The cause of the initial call failure and the “Invalid client point count” message is still under investigation. If you encounter either, export the activity diagnostics and report them on [Issue #8](https://github.com/kano0222/WuwaTappo-helper/issues/8).
+-->
+
+<!-- release-only -->
+### 安装测试版
+
+退出助手后，将 Windows x64 ZIP 解压到原助手目录并覆盖分发文件。保留 `config.local.json` 和整个 `runtime/`，其中保存实例、运行记录、待确认操作和领取台账。正式版用户仍从正式版更新。此测试版用于收集实际运行反馈。
+<!-- /release-only -->
+
 ## [0.3.4] - 2026-12-06
 
 ### 版本说明与更新

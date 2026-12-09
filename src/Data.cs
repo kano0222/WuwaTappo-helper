@@ -45,6 +45,7 @@ namespace Tappo {
         public ServerState confirmedServer;
         public ServerState observedServer;
         public long? serverObservedAt, receiptCooldown, clickNum, reportedClickTotal, claimReceivedAt;
+        public long? bagSatisfiedAt, accountSatisfiedAt;
         public RewardReceipt reward; public bool rewardVerified,uiRefreshRequested;
         public string nativeCooldownProbe;
         public ClickReportTiming clickReportTiming;
@@ -87,6 +88,11 @@ namespace Tappo {
         public bool? connected; public long? disconnectedSince; public string connectionFailure;
         public bool stoppedWithoutClose;
         public Snapshot state; public ChestTimes chestTimes;
+        public ClaimSync claimSync;
+    }
+    internal sealed class ClaimSync {
+        public string operationId;
+        public string[] receiptIds;
     }
     internal sealed class Preference {
         public const string DefaultMode="clicker";
@@ -135,11 +141,13 @@ namespace Tappo {
         public Snapshot state;
         public Dictionary<string,long> bagBefore;
         public Dictionary<string,RewardDetails> rewards;
+        public Dictionary<string,PairResult> recovered;
         public int retryAfterMs, requiredRetryAfterMs, httpStatus;
         public PairVerificationTiming timing;
     }
     internal sealed class PairVerificationTiming {
         public long? queryStartedAt, requestStartedAt, queryFinishedAt, leftWrittenAt, rightWrittenAt, bagStartedAt, bagFinishedAt;
+        public long? bagSatisfiedAt, accountSatisfiedAt;
         public bool sharedQuery;
         public bool? awaitingDebit, awaitingTotal, leftEligible, rightEligible;
         public string errorType;
@@ -155,6 +163,7 @@ namespace Tappo {
         public Dictionary<string,long> bagBefore;
         public long? receiptCooldown, clickNum;
         public ClaimEntry claimReceipt;
+        public RewardReceipt singleReward;
     }
     internal sealed class RuntimeStore {
         internal event Action<string,object> DiagnosticEvent;

@@ -10,6 +10,11 @@ using System.Threading;
 using System.Threading.Tasks;
 
 namespace Tappo {
+    internal sealed class AppEvaluationException : InvalidOperationException {
+        public readonly string Category;
+        public AppEvaluationException(string category,string message=null)
+            : base(message??"应用调用失败，结果可能不确定") {Category=category;}
+    }
     internal interface IAppClient : IDisposable {
         bool Connected { get; }
         Task<string> CheckVersion();
@@ -152,7 +157,7 @@ namespace Tappo {
                         var id=Convert.ToInt32(response["id"]); TaskCompletionSource<Dictionary<string,object>> waiter;
                         lock(pending) { if(!pending.TryGetValue(id,out waiter)) continue; pending.Remove(id); }
                         try {
-                            if(response.ContainsKey("error")) throw new InvalidOperationException("应用调用失败，结果可能不确定");
+                            if(response.ContainsKey("error")) throw new AppEvaluationException("cdp-protocol-error");
                             waiter.TrySetResult((Dictionary<string,object>)response["result"]);
                         } catch(Exception error) { waiter.TrySetException(error); }
                     }
@@ -173,7 +178,7 @@ namespace Tappo {
             var result=await SendCommand("Runtime.evaluate",new {expression=expression,awaitPromise=true,returnByValue=true,timeout=timeout},timeout).ConfigureAwait(false);
             if(result.ContainsKey("exceptionDetails")) {
                 var raw=Json.Encode(result["exceptionDetails"]);
-                throw new InvalidOperationException(KnownErrors.FirstOrDefault(raw.Contains)??"应用调用失败，结果可能不确定");
+                throw new AppEvaluationException("page-evaluation-error",KnownErrors.FirstOrDefault(raw.Contains));
             }
             var value=(Dictionary<string,object>)result["result"];
             return value.ContainsKey("value")?value["value"]:null;
@@ -277,7 +282,8 @@ namespace Tappo {
         string Script(string name,Snapshot before) {
             var text=Resources.Text("bridge."+name+".js");
             if(name=="claim"||name=="pair")
-                text=text.Replace("__CLAIM_TRANSPORT__",Resources.Text("bridge.claim-transport.js"));
+                text=text.Replace("__CLAIM_TRANSPORT__",Resources.Text("bridge.claim-transport.js"))
+                    .Replace("__CLAIM_EVIDENCE__",Resources.Text("bridge.claim-evidence.js"));
             text=text.Replace("__STATE__",StateSource());
             text=text.Replace("__CLICKMODULE__",Json.Encode(Profile.clickPath));
             foreach(var pair in Profile.exports) text=text.Replace("__"+pair.Key.ToUpperInvariant()+"__",Json.Encode(pair.Value));
@@ -317,7 +323,10 @@ namespace Tappo {
         }
         string ClaimScript(Journal journal,bool recover) {
             return Script("claim",journal.before).Replace("__SIDE__",Json.Encode(journal.action.side))
-                .Replace("__CLAIM_SERVER__",Json.Encode(journal.server)).Replace("__RECOVER__",recover?"true":"false");
+                .Replace("__CLAIM_SERVER__",Json.Encode(journal.server))
+                .Replace("__CLAIM_RECOVERY__",Json.Encode(recover?new {reward=journal.singleReward, journal.clickNum,
+                    receivedAt=journal.claimReceipt==null?(long?)null:journal.claimReceipt.receivedAt,cooldown=journal.receiptCooldown}:null))
+                .Replace("__RECOVER__",recover?"true":"false");
         }
         public async Task<Snapshot> Claim(Journal journal) {
             if(journal.action.side!="left"&&journal.action.side!="right") throw new InvalidOperationException("槽位不匹配");

@@ -10,6 +10,7 @@ namespace Tappo {
         public string message,operationId;
         public string Module {get;set;}
         public bool confirming,resolvesPending;
+        bool accountSync;
         public bool error;
         public string Level {get {return error?"WARN":"INFO";}}
         internal static string FormatTime(DateTime local) {return local.ToString("MM-dd HH:mm:ss");}
@@ -19,7 +20,18 @@ namespace Tappo {
             if(PropertyChanged!=null)PropertyChanged(this,new PropertyChangedEventArgs(null));
         }
         public string ModuleLabel {get {return "["+UiText.Get(Module)+"]";}}
-        public string Message {get {return UiText.Display(message);}}
+        internal bool SetAccountSync(bool syncing) {
+            syncing=syncing&&confirming&&message.EndsWith(" · 确认中",StringComparison.Ordinal);
+            if(accountSync==syncing)return false;
+            accountSync=syncing;
+            if(PropertyChanged!=null) {
+                PropertyChanged(this,new PropertyChangedEventArgs("Message"));
+                PropertyChanged(this,new PropertyChangedEventArgs("Line"));
+            }
+            return true;
+        }
+        public string Message {get {return UiText.Display(accountSync?
+            message.Substring(0,message.Length-"确认中".Length)+"奖励已到账，等待账号同步":message);}}
         public System.Windows.Media.Brush Marker {get {return error?System.Windows.Media.Brushes.IndianRed:
             confirming||Module=="次数补充"?System.Windows.Media.Brushes.Peru:
             Module=="领取核验"?System.Windows.Media.Brushes.SeaGreen:System.Windows.Media.Brushes.DarkGray;}}

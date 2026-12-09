@@ -2,7 +2,7 @@
     if(!__CHESTHOST__){beforeSend();return m[__OPENCHEST__](payload);}
     // The native bag preflight already performs token renewal, including on
     // Global builds where renewal is private. Keep credentials inside the page.
-    if(__CHESTRENEW__)await m[__CHESTRENEW__]();
+    if(__CHESTRENEW__)await bounded(m[__CHESTRENEW__](),8000);
     if(!sameAccount()||locked())throw new Error('账号或更新状态已变化');
     const token=m[__CHESTCOOKIE__]('infoToken');
     if(typeof token!=='string'||!token)throw new Error('桌宠尚未登录');

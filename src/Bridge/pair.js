@@ -1,11 +1,19 @@
 (async()=>{ __STATE__
   __CLAIM_TRANSPORT__
+  __CLAIM_EVIDENCE__
   const journal=__PAIR_JOURNAL__, command=__PAIR_COMMAND__, base=journal.server;
   const slots=['left','right'], due=side=>base[side]<=Date.now()-3000;
   const context=()=>sameAccount()&&!locked()&&accountKey===base.accountKey;
   const spendClear=()=>s.serverClickSpend===undefined||s.serverClickSpend===0;
   const timing={};
-  const answer=(outcome,stage,extra={})=>({operationId:journal.id,accountKey,outcome,stage,timing,...extra});
+  let evidence;
+  let attempt;
+  const answer=(outcome,stage,extra={})=>{
+    const result={operationId:journal.id,accountKey,outcome,stage,
+      timing:{...timing,bagSatisfiedAt:evidence?.bagSatisfiedAt,accountSatisfiedAt:evidence?.accountSatisfiedAt},...extra};
+    if(attempt)attempt.result=result;
+    return result;
+  };
   const readAccount=async(baseline)=>{
     timing.queryStartedAt=Date.now();
     let server;
@@ -59,17 +67,43 @@
     const synced=mutateLocal(fields,local.consumed);
     for(const side of slots){
       if(fields[side+'_treasure_chest']!==undefined&&fields[side+'_treasure_chest']===synced[side])
-        written[side]={value:synced[side],refreshed:false};
+        written[side]={value:synced[side]};
     }
   };
   let stage='account', sent=false, request, observed;
   try{
     if(!context()||command==='observe'&&!spendClear())return answer('unknown',stage);
     if(command==='observe'){
+      if(live?.id===journal.id&&live.store===s&&live.accountKey===accountKey){
+        const recovered={};
+        for(const side of slots){
+          const slot=journal[side], saved=live.attempts?.[side];
+          if(!slot||!['armed','unknown'].includes(slot.outcome)||saved?.id!==slot.id)continue;
+          if(live.busy)return answer('pending','slot-in-flight');
+          if(saved.result&&(['success','skipped','rejected'].includes(saved.result.outcome)||
+             slot.outcome==='armed'&&saved.result.slot?.sentAt))
+            recovered[side]=saved.result;
+        }
+        if(Object.keys(recovered).length)return answer('recovered','slot-result',{recovered});
+      }
       stage='local-sync';
       syncReceiptSlots(journal.right);
       stage='verify';
-      const server=observed=await readAccount();
+      const query=readAccount();
+      const selected=[journal.left,...(journal.right&&!['skipped','rejected'].includes(journal.right.outcome)?[journal.right]:[])];
+      const verifiable=selected.every(validReceipt)&&journal.bagBefore;
+      const needed={};
+      for(const slot of selected)if(validReceipt(slot))needed[slot.assetId]=(needed[slot.assetId]??0)+1;
+      const qualifies=bag=>Object.entries(needed).every(([id,n])=>(bag.quantities[id]??0)-(journal.bagBefore[id]??0)>=n);
+      let bagAttempt;
+      if(verifiable){
+        evidence=globalThis.__TAPPO_HELPER_PAIR_EVIDENCE__;
+        if(evidence?.id!==journal.id||evidence.store!==s||evidence.accountKey!==accountKey)
+          evidence=globalThis.__TAPPO_HELPER_PAIR_EVIDENCE__={id:journal.id,store:s,accountKey};
+        if(!evidence.bagSatisfiedAt)bagAttempt=observeClaimBag(evidence,readBag,qualifies);
+      }
+      // Observe runs only after the worker has decided whether to submit the right box.
+      const server=observed=await query;
       if(journal.left.outcome==='rejected'&&!journal.right){
         const local=snapshot();
         if(server.consumed===base.consumed&&server.left===base.left&&server.right===base.right&&
@@ -77,8 +111,7 @@
           return answer('rejected',stage,{server,state:local});
         return answer('unknown','conflict',{server});
       }
-      const selected=[journal.left,...(journal.right&&!['skipped','rejected'].includes(journal.right.outcome)?[journal.right]:[])];
-      if(!selected.every(validReceipt)||!journal.bagBefore)return answer('unknown','receipt-missing',{server});
+      if(!verifiable)return answer('unknown','receipt-missing',{server});
       const expectedDebit=1000*selected.length, debit=server.consumed-base.consumed;
       const local=snapshot(), localDebit=local.consumed-base.consumed;
       if(![0,1000,2000].includes(debit)||debit>expectedDebit||![0,1000,2000].includes(localDebit)||
@@ -98,6 +131,7 @@
       if(complete&&localDebit<expectedDebit)fields.total_click_consume=server.consumed;
       timing.awaitingDebit=debit!==expectedDebit;
       timing.awaitingTotal=server.total<Math.max(...selected.map(slot=>slot.clickNum));
+      if(complete&&!timing.awaitingTotal)evidence.accountSatisfiedAt??=server.observedAt;
       timing.leftEligible=server.left>base.left;
       timing.rightEligible=selected.length===2&&server.right>base.right;
       stage='local-sync';
@@ -106,23 +140,13 @@
         const written=fields[side+'_treasure_chest'];
         if(written!==undefined&&written===synced[side])timing[side+'WrittenAt']=Date.now();
       }
-      const written=ownedWrites();
-      const newlyObserved=slots.filter(side=>written?.[side]&&!written[side].refreshed&&
-        server[side]>base[side]&&wroteCooldown(side,synced));
-      if((Object.keys(fields).some(field=>field.endsWith('_treasure_chest'))||newlyObserved.length)&&__REFRESHPANEL__==='ready'){
-        for(const side of newlyObserved)written[side].refreshed=true;
-        try{await bounded(window.__TAURI_INTERNALS__.invoke('plugin:event|emit',{event:'cat-panel-action',payload:{type:'ready'}}),3000);}
-        catch{}
-      }
       if(!complete||timing.awaitingTotal)return answer('pending','verify',{server,state:synced});
       stage='reward-verify';
       timing.bagStartedAt=Date.now();
       let bag;
-      try{bag=await readBag();}
+      try{bag=await finalClaimBag(evidence,readBag,qualifies,bagAttempt,server.observedAt);}
       finally{timing.bagFinishedAt=Date.now();}
-      const needed={};
-      for(const slot of selected)needed[slot.assetId]=(needed[slot.assetId]??0)+1;
-      if(Object.entries(needed).some(([id,n])=>(bag.quantities[id]??0)-(journal.bagBefore[id]??0)<n))
+      if(!qualifies(bag))
         return answer('pending',stage,{server,state:synced});
       let final=snapshot();
       const reconcile={};
@@ -138,6 +162,8 @@
         if(final.left!==server.left||final.right!==server.right)return answer('unknown',stage,{server});
       }
       const rewards=Object.fromEntries(selected.map(slot=>[slot.id,verifiedReward(slot.reward,bag.assets[slot.assetId])]));
+      if(!evidence.uiRefreshRequested)evidence.uiRefreshRequested=await refreshClaimPanel();
+      if(!context())return answer('unknown','account',{server});
       return answer('confirmed','reward-verify',{server,state:final,rewards});
     }
     const side=command, slot=journal[side], first=side==='left';
@@ -145,18 +171,19 @@
     if(first){
       if(live?.id===journal.id)return answer('unknown','pair-context');
       if(snapshot().claimBusy||live?.busy)return answer('skipped','active');
-      live=globalThis.__TAPPO_HELPER_PAIR__={id:journal.id,store:s,busy:false,sent:{},writtenCooldowns:{}};
+      live=globalThis.__TAPPO_HELPER_PAIR__={id:journal.id,accountKey,store:s,busy:false,sent:{},attempts:{},writtenCooldowns:{}};
     }
     if(live?.id!==journal.id||live.store!==s||live.busy||live.sent[side]||
        (!first&&(!validReceipt(journal.left)||!journal.left.applied||live.leftId!==journal.left.id)))
       return answer('unknown','pair-context');
     const owned=()=>context()&&globalThis.__TAPPO_HELPER_PAIR__===live&&spendClear();
+    attempt=live.attempts[side]={id:slot.id};
     live.busy=true;
     let received;
     try{
       stage='preflight';
       if(!owned())return answer('skipped',stage);
-      const bagBefore=first?(await readBag()).quantities:null;
+      attempt.bagBefore=first?(await readBag()).quantities:null;
       const server=observed=await readAccount(first?base:null);
       const local=snapshot(), expected=base.consumed+(first?0:1000);
       const clickNum=claimClickNum(server.total,local);
@@ -189,12 +216,15 @@
         const info=failure(e,stage);
         if(sent&&info.httpStatus===0&&[70004,70005,70006].includes(info.code)&&owned())
           return answer('rejected',stage,{slot:{...request,outcome:'rejected',code:info.code,receivedAt:Date.now()},server});
+        if(sent)request.code=info.code;
         throw e;
       }
       const assetId=Number(data?.asset_id);
       if(!owned()||Number(data?.click_consume)!==1000||!Number.isSafeInteger(assetId)||assetId<1)
         return answer('unknown','receipt',{slot:request});
       const receipt={...request,outcome:'success',receivedAt:Date.now(),cost:1000,assetId,reward:rewardDetails(data),applied:false};
+      // Preserve the reply before attempting any local reconciliation or returning across CDP.
+      answer('success','receipt',{slot:receipt,bagBefore:attempt.bagBefore,server});
       live[side+'Id']=slot.id;
       stage='local-apply';
       if(snapshot().consumed===expected){
@@ -206,7 +236,7 @@
         catch{}
       }
       received=receipt;
-      return answer('success',stage,{slot:receipt,bagBefore,server});
+      return answer('success',stage,{slot:receipt,bagBefore:attempt.bagBefore,server});
     }finally{
       // Right-side preflight and dispatch still see the original shared slots.
       if(!first){try{syncReceiptSlots(received);}catch{}}
@@ -215,6 +245,7 @@
   }catch(error){
     const info=failure(error,stage);
     timing.errorType=info.errorType;
+    if(attempt?.result?.outcome==='success')return attempt.result;
     return answer(command==='observe'||sent?'unknown':'skipped',stage,{server:observed,slot:sent?request:null,
       retryAfterMs:info.retryAfterMs,requiredRetryAfterMs:info.requiredRetryAfterMs,httpStatus:info.httpStatus});
   }

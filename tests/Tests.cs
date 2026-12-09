@@ -102,8 +102,8 @@ namespace Tappo {
             }
             if(args.Length==2&&args[0]=="--panel-child") return PanelChild(args[1]);
             var suite=args.Length==0?"All":args.Length==2&&args[0]=="--suite"?args[1]:null;
-            suite=new[]{"All","Worker","Panel","Platform"}.FirstOrDefault(value=>string.Equals(value,suite,StringComparison.OrdinalIgnoreCase));
-            if(suite==null) {Console.Error.WriteLine("Use --suite All|Worker|Panel|Platform");return 1;}
+            suite=new[]{"All","Worker","Panel","Platform","ClaimPresentation"}.FirstOrDefault(value=>string.Equals(value,suite,StringComparison.OrdinalIgnoreCase));
+            if(suite==null) {Console.Error.WriteLine("Use --suite All|Worker|Panel|Platform|ClaimPresentation");return 1;}
             root=Path.Combine(Path.GetTempPath(),"tappo-native-tests-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
             try {
                 if(suite=="All"||suite=="Worker") {
@@ -115,6 +115,7 @@ namespace Tappo {
                     checks+=ConnectionChecks.Run().GetAwaiter().GetResult();checks+=RetryChecks.Run().GetAwaiter().GetResult();checks+=ResumeChecks.Run().GetAwaiter().GetResult();checks+=RecoveryChecks.Run().GetAwaiter().GetResult();checks+=CapabilityChecks.Run().GetAwaiter().GetResult();
                 }
                 if(suite=="All"||suite=="Panel") {ResetPanels();Layouts();ClaimActivities();CloseBehavior();Lifecycle();checks+=ConnectionChecks.Panels();UpdatePanels();StartupPanels();TrayRunControls();checks+=ConsoleUiChecks.Run();checks+=PanelMessagingChecks.Run();checks+=PanelLifetimeChecks.Run();checks+=DiagnosticChecks.Run();checks+=AutoRunChecks.Run();checks+=ReleaseNotesChecks.Run();}
+                if(suite=="All"||suite=="Panel"||suite=="ClaimPresentation") ClaimPresentation();
                 if(suite=="All"||suite=="Platform") {checks+=StartupChecks.Run();checks+=PetLifecycleChecks.Run();checks+=TransportChecks.Run().GetAwaiter().GetResult();checks+=Task.Run(() => UpdateChecks.Run()).GetAwaiter().GetResult();checks+=InstallerChecks.Run().GetAwaiter().GetResult();}
                 Console.WriteLine("PASS: "+checks+" native checks ("+suite+"); no account mutations, app restarts, or system policy changes.");return 0;
             } catch(Exception error) {Console.Error.WriteLine(error);return 1;}
@@ -125,6 +126,110 @@ namespace Tappo {
         }
         internal static string ActivitySummary(Panel panel) {
             return string.Join("\n",panel.E<ItemsControl>("ActivityRecords").Items.Cast<ActivityRecord>().Select(entry=>entry.Line));
+        }
+        static void ClaimPresentation() {
+            var store=Store();
+            var receipt=RuntimeStore.Now-10000;
+            var state=State();
+            var server=new ServerState {accountKey=state.accountKey,total=4000,consumed=2000,left=6000,right=7000};
+            var journal=store.Begin(new Plan {kind="claim",side="left"},state,server);
+            var reward=new RewardReceipt {assetId=123,assetName="fixture-reward",assetType="accessory",rarity="Rare"};
+            journal.claimReceipt=ClaimEntry.FromReceipt(journal.id,receipt,reward);
+            store.Write("pending.json",journal);
+            store.Log("claim-received",new {side="left",operationId=journal.id,receivedAt=receipt});
+            var status=new Status {running=true,paused=true,recovering=true,connected=true,pid=Process.GetCurrentProcess().Id,
+                at=DateTimeOffset.UtcNow.ToString("o"),state=state};
+            var observed=new Snapshot {operationId=journal.id,accountKey=state.accountKey,observedServer=server,
+                outcome="pending",failureStage="verify",waitReason="consumption.cooldown",
+                reward=reward,claimReceivedAt=receipt};
+            using(var panel=new Panel(store,preview:true)) {
+                panel.ReadStatus=()=>status;
+                panel.Refresh();
+                var initial=ActivitySummary(panel);
+                var recent=panel.E<ItemsControl>("HarvestRecords");
+                var row=(Panel.HarvestRow)recent.Items[0];
+                Check(initial.EndsWith("已领取宝箱一 · 确认中")&&row.ConfirmationText=="确认中"&&
+                    Worker.SingleClaimSync(journal,observed)==null,"legacy receipts or receipts without a bag increase should remain pending");
+                observed.bagSatisfiedAt=receipt+60;
+                status.claimSync=Worker.SingleClaimSync(journal,observed);
+                panel.Refresh();
+                Check(status.claimSync!=null&&ActivitySummary(panel)==initial.Replace("确认中","奖励已到账，等待账号同步"),
+                    "the existing activity line did not change phase in place");
+                Check(ReferenceEquals(row,recent.Items[0])&&row.ConfirmationText=="同步中"&&panel.E<TextBlock>("TotalValue").Text=="0"&&
+                    panel.E<TextBlock>("StatusLabel").Text=="检查中"&&panel.E<TextBlock>("MainMessage").Text=="奖励已到账，正在等待账号同步",
+                    "syncing should retain the reward row and leave the ledger total at zero");
+                panel.E<ListBox>("Navigation").SelectedValue="ActivityPage";
+                panel.Refresh();
+                Check(panel.LogList.Items.Cast<ActivityRecord>().Any(item=>item.Message.Contains("奖励已到账，等待账号同步")),
+                    "the full activity list did not update the receipt");
+                panel.E<ListBox>("Navigation").SelectedValue="HarvestPage";
+                panel.Refresh();
+                Check(panel.HarvestHistoryList.Items.Cast<Panel.HarvestRow>().Single().ConfirmationText=="同步中",
+                    "harvest details did not show the same phase");
+                status.connected=false;
+                panel.Refresh();
+                Check(row.ConfirmationText=="确认中"&&!ActivitySummary(panel).Contains("奖励已到账")&&
+                    panel.E<TextBlock>("MainMessage").Text!="奖励已到账，正在等待账号同步","disconnection kept the syncing display");
+                status.connected=true;status.fault="结果尚未确认";
+                panel.Refresh();
+                Check(row.ConfirmationText=="确认中"&&!ActivitySummary(panel).Contains("奖励已到账"),"a fault kept the syncing display");
+                status.fault=null;state.accountKey="other-account";
+                panel.Refresh();
+                Check(row.ConfirmationText=="确认中"&&!ActivitySummary(panel).Contains("奖励已到账"),"account change kept the syncing display");
+                state.accountKey=server.accountKey;
+                panel.Refresh();
+                panel.ReadStatus=()=>{throw new IOException("fixture status unreadable");};
+                panel.Refresh();
+                Check(row.ConfirmationText=="确认中"&&!ActivitySummary(panel).Contains("奖励已到账"),
+                    "unreadable runtime status left a live syncing label");
+                panel.ReadStatus=()=>status;
+                observed.accountSatisfiedAt=receipt+500;
+                Check(Worker.SingleClaimSync(journal,observed)==null,"a prior account match must not be described as waiting for sync");
+                new ClaimHistory(store,null).Record(journal.claimReceipt);
+                store.Log("claim-confirmed",new {side="left",operationId=journal.id,receivedAt=receipt});
+                store.ClearPending();status.recovering=false;status.paused=false;
+                panel.Refresh();
+                Check(ActivitySummary(panel)==initial.Replace("确认中","消耗 1,000 次")&&recent.Items.Count==1&&
+                    ((Panel.HarvestRow)recent.Items[0]).ConfirmationText==""&&panel.E<TextBlock>("TotalValue").Text=="1",
+                    "final confirmation duplicated the reward or changed the original receipt time");
+            }
+            var pairStore=Store();
+            var pair=pairStore.Begin(new Plan {kind="claim-pair",side="left"},state,server);
+            pair.left.outcome="success";pair.left.assetId=123;pair.left.clickNum=4000;pair.left.cost=1000;
+            pair.left.sentAt=receipt-100;pair.left.receivedAt=receipt;pair.left.reward=reward;
+            pair.right=new PairSlot {id="right",outcome="unknown"};
+            var result=new PairResult {operationId=pair.id,accountKey=state.accountKey,outcome="pending",stage="verify",
+                timing=new PairVerificationTiming {bagSatisfiedAt=receipt+60,awaitingDebit=true}};
+            Check(Worker.PairClaimSync(pair,result,server)==null,"a pair with unknown right outcome was presented as syncing");
+            pair.right.outcome="skipped";
+            var leftOnly=Worker.PairClaimSync(pair,result,server);
+            Check(leftOnly!=null&&leftOnly.receiptIds.SequenceEqual(new[]{pair.left.id}),"a skipped right box inherited left evidence");
+            pair.right=new PairSlot {id="right",outcome="success",assetId=123,clickNum=4000,cost=1000,
+                sentAt=receipt+50,receivedAt=receipt+70,reward=reward};
+            Check(Worker.PairClaimSync(pair,result,server)==null,"a pair used bag evidence preceding the right receipt");
+            result.timing.bagSatisfiedAt=receipt+100;
+            status.claimSync=Worker.PairClaimSync(pair,result,server);
+            Check(status.claimSync!=null&&status.claimSync.receiptIds.SequenceEqual(new[]{pair.left.id,pair.right.id}),
+                "valid pair evidence did not cover both receipt IDs");
+            pairStore.Write("pending.json",pair);
+            pairStore.Log("claim-pair-slot",new {side="left",operationId=pair.left.id,outcome="success",receivedAt=pair.left.receivedAt});
+            pairStore.Log("claim-pair-slot",new {side="right",operationId=pair.right.id,outcome="success",receivedAt=pair.right.receivedAt});
+            status.recovering=true;status.paused=true;
+            using(var panel=new Panel(pairStore,preview:true)) {
+                panel.ReadStatus=()=>status;
+                panel.Refresh();
+                var activities=ActivitySummary(panel).Split('\n');
+                var recent=panel.E<ItemsControl>("HarvestRecords").Items.Cast<Panel.HarvestRow>().ToArray();
+                Check(activities.Length==2&&activities.All(line=>line.EndsWith("奖励已到账，等待账号同步"))&&
+                    recent.Length==2&&recent.All(row=>row.ConfirmationText=="同步中")&&panel.E<TextBlock>("TotalValue").Text=="0",
+                    "pair activity and harvest must update both matching receipt rows without counting them");
+                status.claimSync=new ClaimSync {operationId="previous-operation",receiptIds=new[]{pair.left.id,pair.right.id}};
+                panel.Refresh();
+                Check(recent.All(row=>row.ConfirmationText=="确认中")&&!ActivitySummary(panel).Contains("奖励已到账"),
+                    "stale status from a different operation was applied to the current pair");
+            }
+            result.stage="reward-verify";
+            Check(Worker.PairClaimSync(pair,result,server)==null,"waiting for a bag reread was presented as account sync");
         }
         static void ClaimActivities() {
             var store=Store();
@@ -501,14 +606,15 @@ namespace Tappo {
             }
         }
         static async Task FixedPairWorker() {
-            foreach(var scenario in new[]{"success","left-skipped","right-skipped","right-timeout","pause-after-left","old-pause-after-left","reward-stalled","receipt-clock"}) {
+            foreach(var scenario in new[]{"success","left-skipped","right-skipped","right-timeout","left-result-lost","right-result-lost","pause-after-left","old-pause-after-left","reward-stalled","receipt-clock"}) {
                 var store=Store();var client=new FakeClient();var calls=new List<string>();
-                const long now=100000;
+                long now=100000;
                 var state=client.State;state.time=now;state.left=1000;state.right=2000;
                 state.cumulative=4015;state.local=15;state.serverTotal=4000;state.available=2015;
                 var baseline=new ServerState {accountKey=state.accountKey,total=4000,consumed=2000,left=1000,right=2000,observedAt=now-400};
                 client.ServerResult=()=>baseline;
                 Worker worker=null;
+                PairResult lost=null;
                 client.PairResult=(journal,command)=>{
                     calls.Add(command);
                     var disk=store.Read<Journal>("pending.json");
@@ -541,7 +647,15 @@ namespace Tappo {
                             reward=new RewardDetails {assetName=command,assetType="emote",rarity="rare"}};
                         if(scenario=="receipt-clock")result.slot.receiptCooldown=command=="left"?900000:901000;
                         result.bagBefore=new Dictionary<string,long>{{"42",3}};
+                        if(command+"-result-lost"==scenario) {
+                            lost=result;throw new IOException("fixture lost response");
+                        }
                         return result;
+                    }
+                    if(lost!=null) {
+                        string side=scenario.StartsWith("left")?"left":"right";
+                        result.outcome="recovered";result.recovered=new Dictionary<string,PairResult>{{side,lost}};
+                        lost=null;return result;
                     }
                     var both=disk.right!=null&&disk.right.outcome=="success";
                     Check(new ClaimHistory(store,null).Total==0,"pair receipt was recorded before confirmation");
@@ -550,12 +664,19 @@ namespace Tappo {
                     result.state.left=result.server.left;result.state.right=result.server.right;
                     result.outcome=scenario=="reward-stalled"?"pending":
                         disk.right!=null&&!both&&disk.right.outcome!="skipped"?"unknown":"confirmed";
+                    if(scenario=="right-timeout")result.stage="receipt-missing";
                     if(scenario=="receipt-clock"){result.server=baseline;result.outcome="pending";}
                     return result;
                 };
                 var loops=0;
                 Func<Worker> make=()=>new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),
-                    ms=>{if(scenario!="left-skipped"||++loops>=2)worker.RequestDisconnect();return Task.FromResult(0);},()=>now);
+                    ms=>{
+                        if(scenario.EndsWith("-result-lost"))now+=ms;
+                        loops++;
+                        if(scenario.EndsWith("-result-lost")?worker.Status.claimsThisRun>0||loops>30:
+                           scenario!="left-skipped"||loops>=2)worker.RequestDisconnect();
+                        return Task.FromResult(0);
+                    },()=>now);
                 worker=make();await worker.Run();
                 if(scenario=="left-skipped") {
                     var times=worker.Status.chestTimes;
@@ -569,6 +690,13 @@ namespace Tappo {
                     Check(store.Read<Journal>("pending.json").right.outcome=="armed","lost response discarded second intent");
                     worker=make();await worker.Run();
                     Check(store.Exists("pending.json")&&string.Join(",",calls)=="left,right,observe","restart replayed a pair request");
+                    Check(worker.Status.recoveryStage=="receipt-missing"&&worker.Status.readRetryAt==null&&worker.Status.fault!=null,
+                        "missing evidence failed to expose an actionable hold");
+                }else if(scenario.EndsWith("-result-lost")) {
+                    var both=scenario.StartsWith("right");
+                    Check(string.Join(",",calls)==(both?"left,right,observe,observe":"left,observe,observe")&&
+                        !store.Exists("pending.json")&&worker.Status.claimsThisRun==(both?2:1)&&new ClaimHistory(store,null).Total==(both?2:1),
+                        "lost pair response was resent or failed to confirm exactly the original slots");
                 }else if(scenario=="reward-stalled") {
                     Check(store.Exists("pending.json")&&worker.Status.fault!=null&&worker.Status.claimsThisRun==0,
                         "pair verification timeout did not preserve the journal and expose the fault");
@@ -587,9 +715,9 @@ namespace Tappo {
                 var ledger=new ClaimHistory(store,null).Read();
                 Check(ledger.operations.Length==worker.Status.claimsThisRun,"pair total differs from confirmed count");
                 if(ledger.operations.Length>0) {
-                    Check(ledger.receipts[0].receivedAt==now+1&&ledger.receipts[0].reward.assetName=="left","left pair reward lost its receipt");
+                    Check(ledger.receipts[0].receivedAt==100001&&ledger.receipts[0].reward.assetName=="left","left pair reward lost its receipt");
                     if(ledger.operations.Length==2)
-                        Check(ledger.receipts[1].receivedAt==now+2&&ledger.receipts[1].reward.assetName=="right","right pair reward merged with left");
+                        Check(ledger.receipts[1].receivedAt==100002&&ledger.receipts[1].reward.assetName=="right","right pair reward merged with left");
                 }
             }
         }

@@ -254,6 +254,7 @@ Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 正在处理，请稍候	Working…
 正在恢复运行…	Resuming…
 正在核对上次操作结果	Verifying the last operation
+奖励已到账，正在等待账号同步	Reward received. Waiting for account sync.
 正在检查领取或补充是否成功	Verifying the last claim or refill
 正在等待后台接收恢复指令。	Waiting for the worker to resume.
 正在等待后台确认操作结果。	Waiting for worker confirmation.
@@ -265,6 +266,7 @@ Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 状态未知	Unknown status
 登录后会自动继续。	The worker resumes after you sign in.
 确认中	Pending
+同步中	Syncing
 程序不可用	Pet unavailable
 程序位置已保存，但活动记录写入失败。	Path saved. The activity log could not be updated.
 等待同步	Waiting to sync
@@ -343,6 +345,7 @@ v{0} 更新内容	v{0} Release notes
 补充速度已改为 {0} 次/秒	Refill rate set to {0} clicks/s
 已领取{0} · 消耗 1,000 次	Claimed {0} · cost 1,000 clicks
 已领取{0} · 确认中	Received {0} · pending
+已领取{0} · 奖励已到账，等待账号同步	Received {0} · reward received, awaiting account sync
 已领取{0} · 结果未确认	Received {0} · unconfirmed
 已补充 {0} 次	Added {0} clicks
 本次补数被旧上报覆盖，按最新计数继续	An older report overwrote this refill. Continuing with the latest count.
@@ -386,6 +389,7 @@ v{0} 更新内容	v{0} Release notes
 上次领取结果不明，请核对到账后继续。	The last claim is unconfirmed. Verify your rewards before continuing.
 奖励到账尚未确认，已保留记录并自动核对。	Reward delivery is unconfirmed. The record is saved and verification continues.
 双箱领取结果尚未确认，已保留记录并自动核对。	Both chest claims remain unconfirmed. The record is saved and verification continues.
+缺少原始领取证据。请核对桌宠结果，再确认并继续。	Original claim evidence is missing. Check the result in the desktop pet, then confirm to continue.
 操作结果尚未确认，已保留记录并自动核对。	The operation remains unconfirmed. The record is saved and verification continues.
 当前账号与待确认操作不一致，已保留记录。	The operation belongs to a different account. Its record has been kept.
 桌宠主窗口尚未就绪	The desktop pet window is not ready

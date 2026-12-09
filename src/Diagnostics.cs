@@ -125,7 +125,9 @@ namespace Tappo {
             try {var value=await operation().ConfigureAwait(false);Record("stage-end",phase,id,"completed",elapsed:Math.Max(0,now()-started));return value;}
             catch(Exception error) {
                 var failure=error as ConnectionFailureException;
-                Record("stage-end",phase,id,"failed",error.GetType().Name,Math.Max(0,now()-started),failureReason:failure==null?null:failure.Reason);throw;
+                var evaluation=error as AppEvaluationException;
+                Record("stage-end",phase,id,"failed",error.GetType().Name,Math.Max(0,now()-started),
+                    failureReason:evaluation!=null?evaluation.Category:failure==null?null:failure.Reason);throw;
             }
             finally {lock(gate) {state.phase=parentId==null?"between-operations":parentPhase;state.phaseId=parentId;state.phaseAt=parentAt;
                 state.progressAt=DateTimeOffset.UtcNow.ToString("o");phaseTick=parentId==null?now():parentTick;}Signal();}

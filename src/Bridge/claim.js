@@ -1,7 +1,9 @@
 (async()=>{ __STATE__
   __CLAIM_TRANSPORT__
+  __CLAIM_EVIDENCE__
   const id=__BEFORE_OPERATIONID__,side=__SIDE__,other=side==='left'?'right':'left',expectedAccount=__BEFORE_ACCOUNTKEY__;
   const baseline=__CLAIM_SERVER__;
+  const saved=__CLAIM_RECOVERY__;
   const uncertain=()=>new Error('结果无法确认');
   const contextMatches=()=>sameAccount()&&accountKey===expectedAccount&&!locked();
   const hasUnsettledSpend=()=>s.serverClickSpend!==undefined&&s.serverClickSpend!==0;
@@ -19,23 +21,30 @@
     requiredRetryAfterMs:Math.max(0,(tx.requiredRetryAt??0)-Date.now()),
     waitReason:tx.error?null:tx.waitReason??null,reward:tx.reward??null,uiRefreshRequested:!!tx.uiRefreshRequested,
     observedServer:tx.observedServer??null,serverObservedAt:tx.serverObservedAt??null,
-    clickNum:tx.clickNum??null,receiptCooldown:tx.receiptCooldown??null,claimReceivedAt:tx.receivedAt??null,...(tx.result??{})});
+    clickNum:tx.clickNum??null,receiptCooldown:tx.receiptCooldown??null,claimReceivedAt:tx.receivedAt??null,
+    bagSatisfiedAt:tx.bagSatisfiedAt??null,accountSatisfiedAt:tx.accountSatisfiedAt??null,...(tx.result??{})});
   let tx=globalThis.__TAPPO_HELPER_TX__;
   if(!contextMatches())return {...snapshot(),operationId:id,outcome:'unknown',failureStage:'account'};
-  if(__RECOVER__){
-    if(!tx||tx.id!==id||tx.accountKey!==expectedAccount||tx.store!==s)
-      return {...snapshot(),operationId:id,outcome:'unknown',failureStage:'receipt-missing'};
+  const matches=tx?.id===id&&tx.accountKey===expectedAccount&&tx.store===s;
+  const missing=()=>({...snapshot(),operationId:id,outcome:'unknown',failureStage:'receipt-missing',
+    code:matches?tx.error?.code??0:0,httpStatus:matches?tx.error?.httpStatus??0:0});
+  if(__RECOVER__&&matches){
+    if(!tx.busy&&tx.sent&&!tx.reward&&tx.rejection===null)return missing();
     const observed=answer(tx);
     if(tx.sent&&!tx.busy&&Date.now()>=(tx.nextRetryAt??0)&&!['confirmed','rejected','skipped'].includes(tx.result?.outcome)){tx.result=null;tx.start();}
     return observed;
   }
-  if(tx?.id===id)return answer(tx);
+  if(__RECOVER__&&(!saved?.reward||!(saved.clickNum>=baseline.total)||!(saved.receivedAt>0)||tx?.busy))return missing();
+  if(matches)return answer(tx);
   if(tx?.busy)return {...snapshot(),operationId:id,skipped:true,outcome:'skipped',reason:'上次请求仍在处理中'};
   if(typeof m[__OPENCHEST__]!=='function'||typeof m[__BAGLIST__]!=='function'||typeof s.updateUserInfo!=='function')throw new Error('桌宠版本接口不匹配');
   tx={id,accountKey,store:s,side,busy:false,sent:false,applied:false,receipt:false,rejection:null,result:null,error:null,stage:'preflight',startedAt:Date.now()};
+  if(__RECOVER__)Object.assign(tx,{sent:true,receipt:true,initial:baseline,
+    before:{consumed:baseline.consumed,left:baseline.left,right:baseline.right},
+    clickNum:saved.clickNum,receivedAt:saved.receivedAt,reward:saved.reward,receiptCooldown:saved.cooldown});
   globalThis.__TAPPO_HELPER_TX__=tx;
   const check=()=>{if(!contextMatches()||globalThis.__TAPPO_HELPER_TX__!==tx)throw uncertain();};
-  const syncSlots=async(server,final,refresh=true)=>{
+  const syncSlots=(server,final)=>{
     tx.stage='local-sync';
     const current=snapshot();
     if(current.consumed!==tx.before.consumed+1000||hasUnsettledSpend())return null;
@@ -50,28 +59,28 @@
        synced[side]!==server[side]||synced[other]!==(final?server[other]:current[other]))throw uncertain();
     check();
     syncNativeCooldown(side,current[side],synced[side]);
-    if(refresh&&__REFRESHPANEL__==='ready'&&(tx.refreshCooldown!==server[side]||final&&!tx.uiRefreshRequested)){
-      tx.refreshCooldown=server[side];
-      try{await bounded(window.__TAURI_INTERNALS__.invoke('plugin:event|emit',{event:'cat-panel-action',payload:{type:'ready'}}),3000);tx.uiRefreshRequested=true;}
-      catch{tx.uiRefreshRequested=false;}
-    }
-    check();return synced;
+    return synced;
   };
   const verify=async()=>{
     check();tx.stage='verify';
-    const server=await readServer();check();const local=snapshot();
+    const query=readServer();
+    const qualifies=bag=>quantity(bag,tx.reward.assetId)>tx.reward.quantityBefore;
+    const bagAttempt=tx.receipt&&tx.applied&&tx.reward&&!tx.bagSatisfiedAt?
+      observeClaimBag(tx,readBag,qualifies):null;
+    const server=await query;check();const local=snapshot();
     tx.observedServer=server;tx.serverObservedAt=server.observedAt;
     if(tx.rejection!==null){tx.result={...local,claimBusy:false,outcome:'rejected',rejected:true,code:tx.rejection,left:server.left,right:server.right,confirmedServer:server};return;}
-    if(!tx.receipt||!tx.applied||local.consumed!==tx.before.consumed+1000||server.consumed<tx.initial.consumed||
+    if(!tx.receipt||!tx.reward||![tx.before.consumed,tx.before.consumed+1000].includes(local.consumed)||server.consumed<tx.initial.consumed||
        server.consumed>tx.initial.consumed+1000||server[other]!==tx.initial[other]){tx.waitReason=null;tx.result={outcome:'unknown'};return;}
     const waits=[];
     if(server.consumed!==tx.initial.consumed+1000)waits.push('consumption');
     if(server[side]<=tx.initial[side])waits.push('cooldown');
     if(server.total<(tx.clickNum??tx.initial.total))waits.push('cumulative');
+    if(!waits.length)tx.accountSatisfiedAt??=server.observedAt;
     // The account query can supply a fresh slot before the debit or reward is visible.
     const olderThanReceipt=local[side]===tx.receiptCooldown&&server[side]<tx.receiptCooldown;
-    if(tx.reward&&!waits.includes('cooldown')&&server.total>=tx.initial.total&&!olderThanReceipt){
-      if(!await syncSlots(server,false)){tx.result={outcome:'unknown'};return;}
+    if(tx.applied&&!waits.includes('cooldown')&&server.total>=tx.initial.total&&!olderThanReceipt){
+      if(!syncSlots(server,false)){tx.result={outcome:'unknown'};return;}
       tx.stage='verify';
     }
     if(waits.length){tx.waitReason=waits.join('.');tx.result=null;return;}
@@ -79,13 +88,27 @@
     tx.stage='reward-receipt';
     if(!tx.reward){tx.result={outcome:'unknown'};return;}
     tx.stage='reward-verify';
-    const bag=await readBag();check();
+    const bag=await finalClaimBag(tx,readBag,qualifies,bagAttempt,server.observedAt);check();
     tx.reward.quantityAfter=quantity(bag,tx.reward.assetId);
     if(tx.reward.quantityAfter<=tx.reward.quantityBefore){tx.waitReason='reward';tx.result=Date.now()-tx.startedAt>60000?{outcome:'unknown'}:null;return;}
+    if(!tx.applied){
+      const current=snapshot();
+      if(hasUnsettledSpend()||current[other]!==server[other]||
+         ![tx.before[side],server[side],tx.receiptCooldown].includes(current[side])||
+         ![tx.before.consumed,server.consumed].includes(current.consumed)||
+         (current.consumed!==server.consumed&&current.available<1000))throw uncertain();
+      if(current.consumed!==server.consumed)
+        s.updateUserInfo({...s.userInfo,total_click_consume:server.consumed});
+      const applied=snapshot();
+      if(applied.consumed!==server.consumed||applied.local!==current.local||applied.serverTotal!==current.serverTotal||
+         applied.cumulative!==current.cumulative||applied.available!==current.available-(server.consumed-current.consumed))throw uncertain();
+      tx.applied=true;
+    }
     tx.waitReason=null;
-    const final=await syncSlots(server,true);
+    const final=syncSlots(server,true);
     if(!final){tx.result={outcome:'unknown'};return;}
     Object.assign(tx.reward,verifiedReward(tx.reward,bag.find(item=>Number(item.asset_id)===tx.reward.assetId&&Number(item.quantity)>0)));
+    tx.uiRefreshRequested=await refreshClaimPanel();
     check();tx.result={...final,claimBusy:false,outcome:'confirmed',confirmedServer:server,reward:tx.reward,rewardVerified:true};
   };
   const run=async()=>{
@@ -114,7 +137,7 @@
           invalidated=true;throw uncertain();
         }
         tx.clickNum=payload.click_num=selected;tx.sent=true;
-      }));}
+      },id));}
       catch(error){
         if(invalidated){tx.result=skip();return;}
         const code=Number(error?.code);if(!tx.sent||![70004,70005,70006].includes(code)||Number(error?.httpStatus)>=400)throw error;tx.rejection=code;
@@ -138,7 +161,7 @@
         tx.applied=true;
         const cooldown=receiptDeadline(data[side+'_next_time'],before[side]);
         if(tx.reward&&cooldown!==null&&applied[side]===before[side]){
-          if(await syncSlots({[side]:cooldown},false,false))tx.receiptCooldown=cooldown;
+          if(syncSlots({[side]:cooldown},false))tx.receiptCooldown=cooldown;
         }
       }
     }

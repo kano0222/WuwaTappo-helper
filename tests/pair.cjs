@@ -22,13 +22,20 @@ function fixture(kind,receiptFields={}){
   const store={serverClickSpend:0,userInfo:{cuid:'fixture',...projection},updateUserInfo(info){this.userInfo=info;}};
   if(kind==='reported-query-count')store.reportedClickTotal=store.userInfo.total_click_count=3006;
   const requests=[],cooldowns=[],bag={42:1,43:1};
-  let refreshes=0;
-  const context=vm.createContext({store,projection,Date:{now:()=>100000},
+  let refreshes=0, bagReads=0, time=100000, bagOpen=false, overlaps=0;
+  const context=vm.createContext({store,projection,Date:{now:()=>time},
     __TAPPO_HELPER_NATIVE_COOLDOWN__:{apply:(bound,cuid,slot,deadline)=>cooldowns.push([bound===store,cuid,slot,deadline,store.userInfo[slot+'_treasure_chest']])},
     api:{
       decode(value){if(value.code)throw Object.assign(Error('rejected'),{code:value.code});return value.data;},
-      bag:()=>({data:Object.entries(bag).map(([asset_id,quantity])=>({asset_id,quantity,
-        ...(asset_id==='43'?{asset_name:'bag-item',asset_type:'emote',rarity:'epic'}:{})}))}),
+      async bag(){
+        assert(!bagOpen,'assistant and panel started concurrent inventory requests');
+        bagOpen=true;bagReads++;
+        try{
+          await Promise.resolve();
+          return {data:Object.entries(bag).map(([asset_id,quantity])=>({asset_id,quantity,
+            ...(asset_id==='43'?{asset_name:'bag-item',asset_type:'emote',rarity:'epic'}:{})}))};
+        }finally{bagOpen=false;}
+      },
       cookie:()=> 'fixture',toast:()=>{},
       async renew(){
         if(kind==='renew-conflict'&&requests.length)store.serverClickSpend=1;
@@ -39,14 +46,16 @@ function fixture(kind,receiptFields={}){
     fetch:async(url,options)=>{
       const body=JSON.parse(options.body);
       requests.push({body,trace:options.headers['X-BLM-FRID']});
+      if(kind==='invalid-click'||kind==='cooldown-rejected')
+        return {ok:true,json:async()=>({code:kind==='invalid-click'?70003:70006})};
       if(kind==='unknown-right'&&body.place==='right')throw Error('reply lost');
       return {ok:true,json:async()=>({code:0,data:{click_consume:1000,
         asset_id:body.place==='left'||kind==='same-asset'?42:43,...receiptFields[body.place]}})};
     },AbortSignal,localStorage:{getItem:()=>''},
-    window:{__TAURI_INTERNALS__:{invoke:async()=>{refreshes++;}}}
+    window:{__TAURI_INTERNALS__:{invoke:async()=>{if(bagOpen)overlaps++;refreshes++;}}}
   });
   const execute=command=>vm.runInContext(bridge('pair').replace('__STATE__',injected)
-    .replace('__CLAIM_TRANSPORT__',transport).replaceAll('__CHESTHOST__','"https://fixture.invalid"')
+    .replace('__CLAIM_TRANSPORT__',transport).replace('__CLAIM_EVIDENCE__',bridge('claim-evidence')).replaceAll('__CHESTHOST__','"https://fixture.invalid"')
     .replaceAll('__CHESTCOOKIE__','"cookie"').replaceAll('__CHESTRENEW__','"renew"')
     .replaceAll('__CHESTTOAST__','"toast"').replaceAll('__OPENCHEST__','"open"')
     .replaceAll('__REFRESHPANEL__','"ready"').replaceAll('__DECODE__','"decode"')
@@ -59,6 +68,7 @@ function fixture(kind,receiptFields={}){
     return result;
   }
   return {journal,projection,store,requests,cooldowns,bag,execute,submit,refreshes:()=>refreshes,
+    overlaps:()=>overlaps,bagReads:()=>bagReads,advance:ms=>{time+=ms;},
     armRight:()=>{journal.right={id:'second',outcome:'armed'};},
     restart:()=>vm.runInContext('delete globalThis.__TAPPO_HELPER_PAIR__',context)};
 }
@@ -130,17 +140,31 @@ function fixture(kind,receiptFields={}){
   }
   const early=fixture('success');
   await early.submit('left');early.armRight();await early.submit('right');
+  assert.equal(early.bagReads(),1,'an inventory check ran before the right-side receipt');
   assert.equal(early.store.userInfo.left_treasure_chest,1000);
   assert.equal(early.store.userInfo.right_treasure_chest,2000);
   assert.equal(early.refreshes(),0);
   early.projection.left_treasure_chest=1801000;
+  early.bag[42]=early.bag[43]=2;
   const partial=await early.execute('observe');
   assert.equal(partial.outcome,'pending');
   assert.equal(partial.server.consumed,1000);
   assert.equal(partial.state.left,1801000);assert.equal(partial.state.right,2000);
   assert.equal(partial.state.consumed,3000);assert.equal(partial.state.local,15);
-  assert.equal(early.refreshes(),1);assert.equal(early.requests.length,2);
+  const stillPending=await early.execute('observe');
+  assert.equal(stillPending.timing.bagSatisfiedAt,100000);assert.equal(stillPending.timing.accountSatisfiedAt,undefined);
+  assert.equal(early.refreshes(),0);assert.equal(early.requests.length,2);
   assert.deepEqual(early.cooldowns,[[true,'fixture','left',1801000,1801000]]);
+  early.advance(60000);
+  Object.assign(early.projection,{total_click_consume:3000,right_treasure_chest:1802000});
+  early.bag[43]=1;
+  const notYet=await early.execute('observe');
+  assert.equal(notYet.outcome,'pending','old inventory evidence allowed funding confirmation');
+  assert.equal(notYet.timing.bagSatisfiedAt,100000);assert.equal(notYet.timing.accountSatisfiedAt,160000);
+  assert.equal(early.refreshes(),0);
+  early.bag[43]=2;
+  assert.equal((await early.execute('observe')).outcome,'confirmed');
+  assert.equal(early.refreshes(),1);assert.equal(early.overlaps(),0);
   early.journal.left.outcome='armed';
   assert.equal((await early.execute('left')).outcome,'unknown');
   assert.equal(early.requests.length,2);
@@ -174,5 +198,50 @@ function fixture(kind,receiptFields={}){
   assert.equal(unknown.store.userInfo.right_treasure_chest,2000);
   assert.equal((await unknown.execute('observe')).outcome,'unknown');
   assert.equal(unknown.requests.length,2);
-  console.log('PASS: fixed-slot handoff, receipt cooldown projection, and conflict checks.');
+  for(const side of ['left','right']){
+    const f=fixture('success');
+    if(side==='right'){await f.submit('left');f.armRight();}
+    await f.execute(side); // Discard the return value without changing the disk journal.
+    const observation=await f.execute('observe');
+    assert.equal(observation.outcome,'recovered');
+    const recovered=observation.recovered[side];
+    assert.equal(recovered.slot.id,f.journal[side].id);
+    f.journal[side]=recovered.slot;
+    if(side==='left')f.journal.bagBefore=recovered.bagBefore;
+    Object.assign(f.projection,{total_click_consume:side==='left'?2000:3000,left_treasure_chest:1801000});
+    if(side==='right')f.projection.right_treasure_chest=1802000;
+    f.bag[42]=2;if(side==='right')f.bag[43]=2;
+    f.restart();
+    assert.equal((await f.execute('observe')).outcome,'confirmed');
+    assert.deepEqual(f.requests.map(request=>request.body.place),side==='left'?['left']:['left','right']);
+  }
+  {
+    const f=fixture('success');
+    f.projection.total_click_consume=2000;
+    assert.equal((await f.execute('left')).outcome,'skipped');
+    assert.equal((await f.execute('observe')).recovered.left.outcome,'skipped');
+    assert.equal(f.requests.length,0);
+  }
+  {
+    const f=fixture('invalid-click');
+    const failed=await f.execute('left');
+    assert.equal(failed.slot.code,70003);
+    assert.equal(failed.outcome,'unknown');
+    assert.equal((await f.execute('observe')).recovered.left.slot.code,70003);
+    f.journal.left=failed.slot;
+    assert.equal((await f.execute('observe')).stage,'receipt-missing');
+    assert.equal(f.requests.length,1);
+    assert.equal(f.store.userInfo.total_click_consume,1000);
+  }
+  {
+    const f=fixture('cooldown-rejected');
+    await f.execute('left');
+    const rejection=(await f.execute('observe')).recovered.left.slot;
+    assert.equal(rejection.code,70006);
+    f.journal.left=rejection;
+    assert.equal((await f.execute('observe')).outcome,'rejected');
+    assert.equal(f.requests.length,1);
+    assert.equal(f.store.userInfo.total_click_consume,1000);
+  }
+  console.log('PASS: fixed-slot handoff, lost result recovery, cooldown projection, and conflict checks.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

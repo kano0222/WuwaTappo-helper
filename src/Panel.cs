@@ -56,6 +56,7 @@ namespace Tappo {
             readonly RewardResources resources;
             readonly UiTheme theme;
             bool confirming;
+            bool accountSync;
             bool requested;
             public HarvestRow(ClaimEntry entry,RewardResources resources,bool confirming,UiTheme theme) {
                 Entry=entry;this.resources=resources;this.confirming=confirming;this.theme=theme;
@@ -64,7 +65,7 @@ namespace Tappo {
             internal static string InitialName(ClaimEntry entry) {return entry.reward==null?UiText.Get("宝箱奖励"):entry.reward.assetName??"—";}
             public DateTime AcquiredAt {get{return ReceiptLocalTime(Entry);}}
             public string RecentTime {get{return ActivityRecord.FormatTime(AcquiredAt);}}
-            public string ConfirmationText {get{return confirming?UiText.Get("确认中"):"";}}
+            public string ConfirmationText {get{return confirming?UiText.Get(accountSync?"同步中":"确认中"):"";}}
             public string Name {get;private set;}
             public BitmapSource Thumbnail {get;private set;}
             public event PropertyChangedEventHandler PropertyChanged;
@@ -112,6 +113,11 @@ namespace Tappo {
                 confirming=pending;
                 if(PropertyChanged!=null)PropertyChanged(this,new PropertyChangedEventArgs("ConfirmationText"));
             }
+            internal void SetAccountSync(bool syncing) {
+                if(accountSync==syncing)return;
+                accountSync=syncing;
+                if(PropertyChanged!=null)PropertyChanged(this,new PropertyChangedEventArgs("ConfirmationText"));
+            }
             internal bool Matches(ClaimEntry next,RewardResources source) {
                 return ReferenceEquals(resources,source)&&SameReceipt(Entry,next);
             }
@@ -124,6 +130,7 @@ namespace Tappo {
             }
         }
         sealed class InstanceView {
+            internal string[] claimSyncReceipts=Array.Empty<string>();
             internal RuntimeStore store;
             internal ActivityLog activityLog;
             internal bool activityReading,needsLegacyReceipt;
@@ -1161,6 +1168,7 @@ namespace Tappo {
             if(managed&&unconfigured)return;
             var query=E<TextBox>("LogSearch").Text.Trim();
             var recent=activityLog.Recent;
+            ApplyActivitySync();
             var snapshotChanged=!ReferenceEquals(displayedLogs,recent);
             var languageChanged=active.logLanguage!=UiText.Language;
             if(snapshotChanged)active.fullLogs=active.filteredLogs=null;
@@ -1284,6 +1292,38 @@ namespace Tappo {
             catch {active.ledger=null;Text("TotalValue","—");Text("CountCaption","统计读取失败");ShowHarvest(null,readError:true);return;}
             Text("TotalValue",ledger.ChestTotal.ToString("N0"));Text("CountCaption","");
             ShowHarvest(ledger,appPath:path,pending:pending);
+        }
+        bool IsClaimSync(string operationId) {
+            return active.claimSyncReceipts.Contains(operationId);
+        }
+        void ApplyActivitySync() {
+            bool changed=false;
+            foreach(var row in activityLog.Recent)changed|=row.SetAccountSync(IsClaimSync(row.operationId));
+            if(changed) {active.logQuery=null;active.logSearchText=null;}
+        }
+        void ApplyHarvestSync(IEnumerable<HarvestRow> rows) {
+            if(rows==null)return;
+            foreach(var row in rows)row.SetAccountSync(row.Entry.IsChest&&IsClaimSync(row.Entry.operationId));
+        }
+        void UpdateClaimSync(Status status,bool healthyPending) {
+            var ids=Array.Empty<string>();
+            var sync=status==null?null:status.claimSync;
+            if(healthyPending&&sync!=null&&sync.receiptIds!=null&&!string.IsNullOrEmpty(sync.operationId)&&status.connected==true&&status.recovering&&
+               status.fault==null&&status.connectionFailure==null&&!status.retrying&&status.state!=null&&
+               status.state.loggedIn&&!status.state.locked&&!string.IsNullOrEmpty(status.state.accountKey)) {
+                try {
+                    var journal=store.Read<Journal>("pending.json");
+                    if(journal!=null&&journal.id==sync.operationId&&journal.before!=null&&journal.before.accountKey==status.state.accountKey&&
+                       journal.action!=null&&(journal.action.kind=="claim"||journal.action.kind=="claim-pair"))
+                        ids=sync.receiptIds;
+                } catch(IOException) {} catch(UnauthorizedAccessException) {} catch(ArgumentException) {} catch(InvalidOperationException) {}
+            }
+            if(active.claimSyncReceipts.SequenceEqual(ids))return;
+            active.claimSyncReceipts=ids;
+            ApplyActivitySync();
+            ApplyHarvestSync(active.recentHarvest);
+            ApplyHarvestSync(active.fullHarvestHistory);
+            ApplyHarvestSync(active.filteredHarvestHistory);
         }
         ClaimEntry[] ReadPendingHarvest() {
             active.needsLegacyReceipt=false;
@@ -1527,6 +1567,7 @@ namespace Tappo {
                     if(i<rows.Count&&rows[i].Matches(entry,projection.source))rows[i].SetConfirming(projection.confirming.Contains(entry));
                     else rows.Insert(i,new HarvestRow(entry,projection.source,projection.confirming.Contains(entry),theme));
                 }
+                ApplyHarvestSync(rows);
                 AttachHarvest(list.Name,"HarvestHistoryEmpty",rows,emptyMessage);
             } else {
                 BindHarvest(list.Name,"HarvestHistoryEmpty",ref rows,slice,projection.source,emptyMessage,projection.confirming);
@@ -1598,6 +1639,7 @@ namespace Tappo {
                 }
                 for(int i=0;i<entries.Length;i++)rows[i].SetConfirming(confirming.Contains(entries[i]));
             }
+            ApplyHarvestSync(rows);
             AttachHarvest(listName,emptyName,rows,emptyMessage,added+removed!=0);
         }
         void AttachHarvest(string listName,string emptyName,ObservableCollection<HarvestRow> rows,string emptyMessage,bool updated=false) {
@@ -2143,6 +2185,7 @@ namespace Tappo {
                 if(alive&&!history)startupError=null;
                 var state=s==null?null:s.state;
                 lastDisplayedStatus=s;
+                UpdateClaimSync(s,runtime.pending&&!history&&!runtime.pathUnavailable);
                 RefreshTotal();
                 if(unconfirmedCommand!=null&&s!=null) {
                     var sameSession=unconfirmedSession==null||s.identity!=null&&s.identity.session==unconfirmedSession;
@@ -2169,7 +2212,8 @@ namespace Tappo {
                     if(pending&&s.fault==null) {label="处理中";color="#FFF0D1";message="正在检查领取或补充是否成功";detail=s.manuallyPaused?"已停止运行，核对完成后仍保持停止。":s.paused?"核对完成后会自动继续。":"";}
                     if(s.fault!=null) {label="需处理";color="#F8E0D8";message=pending?"请核对上次操作":"后台已暂停";detail=PendingFaultText(s.fault);}
                     if(s.recovering) {
-                        label="检查中";color="#FFF0D1";message="正在核对上次操作结果";
+                        label="检查中";color="#FFF0D1";message=active.claimSyncReceipts.Length>0?
+                            "奖励已到账，正在等待账号同步":"正在核对上次操作结果";
                         detail=s.readRetryStage=="account"&&s.fault!=null?PendingFaultText(s.fault):"";
                         if(s.manuallyPaused)detail=(UiText.Display(detail)+" "+UiText.Get("已停止运行，检查后也不会自动继续。")).Trim();
                     }
@@ -2245,6 +2289,7 @@ namespace Tappo {
                 Chest("Left","left",s,snapshotCurrent,valid);Chest("Right","right",s,snapshotCurrent,valid);
                 Activity(s,identity);
             } catch(Exception) {
+                UpdateClaimSync(null,false);
                 Text("StatusLabel","状态未知");ShowRunDetails("无法确认后台状态","暂时无法读取运行记录。请勿重复启动；请导出日志。");
                 PresentMiniStatus("状态未知",E<TextBlock>("MainMessage").Text,E<TextBlock>("DetailMessage").Text,false,false,true,
                     E<Button>("ResetPendingButton").Visibility==Visibility.Visible);
@@ -2314,6 +2359,7 @@ namespace Tappo {
             }
         }
         void ShowActivity(Status status,string identity) {
+            ApplyActivitySync();
             var readNotice=E<TextBlock>("LogReadNotice");
             readNotice.Visibility=activityLog.ReadError==null?Visibility.Collapsed:Visibility.Visible;
             if((string)E<ListBox>("Navigation").SelectedValue=="ActivityPage") {
@@ -2334,7 +2380,7 @@ namespace Tappo {
             var shown=entries.OrderByDescending(entry=>entry.at).Take(30).ToArray();
             var list=E<ItemsControl>("ActivityRecords");
             var current=list.ItemsSource as ActivityRecord[];
-            if(current==null||current.Length!=shown.Length||current.Where((entry,index)=>entry.at!=shown[index].at||entry.message!=shown[index].message).Any())
+            if(current==null||current.Length!=shown.Length||current.Where((entry,index)=>entry.at!=shown[index].at||entry.Message!=shown[index].Message).Any())
                 list.ItemsSource=shown;
             E<FrameworkElement>("ActivityEmpty").Visibility=shown.Length==0?Visibility.Visible:Visibility.Collapsed;
         }

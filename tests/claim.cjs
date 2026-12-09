@@ -2,7 +2,8 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const transport=fs.readFileSync(path.join(__dirname,'../src/Bridge/claim-transport.js'),'utf8');
-const source=fs.readFileSync(path.join(__dirname,'../src/Bridge/claim.js'),'utf8').replace('__CLAIM_TRANSPORT__',transport);
+const source=fs.readFileSync(path.join(__dirname,'../src/Bridge/claim.js'),'utf8').replace('__CLAIM_TRANSPORT__',transport)
+  .replace('__CLAIM_EVIDENCE__',fs.readFileSync(path.join(__dirname,'../src/Bridge/claim-evidence.js'),'utf8'));
 const selection=fs.readFileSync(path.join(__dirname,'../src/Bridge/state.js'),'utf8').split('const claimClickNum=')[1];
 const drain=async()=>{for(let i=0;i<25;i++)await Promise.resolve()};
 function fixture(kind='success',side='left',quiet=false,receiptFields={}){
@@ -79,13 +80,14 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
       return {accountKey:'test-key',total,consumed,left,right,observedAt:time};
     },Date:{now:()=>time},setTimeout,clearTimeout});
   const injected='const s=store,m=api,snapshot=takeSnapshot,readServer=read,account="test",accountKey="test-key",sameAccount=()=>store.isLoggedIn&&store.userInfo.cuid==="test",locked=()=>snapshot().locked;const freshClaimRead=s=>Date.now()-s.observedAt<5000;const bounded=observeBudget;const failure=(e,stage)=>({failureStage:stage,errorType:e.name??"Error",httpStatus:e.status??0,code:e.code??0,retryAfterMs:e.retryAfterMs??0,requiredRetryAfterMs:e.retryAfterMs??0});\nconst claimClickNum='+selection;
-  async function evaluate(recover=false,id='op-1'){
+  async function evaluate(recover=false,id='op-1',saved=null){
     const script=source.replace('__STATE__',injected).replace('__SIDE__',JSON.stringify(side)).replaceAll('__RECOVER__',String(recover))
       .replace('await import(__CLICKMODULE__)','persistence').replaceAll('__SAVECLICKS__','"save"').replaceAll('__OPENCHEST__','"open"').replaceAll('__DECODE__','"decode"')
       .replaceAll('__BAGLIST__','"bag"').replaceAll('__REFRESHPANEL__','"ready"')
       .replaceAll('__CHESTHOST__',JSON.stringify(quiet?'https://api-mc-wuwatappo.kurogames-global.com':'')).replaceAll('__CHESTCOOKIE__','"cookie"').replaceAll('__CHESTTOAST__','"toast"').replaceAll('__CHESTRENEW__','""')
       .replaceAll('__BEFORE_OPERATIONID__',JSON.stringify(id)).replaceAll('__BEFORE_ACCOUNTKEY__','"test-key"')
-      .replace('__CLAIM_SERVER__','null')
+      .replace('__CLAIM_SERVER__',saved?JSON.stringify({total:3000,consumed:1000,left:3000,right:2000}):'null')
+      .replace('__CLAIM_RECOVERY__',JSON.stringify(saved))
       .replaceAll('__BEFORE_LEFT__','3000').replaceAll('__BEFORE_RIGHT__','2000').replaceAll('__BEFORE_CONSUMED__',kind==='server-poor'?'2010':'1000');
     let timer;
     try{return await Promise.race([vm.runInContext(script,context),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('observer blocked on a remote request')),1000)})]);}
@@ -114,7 +116,7 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
         toast(){toasts++},async renew(){renews++;if(kind==='renew-error')throw Error('renew failed')},
         decode(e){decodes++;if(e.code!==0)throw Object.assign(Error('business'),{code:e.code});return e.data}};
       const request=await vm.runInNewContext('(async()=>{'+requestScript+'})()',{
-        m:module,sameAccount:()=>kind!=='account'&&!(kind==='http-expired-old-account'&&calls),locked:()=>false,AbortSignal,
+        m:module,bounded:p=>p,sameAccount:()=>kind!=='account'&&!(kind==='http-expired-old-account'&&calls),locked:()=>false,AbortSignal,
         localStorage:{getItem:()=>''},crypto:{randomUUID:()=> '11111111-1111-4111-8111-111111111111'},
         fetch:async(url,options)=>{calls++;assert.equal(url,host+'/api/frontend/chests/open');assert.equal(options.method,'POST');
           assert.equal(options.headers.Authorization,'Bearer test-token');assert.equal(options.redirect,'error');
@@ -143,7 +145,7 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
     assert.deepEqual(f.cooldowns,[[true,'test',side,9000,9000]],kind+' native cooldown projection');
     assert.equal(stats.calls,1);assert.equal(stats.applies,1);assert.equal(result.available,kind==='clicks'?1005:kind==='report-before'?1015:kind==='query-ahead'?900:1000);assert.equal(f.store.userInfo.appearance,'keep');
     assert.equal(stats.state.local,kind==='clicks'?5:0);assert.equal(stats.folds,0);assert.equal(stats.saves,0);assert(!stats.state.claimBusy);checks++;
-    assert.equal(result.rewardVerified,true);assert.equal(result.reward.assetId,123);assert.equal(result.reward.quantityBefore,5);assert.equal(result.reward.quantityAfter,6);assert.equal(stats.emits,kind.startsWith('ui-')?2:1);assert.equal(result.uiRefreshRequested,kind!=='ui-error');
+    assert.equal(result.rewardVerified,true);assert.equal(result.reward.assetId,123);assert.equal(result.reward.quantityBefore,5);assert.equal(result.reward.quantityAfter,6);assert.equal(stats.emits,1);assert.equal(result.uiRefreshRequested,!kind.startsWith('ui-'));
   }
   for(const kind of ['preflight-error','bag-preflight-error']){
     const f=fixture(kind);await f.evaluate();await drain();
@@ -180,7 +182,7 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
   {
     const f=fixture('bag-unchanged');await f.evaluate();const result=await f.settle();assert.equal(result.outcome,'unknown');
     f.advance(70000);await f.evaluate(true);await drain();const unverified=await f.evaluate(true);
-    assert.equal(unverified.outcome,'unknown');assert.equal(unverified.failureStage,'reward-verify');assert.equal(unverified.waitReason,'reward');assert.equal(f.stats().calls,1);assert.equal(f.stats().emits,1);checks++;
+    assert.equal(unverified.outcome,'unknown');assert.equal(unverified.failureStage,'reward-verify');assert.equal(unverified.waitReason,'reward');assert.equal(f.stats().calls,1);assert.equal(f.stats().emits,0);checks++;
   }
   for(const [kind,wait] of [['cooldown-first','consumption'],['bag-delayed','reward']]){
     const f=fixture(kind);await f.evaluate();await drain();
@@ -189,12 +191,15 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
     assert.equal(pending.confirmedServer,undefined);assert.equal(pending.rewardVerified,undefined);
     assert.equal(pending.observedServer.left,9000);assert.equal(pending.serverObservedAt,5000);
     assert.equal(early.state.left,9000);assert.equal(early.state.right,2000);
-    assert.equal(early.state.consumed,2000);assert.equal(early.emits,1);
+    assert.equal(early.state.consumed,2000);assert.equal(early.emits,0);
     if(kind==='cooldown-first') {
-      assert.equal(early.bagReads,1);assert.equal(pending.observedServer.consumed,1000);
+      assert.equal(early.bagReads,2);assert.equal(pending.observedServer.consumed,1000);
+      assert.equal(pending.bagSatisfiedAt,5000);assert.equal(pending.accountSatisfiedAt,null);
       f.reflectDebit();
     }
-    assert.equal((await f.settle()).outcome,'confirmed');
+    const confirmed=await f.settle();
+    assert.equal(confirmed.outcome,'confirmed');
+    if(kind==='cooldown-first')assert(confirmed.accountSatisfiedAt>confirmed.bagSatisfiedAt);
     const final=f.stats();
     assert.equal(final.emits,1);assert.equal(final.calls,1);assert.equal(final.applies,1);
     assert.equal(final.folds,0);assert.equal(final.saves,0);checks++;
@@ -205,7 +210,7 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
     vm.runInContext('globalThis.__TAPPO_HELPER_TX__=null',f.context);
     const result=await f.evaluate(true);
     assert.equal(result.outcome,'unknown');assert.equal(result.failureStage,'receipt-missing');
-    assert.equal(f.stats().calls,1);assert.equal(f.stats().emits,1);checks++;
+    assert.equal(f.stats().calls,1);assert.equal(f.stats().emits,0);checks++;
   }
   {
     const f=fixture('cumulative-lag');await f.evaluate();const final=await f.settle();
@@ -253,6 +258,17 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
   {
     const f=fixture();await f.evaluate();await drain();vm.runInContext('globalThis.__TAPPO_HELPER_TX__=null',f.context);
     const result=await f.evaluate(true);assert.equal(result.outcome,'unknown');assert.equal(result.failureStage,'receipt-missing');assert.equal(f.stats().calls,1);checks++;
+  }
+  {
+    const f=fixture();await f.evaluate();
+    const result=await f.settle();
+    const saved={reward:result.reward,clickNum:result.clickNum,receivedAt:result.claimReceivedAt,cooldown:result.receiptCooldown};
+    vm.runInContext('globalThis.__TAPPO_HELPER_TX__=null',f.context);
+    await f.evaluate(true,'op-1',saved);await drain();
+    const recovered=await f.evaluate(true,'op-1',saved);
+    assert.equal(recovered.outcome,'confirmed');
+    assert.equal(recovered.reward.quantityAfter,recovered.reward.quantityBefore+1);
+    assert.equal(f.stats().calls,1);checks++;
   }
   {
     const f=fixture('long');const first=await f.evaluate();await drain();assert.equal(first.outcome,'pending');

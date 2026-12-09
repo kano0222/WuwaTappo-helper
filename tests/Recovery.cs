@@ -65,9 +65,51 @@ namespace Tappo {
                     Check(blocked?ledger.receipts==null:ledger.receipts.Single().receivedAt==(restarted?99850:99900)&&ledger.receipts.Single().reward.rarity=="rare",
                         scenario+" claimed reward was exposed early or lost its receipt details");
                     if(scenario=="account")Check(old.Recoveries==0,"recovery ran for another account");
+                    if(scenario=="receipt-lost")Check(worker.Status.recoveryStage=="receipt-missing"&&worker.Status.readRetryAt==null,
+                        "lost single receipt kept scheduling verification");
                     if(scenario=="manual-pause")Check(worker.Status.paused&&worker.Status.manuallyPaused,"automatic recovery overrode manual pause");
                     if(scenario=="disconnect"||scenario=="startup-disconnect")Check(reconnections==1,"pending prevented reconnect");
                     if(scenario=="query"||scenario=="save")Check(old.Recoveries==2,"transient recovery stage did not retry");
+                }
+                foreach(var nextAction in new[]{"boost","claim","paused"}) {
+                    var manuallyPaused=nextAction=="paused";
+                    var store=new RuntimeStore(Path.Combine(root,"archive-claim-"+nextAction));
+                    var client=new FakeClient();
+                    client.State.left=client.State.right=900000;client.State.available=0;
+                    if(nextAction=="claim") {
+                        client.State.right=1000;client.State.available=2000;
+                        client.ClaimResult=()=>{
+                            var after=Tests.Copy(client.State);after.right=900000;
+                            after.consumed+=1000;after.available-=1000;after.confirmedServer=Server(after);
+                            return after;
+                        };
+                    }
+                    store.Begin(new Plan {kind="claim",side="left"},Tests.Copy(client.State),Server(client.State));
+                    client.RecoveryResult=j=>new Snapshot {accountKey=j.before.accountKey,operationId=j.id,
+                        outcome="unknown",failureStage="receipt-missing"};
+                    Worker worker=null;
+                    long now=100000;
+                    int loops=0;
+                    worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                        now+=ms;
+                        loops++;
+                        if(loops==1&&manuallyPaused)
+                            store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="pause",action="pause"});
+                        if(loops==4)
+                            store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="archive",
+                                action="reset",pendingHash=store.PendingHash()});
+                        if(loops>=7||client.Boosts>0||client.Claims>0)worker.RequestDisconnect();
+                        return Task.FromResult(0);
+                    },()=>now);
+                    await worker.Run();
+                    var expectedClaims=nextAction=="claim"?1:0;
+                    Check(client.Recoveries==1&&client.Claims==expectedClaims&&new ClaimHistory(store,null).Total==expectedClaims,
+                        "archive of unknown claim polled, resent, or created a ledger entry");
+                    Check(Directory.GetFiles(store.FilePath("history"),"pending-*.resolution.json").Length==1,
+                        "unknown operation did not retain its archive");
+                    Check(nextAction=="claim"?client.State.left==900000&&client.State.right==900000:
+                        manuallyPaused?client.Boosts==0&&worker.Status.manuallyPaused:client.Boosts>0,
+                        "archive did not honor manual pause or unblock the next eligible operation");
                 }
                 foreach(var pending in new[]{false,true}) {
                     var store=new RuntimeStore(Path.Combine(root,"startup-fatal-"+pending));var client=new FakeClient();int persists=0,reconnections=0,waits=0;
