@@ -1382,7 +1382,8 @@
                 <Grid x:Name="RewardHistoryToolbar" Height="32" VerticalAlignment="Top">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="2*" MinWidth="140" MaxWidth="232"/><ColumnDefinition Width="116"/>
+                    <ColumnDefinition Width="2*" MinWidth="164" MaxWidth="232"/><ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="108"/>
                   </Grid.ColumnDefinitions>
                   <TextBlock x:Name="RewardHistoryTitle" Text="奖励获取记录" Style="{StaticResource Heading}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                   <Border x:Name="HarvestSearchFrame" Grid.Column="2" Margin="0,0,8,0" Padding="8,0,3,0">
@@ -1421,7 +1422,21 @@
                       </Button>
                     </Grid>
                   </Border>
-                  <ComboBox x:Name="RewardPeriod" Grid.Column="3" Style="{StaticResource ParameterSelect}" Height="32" SelectedIndex="0"
+                  <ComboBox x:Name="RewardHistorySource" Grid.Column="3" Margin="0,0,8,0" Height="32" SelectedIndex="0"
+                            AutomationProperties.Name="筛选奖励来源">
+                    <ComboBox.Style>
+                      <Style TargetType="ComboBox" BasedOn="{StaticResource ParameterSelect}">
+                        <Setter Property="Width" Value="108"/>
+                        <Style.Triggers>
+                          <Trigger Property="Language" Value="en-US"><Setter Property="Width" Value="184"/></Trigger>
+                        </Style.Triggers>
+                      </Style>
+                    </ComboBox.Style>
+                    <ComboBoxItem Content="全部来源" Tag=""/>
+                    <ComboBoxItem Content="宝箱" Tag="chest"/>
+                    <ComboBoxItem Content="升阶合成" Tag="upgrade-synthesis"/>
+                  </ComboBox>
+                  <ComboBox x:Name="RewardPeriod" Grid.Column="4" Style="{StaticResource ParameterSelect}" Height="32" SelectedIndex="0"
                             AutomationProperties.Name="筛选奖励获取时间">
                     <ComboBoxItem Content="全部时间" Tag="0"/>
                     <ComboBoxItem Content="今天" Tag="1"/>

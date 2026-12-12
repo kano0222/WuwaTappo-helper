@@ -235,6 +235,15 @@ namespace Tappo {
                         ((Panel.HarvestRow)rewardTable.Items[0]).ConfirmationText=="确认中"&&
                         panel.E<TextBlock>("TotalValue").Text=="5"&&Rarity(panel,"Rare").Count=="3"&&
                         panel.E<TextBlock>("ClaimsValue").Text==beforeRun,"pending rewards guessed details or entered official statistics");
+                    var pendingSource=panel.E<ComboBox>("RewardHistorySource");
+                    pendingSource.SelectedIndex=2;
+                    Check(panel.HarvestHistoryList.Items.Count==0&&recentHarvest.Items.Count==6&&Rarity(panel,"Rare").Count=="3",
+                        "synthesis filter included pending chests or changed the overview");
+                    pendingSource.SelectedIndex=1;
+                    Check(panel.HarvestHistoryList.Items.Count==5&&
+                        ((Panel.HarvestRow)panel.HarvestHistoryList.Items[0]).ConfirmationText=="确认中",
+                        "chest filter dropped a pending receipt without reward details");
+                    pendingSource.SelectedIndex=0;
                     navigation.SelectedValue="Overview";
                     Render(panel,output,"harvest-receipts-pending");
                     ledger.Record(ClaimEntry.FromReceipt(first.operationId,first.receivedAt,reward),second);
@@ -457,6 +466,61 @@ namespace Tappo {
                     ReferenceEquals(history.ItemContainerGenerator.ContainerFromIndex(0),firstContainer),
                     "clearing reward search rebuilt the unchanged full view");
 
+                var source=panel.E<ComboBox>("RewardHistorySource");
+                Check(source.Items.Cast<ComboBoxItem>().Select(item=>(string)item.Tag)
+                    .SequenceEqual(new[]{"","chest",SynthesisPlan.Upgrade}),
+                    "source options must only offer all, chest and helper-supported upgrade synthesis");
+                var blueReward=new RewardDetails {assetType="emote",assetName="Blue Synthesis",rarity="rare"};
+                primaryLedger.Record(
+                    ClaimEntry.FromReceipt("legacy-source",noon.AddSeconds(-12).ToUnixTimeMilliseconds(),blueReward,source:null),
+                    ClaimEntry.FromReceipt("upgrade-today",noon.AddSeconds(-120).ToUnixTimeMilliseconds(),blueReward,source:"upgrade-synthesis"),
+                    ClaimEntry.FromReceipt("upgrade-red",noon.AddSeconds(-121).ToUnixTimeMilliseconds(),
+                        new RewardDetails {assetType="emote",assetName="Red Synthesis",rarity="rare"},source:SynthesisPlan.Upgrade),
+                    ClaimEntry.FromReceipt("upgrade-older",noon.AddDays(-8).ToUnixTimeMilliseconds(),blueReward,source:"upgrade-synthesis"),
+                    ClaimEntry.FromReceipt("same-tier",noon.AddSeconds(-122).ToUnixTimeMilliseconds(),blueReward,source:"same-tier-synthesis"),
+                    ClaimEntry.FromReceipt("unknown-source",noon.AddSeconds(-124).ToUnixTimeMilliseconds(),blueReward,source:"unrecognized"));
+                panel.Refresh();
+                statistics=rarity.ItemsSource;
+                click(next);
+                source.SelectedIndex=2;
+                Func<string> sourceMatches=()=>string.Join(",",panel.HarvestHistoryList.Items.Cast<Panel.HarvestRow>().Select(row=>row.Entry.operationId));
+                Check(page()=="1 / 1"&&count.Text=="2 条记录"&&sourceMatches()=="upgrade-today,upgrade-red"&&
+                    ReferenceEquals(statistics,rarity.ItemsSource),
+                    "source alone did not reset pagination and show both of today's upgrades");
+                search.Text="blue";
+                Check(page()=="1 / 1"&&count.Text=="1 条记录"&&sourceMatches()=="upgrade-today"&&ReferenceEquals(statistics,rarity.ItemsSource),
+                    "source, date and name did not match across all pages or changed statistics");
+                period.SelectedIndex=0;
+                Check(sourceMatches()=="upgrade-today,upgrade-older","expanding the period dropped the active source filter");
+                panel.SelectInstance(id);
+                Check(source.SelectedIndex==0&&search.Text=="","source filter leaked to the other instance");
+                panel.SelectInstance("");
+                Check(source.SelectedIndex==2&&sourceMatches()=="upgrade-today,upgrade-older","returning to the instance lost its source filter");
+                language.SelectedIndex=1;
+                window.UpdateLayout();
+                Check(sourceMatches()=="upgrade-today,upgrade-older"&&search.Text=="blue"&&
+                    (string)((ComboBoxItem)source.SelectedItem).Content=="Enhance Synthesis"&&
+                    ((Panel.HarvestRow)panel.HarvestHistoryList.Items[0]).Source=="Enhance Synthesis",
+                    "language switch lost the source filter or left stale source labels");
+                panel.Render(Path.Combine(output,"reward-search-source-en.png"),760,560);
+                language.SelectedIndex=0;
+                source.SelectedIndex=0;
+                var allMatches=panel.HarvestHistoryList.Items.Cast<Panel.HarvestRow>().ToArray();
+                Check(search.Text=="blue"&&allMatches.Length==9&&page()=="1 / 1"&&
+                    allMatches.Any(row=>row.Entry.operationId=="same-tier"&&row.Source=="平阶合成")&&
+                    allMatches.Any(row=>row.Entry.operationId=="unknown-source"&&row.Source=="来源未知"),
+                    "all sources should keep the name search and display legacy and unknown receipts");
+                source.SelectedIndex=1;
+                Check(sourceMatches()=="blue-live,a5,legacy-source,a55,a115","legacy records with no source did not match Chest");
+                click(clear);
+                Check(source.SelectedIndex==1&&page()=="1 / 13"&&count.Text=="128 条记录",
+                    "clearing the name should keep only chest rewards");
+                panel.SelectInstance(id);
+                source.SelectedIndex=2;
+                Check(panel.HarvestHistoryList.Items.Count==0&&empty.Text=="未找到匹配的奖励"&&count.Text=="0 条记录"&&page()=="1 / 1",
+                    "source filter with no matches left stale rows, count or page");
+                source.SelectedIndex=0;
+                Check(panel.HarvestHistoryList.Items.Count==10&&page()=="1 / 6","selecting all sources did not restore the first page");
             }
             using(var reopened=new Panel(primary,preview:true,managed:true)) {
                 reopened.E<ListBox>("Navigation").SelectedValue="HarvestPage";
@@ -486,13 +550,22 @@ namespace Tappo {
             var title=panel.E<TextBlock>("RewardHistoryTitle");
             var frame=panel.E<Border>("HarvestSearchFrame");
             var period=panel.E<ComboBox>("RewardPeriod");
+            var sourceFilter=panel.E<ComboBox>("RewardHistorySource");
             var search=panel.E<TextBox>("HarvestSearch");
             Check(panel.E<ColumnDefinition>("NavigationColumn").Width.Value==sidebar&&
                 title.ActualWidth<=frame.TranslatePoint(new Point(),toolbar).X&&
-                frame.TranslatePoint(new Point(frame.ActualWidth,0),toolbar).X<period.TranslatePoint(new Point(),toolbar).X&&
+                toolbar.Children.IndexOf(sourceFilter)<toolbar.Children.IndexOf(period)&&
+                frame.TranslatePoint(new Point(frame.ActualWidth,0),toolbar).X<sourceFilter.TranslatePoint(new Point(),toolbar).X&&
+                sourceFilter.TranslatePoint(new Point(sourceFilter.ActualWidth,0),toolbar).X<period.TranslatePoint(new Point(),toolbar).X&&
                 period.TranslatePoint(new Point(period.ActualWidth,0),toolbar).X<=toolbar.ActualWidth+0.1&&
-                frame.ActualHeight==period.ActualHeight&&frame.ActualWidth>period.ActualWidth&&
+                frame.ActualHeight==period.ActualHeight&&period.ActualHeight==sourceFilter.ActualHeight&&frame.ActualWidth>period.ActualWidth&&
                 AutomationProperties.GetName(search)==(locale==1?"Search rewards":"搜索奖励"),"reward filter toolbar overlaps or clips at "+width);
+            Check(AutomationProperties.GetName(sourceFilter)==(locale==1?"Filter rewards by source":"筛选奖励来源"),
+                "source filter accessible name was not localized");
+            Check(locale!=0||sourceFilter.ActualWidth==period.ActualWidth,"Chinese source and period selectors should have equal widths");
+            foreach(ComboBoxItem item in sourceFilter.Items)
+                Check(!Panel.IsTextClipped(sourceFilter,(string)item.Content,sourceFilter.ActualWidth-sourceFilter.Padding.Left-sourceFilter.Padding.Right),
+                    "source filter option clips at "+width+": "+item.Content);
             var history=panel.E<ItemsControl>("HarvestHistory");
             var sourceHeader=panel.E<TextBlock>("RewardSourceHeader");
             var timeHeader=panel.E<TextBlock>("RewardTimeHeader");

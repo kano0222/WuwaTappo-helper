@@ -93,11 +93,12 @@ namespace Tappo {
                     }
                 }
             }
+            internal static string SourceKey(ClaimEntry entry) {return entry.IsChest?"chest":entry.source;}
             public string Source {
                 get {
-                    if(Entry.IsChest)return UiText.Get("宝箱");
-                    switch(Entry.source) {
-                        case "upgrade-synthesis":return UiText.Get("升阶合成");
+                    switch(SourceKey(Entry)) {
+                        case "chest":return UiText.Get("宝箱");
+                        case SynthesisPlan.Upgrade:return UiText.Get("升阶合成");
                         case "same-tier-synthesis":return UiText.Get("平阶合成");
                         default:return UiText.Get("来源未知");
                     }
@@ -146,7 +147,8 @@ namespace Tappo {
             internal DateTime ledgerWritten;
             internal ObservableCollection<HarvestRow> recentHarvest,fullHarvestHistory,filteredHarvestHistory;
             internal HarvestProjection harvestProjection;
-            internal string harvestQuery="";
+            internal string harvestQuery="",harvestSource="";
+            internal bool HasHarvestFilter {get{return harvestSource.Length>0||!string.IsNullOrWhiteSpace(harvestQuery);}}
             internal int harvestPage,rewardPeriod,boundHarvestPageSize;
             internal double harvestOffset;
             internal bool followLog=true;
@@ -570,6 +572,7 @@ namespace Tappo {
             restoringHarvestFilters=true;
             try {
                 E<ComboBox>("RewardPeriod").SelectedIndex=active.rewardPeriod;
+                SelectTag(E<ComboBox>("RewardHistorySource"),active.harvestSource);
                 E<TextBox>("HarvestSearch").Text=active.harvestQuery;
             } finally {restoringHarvestFilters=false;}
             unconfigured=managed&&Instances.SavedPath(target.Root)==null&&!target.Exists("pending.json");
@@ -1114,16 +1117,17 @@ namespace Tappo {
                 if(managed&&unconfigured)ShowHarvest(null);
                 else RefreshTotal();
             };
+            var rewardSource=E<ComboBox>("RewardHistorySource");
+            rewardSource.SelectionChanged+=(s,e)=>{
+                if(restoringHarvestFilters||e.Source!=rewardSource||rewardSource.SelectedIndex<0)return;
+                active.harvestSource=SelectedTag(rewardSource);
+                ApplyHarvestFilters();
+            };
             var harvestSearch=E<TextBox>("HarvestSearch");
             harvestSearch.TextChanged+=(s,e)=>{
                 if(restoringHarvestFilters)return;
                 active.harvestQuery=harvestSearch.Text;
-                active.harvestPage=0;active.harvestOffset=0;
-                var projection=active.harvestProjection;
-                if(projection==null)return;
-                FilterHarvest(active,projection);
-                BindHarvestPage(projection,true,searchChanged:true);
-                ShowHarvestPager(projection);
+                ApplyHarvestFilters();
             };
             E<Button>("ClearHarvestSearch").Click+=(s,e)=>{harvestSearch.Clear();harvestSearch.Focus();};
             E<Button>("PreviousHarvestPage").Click+=(s,e)=>ChangeHarvestPage(-1);
@@ -1407,7 +1411,7 @@ namespace Tappo {
                 if(harvestDisplayed!=active) {
                     AttachHarvest("HarvestRecords","RecentHarvestEmpty",active.recentHarvest,
                         readError?"暂时无法读取收获记录":"暂无收获记录");
-                    if(!string.IsNullOrWhiteSpace(active.harvestQuery))FilterHarvest(active,projection);
+                    if(active.HasHarvestFilter)FilterHarvest(active,projection);
                     BindHarvestPage(projection,true);
                     ShowHarvestSummary(projection);
                 }
@@ -1461,19 +1465,29 @@ namespace Tappo {
             BindHarvestPage(active.harvestProjection,restoreScroll||harvestDisplayed!=active||projection!=null&&projection.period!=period);
             ShowHarvestSummary(active.harvestProjection);
         }
+        void ApplyHarvestFilters() {
+            active.harvestPage=0;active.harvestOffset=0;
+            var projection=active.harvestProjection;
+            if(projection==null)return;
+            FilterHarvest(active,projection);
+            BindHarvestPage(projection,true,filtersChanged:true);
+            ShowHarvestPager(projection);
+        }
         void FilterHarvest(InstanceView view,HarvestProjection projection) {
             var query=view.harvestQuery.Trim();
             var entries=projection.periodEntries;
-            if(query.Length==0) {
+            if(!view.HasHarvestFilter) {
                 projection.filtered=entries;
                 return;
             }
-            if(projection.source!=null&&projection.searchNames==null&&entries.Length>0) {
+            if(query.Length>0&&projection.source!=null&&projection.searchNames==null&&entries.Length>0) {
                 projection.searchNames=entries.Select(entry=>entry.reward!=null&&entry.reward.HasIdentity?
                     projection.source.Resolve(entry.reward).Name:Task.FromResult<string>(null)).ToArray();
                 if(projection.searchNames.Any(name=>!name.IsCompleted))RefreshHarvestSearchNames(view,projection);
             }
             projection.filtered=entries.Where((entry,index)=>{
+                if(view.harvestSource.Length>0&&HarvestRow.SourceKey(entry)!=view.harvestSource)return false;
+                if(query.Length==0)return true;
                 var name=projection.searchNames==null?null:projection.searchNames[index];
                 var displayName=name!=null&&name.Status==TaskStatus.RanToCompletion?name.Result:null;
                 return (displayName??HarvestRow.InitialName(entry)).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0;
@@ -1485,13 +1499,13 @@ namespace Tappo {
             await Window.Dispatcher.InvokeAsync(()=>{
                 if(disposed||active!=view||view.harvestProjection!=projection||string.IsNullOrWhiteSpace(view.harvestQuery))return;
                 FilterHarvest(view,projection);
-                BindHarvestPage(projection,false,searchChanged:true);
+                BindHarvestPage(projection,false,filtersChanged:true);
                 ShowHarvestPager(projection);
             });
         }
         string HarvestEmptyMessage(HarvestProjection projection) {
             if(projection.readError)return "暂时无法读取收获记录";
-            if(!string.IsNullOrWhiteSpace(active.harvestQuery))return "未找到匹配的奖励";
+            if(active.HasHarvestFilter)return "未找到匹配的奖励";
             return projection.period>0?"该时段暂无收获记录":"暂无收获记录";
         }
         int HarvestPageCount(HarvestProjection projection) {
@@ -1541,7 +1555,7 @@ namespace Tappo {
             active.harvestOffset=(next%HarvestPageSize)*rowHeight+offset%rowHeight;
             return true;
         }
-        void BindHarvestPage(HarvestProjection projection,bool restoreScroll,bool searchChanged=false) {
+        void BindHarvestPage(HarvestProjection projection,bool restoreScroll,bool filtersChanged=false) {
             var page=Math.Min(active.harvestPage,HarvestPageCount(projection)-1);
             if(page!=active.harvestPage||active.boundHarvestPageSize!=HarvestPageSize) {
                 active.harvestPage=page;active.harvestOffset=0;active.boundHarvestPageSize=HarvestPageSize;restoreScroll=true;
@@ -1550,13 +1564,13 @@ namespace Tappo {
             var full=active.fullHarvestHistory;
             var wanted=slice.ToDictionary(entry=>entry.operationId,StringComparer.Ordinal);
             var fullCount=Math.Min(HarvestPageSize,projection.periodEntries.Length);
-            active.separateHarvestResults=!string.IsNullOrWhiteSpace(active.harvestQuery)&&KeepFullListForClear(
+            active.separateHarvestResults=active.HasHarvestFilter&&KeepFullListForClear(
                 active.separateHarvestResults,full==null?fullCount:full.Count(row=>wanted.ContainsKey(row.Entry.operationId)),fullCount);
             var list=SelectSearchList("HarvestHistory","FilteredHarvestHistory",active.separateHarvestResults);
             var rows=active.separateHarvestResults?active.filteredHarvestHistory:full;
             var emptyMessage=HarvestEmptyMessage(projection);
-            if(searchChanged&&rows!=null) {
-                // The sorted receipts keep their relative order across name filters.
+            if(filtersChanged&&rows!=null) {
+                // The sorted receipts keep their relative order across filters.
                 // Retain matching rows and the virtualizing panel's existing ItemsSource.
                 for(int i=rows.Count-1;i>=0;i--) {
                     ClaimEntry entry;
@@ -1577,7 +1591,7 @@ namespace Tappo {
             else active.fullHarvestHistory=rows;
             if(restoreScroll) {
                 var viewport=RecordViewport(list,"HarvestHistoryViewport");
-                if(!searchChanged||viewport.VerticalOffset!=active.harvestOffset)viewport.ScrollToVerticalOffset(active.harvestOffset);
+                if(!filtersChanged||viewport.VerticalOffset!=active.harvestOffset)viewport.ScrollToVerticalOffset(active.harvestOffset);
             }
         }
         void ShowHarvestPager(HarvestProjection projection) {

@@ -1,5 +1,37 @@
 # 更新日志
 
+## [0.3.5] - 2026-12-12
+
+### 宝箱领取与收获记录
+
+- 修复领取调用异常后，助手长期停在核验阶段、无法继续自动领取和补数的问题。助手会尝试找回原回执，不会重复发送领取请求。若提示需要人工处理，请先在桌宠中核对结果，再点击「确认并继续」。
+- 奖励已进入背包但账号数据仍在同步时，面板和领取记录会显示同步状态。累计领取次数在核验完成后更新。
+- 「收获统计」的奖励获取记录可按宝箱或升阶合成筛选，也可同时搜索奖励名称。来源和名称只影响列表，统计仍按所选时段计算。
+
+### 更新与诊断
+
+- 修复重复点击「重启更新」导致更新器文件被占用，以及旧版缺少 `WuwaTappoHelper.exe.config` 时无法启动更新器的问题。
+- 从「运行记录」导出的诊断包新增更新阶段和错误信息，方便排查更新失败。
+
+<!-- en
+### Chest claims and reward history
+
+- Fixed a verification loop that could block automatic claims and refills after a failed chest call. The helper tries to recover the original receipt without resending the claim. If prompted, check the outcome in the desktop pet before selecting “Confirm and continue”.
+- The panel and claim history now show when a reward is in your inventory but account data is still syncing. Claim totals update after verification.
+- In Harvest, filter reward history by Chest or Enhance Synthesis and search by reward name at the same time. Only the date range affects the statistics.
+
+### Updates and diagnostics
+
+- Fixed updater startup failures caused by repeated restart clicks or a missing `WuwaTappoHelper.exe.config` in older installations.
+- Diagnostic exports from the activity log now include update stages and error details.
+-->
+
+<!-- release-only -->
+### 旧版无法启动更新时
+
+请退出助手，将 Windows x64 压缩包解压到原助手目录并覆盖同名文件。保留 `config.local.json` 和整个 `runtime/` 目录，以保留配置、实例和领取记录。
+<!-- /release-only -->
+
 ## [0.3.5-beta.1] - 2026-12-09
 
 ### 测试版 · 宝箱领取与恢复
