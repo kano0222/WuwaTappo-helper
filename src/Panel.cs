@@ -230,7 +230,8 @@ namespace Tappo {
         internal Func<CancellationToken,Task<string>> ReleaseNotesCheck;
         internal Func<CancellationToken,Task<UpdateInfo>> UpdateCheck;
         internal Func<UpdateInfo,Action<int>,CancellationToken,Task<string>> UpdateDownload=(info,progress,token)=>UpdateInstaller.Download(info,AppDomain.CurrentDomain.BaseDirectory,progress,token);
-        internal Action<string> InstallUpdate=UpdateInstaller.Launch;
+        internal Func<string,Process> InstallUpdate=UpdateInstaller.Launch;
+        Process updaterProcess;
         internal Action<string> OpenUpdatePage=url=>{Process.Start(new ProcessStartInfo(url){UseShellExecute=true});};
         readonly CancellationTokenSource remoteCancellation=new CancellationTokenSource();
         bool checkingUpdates,downloadingUpdate,launchingUpdate,disposed; UpdateInfo update; string updateStage;
@@ -1711,6 +1712,7 @@ namespace Tappo {
         public void StartTimer() {
             timer=new DispatcherTimer {Interval=TimeSpan.FromSeconds(1)};
             timer.Tick+=async(s,e)=>{
+                RefreshUpdateLaunch();
                 if(UpdateInstaller.Requested(AppDomain.CurrentDomain.BaseDirectory)) {
                     if(!Busy&&commandDepth==0&&!startingInstances&&!startupInProgress&&!exiting&&!choosingInstance&&!(managed?ManagedStores().Any(target=>WorkerOwnership.MayBeRunning(target,target.ReadWorkerStatus("status.json"),InspectIdentity)):Alive(ReadStatus()))) {AllowExit=true;Window.Close();if(Application.Current!=null)Application.Current.Shutdown();}
                     else {SetNotice("正在等待当前操作结束并退出，以安装更新…");Refresh();}
@@ -1832,20 +1834,30 @@ namespace Tappo {
             try {OpenUpdatePage(url);}
             catch {SetNotice("无法打开浏览器，请手动访问 "+url);Refresh();}
         }
+        void RefreshUpdateLaunch() {
+            if(updaterProcess==null||!updaterProcess.HasExited)return;
+            int code=updaterProcess.ExitCode;
+            updaterProcess.Dispose();updaterProcess=null;
+            if(code!=0)SetNotice("更新未完成");
+            UpdateCaption("重启更新");
+            E<Button>("UpdateButton").IsEnabled=true;
+        }
         internal async Task UpdateAction() {
             if(checkingUpdates||downloadingUpdate||launchingUpdate||disposed)return;
+            RefreshUpdateLaunch();
+            if(updaterProcess!=null)return;
             var button=E<Button>("UpdateButton");
             if(updateStage!=null) {
                 try {
                     launchingUpdate=true;button.IsEnabled=false;UpdateCaption("准备更新…");
-                    InstallUpdate(updateStage);
-                    // Keep the panel available on updater failure; its event coordinates a successful exit.
-                    UpdateCaption("重启更新");
+                    // Until the child exits, another attempt would overwrite its running image.
+                    updaterProcess=InstallUpdate(updateStage);
+                    if(updaterProcess==null)UpdateCaption("重启更新");
                 } catch(InvalidUpdateFilesException error) {
                     updateStage=null;UpdateCaption("重新下载");
                     SetNotice(error.Message);Refresh();
                 } catch {UpdateCaption("重启更新");SetNotice("更新启动失败，请重试。");Refresh();}
-                finally {launchingUpdate=false;if(!disposed)button.IsEnabled=true;}
+                finally {launchingUpdate=false;if(!disposed&&updaterProcess==null)button.IsEnabled=true;}
                 return;
             }
             if(update!=null&&update.available) {
@@ -2400,6 +2412,7 @@ namespace Tappo {
             finally {DisposeResources();}
         }
         void DisposeResources() {
+            if(updaterProcess!=null){updaterProcess.Dispose();updaterProcess=null;}
             foreach(var view in views.Values)view.diagnostics.Dispose();
             if(releaseNotesDialog!=null)releaseNotesDialog.Window.Close();
             if(releaseNotes!=null){releaseNotes.Dispose();releaseNotes=null;}

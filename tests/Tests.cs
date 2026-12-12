@@ -45,6 +45,9 @@ namespace Tappo {
         static void Reject(Action action,string message) {bool rejected=false;try{action();}catch{rejected=true;}Check(rejected,message);}
         static RuntimeStore Store() {return new RuntimeStore(Path.Combine(root,Guid.NewGuid().ToString("N")));}
         [STAThread] public static int Main(string[] args) {
+            if(args.Length==2&&args[0]=="--update-retry-fixture") {
+                using(var release=EventWaitHandle.OpenExisting(args[1]))return release.WaitOne(15000)?1:2;
+            }
             if(args.Length==2&&args[0]=="--diagnostic-process")return DiagnosticEvidenceChecks.Fixture(args[1]);
             if(args.Length>=2&&args[0]=="--hosted-webview-fixture")return HostedWebViewChecks.Fixture(args);
             if(args.Length>=2&&args[0]=="--pet-fixture")return PetLifecycleChecks.Fixture(args[1]);
@@ -1244,7 +1247,21 @@ namespace Tappo {
                 panel.CheckForUpdates().GetAwaiter().GetResult();Check(updateButton.Content.ToString()=="重启更新","automatic check discarded staged update");
                 int installs=0;panel.InstallUpdate=stage=>{Check(stage=="isolated-stage","wrong update stage");installs++;throw new IOException("launch failed");};
                 panel.UpdateAction().GetAwaiter().GetResult();Check(installs==1&&updateButton.IsEnabled&&panel.E<TextBlock>("PageNotice").Text.Contains("启动失败")&&updateButton.ToolTip.ToString().Contains("自动运行"),"installer launch failure lost retry or update impact");
-                panel.InstallUpdate=stage=>installs++;panel.UpdateAction().GetAwaiter().GetResult();Check(installs==2&&downloads==1,"restart downloaded again");
+                var releaseName="Local\\TappoUpdateTest-"+Guid.NewGuid().ToString("N");
+                using(var release=new EventWaitHandle(false,EventResetMode.ManualReset,releaseName))
+                using(var child=Process.Start(new ProcessStartInfo(typeof(Tests).Assembly.Location,"--update-retry-fixture "+releaseName) {UseShellExecute=false,CreateNoWindow=true})) {
+                    try {
+                        panel.InstallUpdate=stage=>{installs++;return child;};
+                        panel.UpdateAction().GetAwaiter().GetResult();
+                        panel.UpdateAction().GetAwaiter().GetResult();
+                        Check(installs==2&&downloads==1&&!updateButton.IsEnabled,"restart allowed a second updater while the first was active");
+                        release.Set();
+                        Check(child.WaitForExit(5000)&&child.ExitCode==1,"retry fixture did not finish with a failure");
+                        panel.InstallUpdate=stage=>{installs++;return null;};
+                        panel.UpdateAction().GetAwaiter().GetResult();
+                        Check(installs==3&&downloads==1&&updateButton.IsEnabled,"restart did not reuse the download after the updater exited");
+                    } finally {release.Set();}
+                }
                 panel.InstallUpdate=UpdateInstaller.Launch;
                 panel.UpdateAction().GetAwaiter().GetResult();
                 Check(updateButton.IsEnabled&&updateButton.Content.ToString()=="重新下载"&&updateButton.ToolTip==null,"missing update did not restore download or clear impact hint");
@@ -1253,8 +1270,8 @@ namespace Tappo {
                 panel.UpdateDownload=(info,progress,token)=>{downloads++;return Task.FromResult("replacement-stage");};
                 panel.UpdateAction().GetAwaiter().GetResult();
                 Check(downloads==2&&updateButton.Content.ToString()=="重启更新","invalid update could not be downloaded again");
-                panel.InstallUpdate=stage=>{Check(stage=="replacement-stage","invalid stage reused after download");installs++;};
-                panel.UpdateAction().GetAwaiter().GetResult();Check(installs==3,"replacement update did not reach installer");
+                panel.InstallUpdate=stage=>{Check(stage=="replacement-stage","invalid stage reused after download");installs++;return null;};
+                panel.UpdateAction().GetAwaiter().GetResult();Check(installs==4,"replacement update did not reach installer");
                 Check(!store.Exists("control.json"),"download or launch directly mutated automation");
             }
         }

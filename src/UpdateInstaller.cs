@@ -117,14 +117,18 @@ namespace Tappo {
             foreach(var name in Files)if(!plan.hashes.ContainsKey(name)||Hash(Path.Combine(stage,"payload",name))!=plan.hashes[name])throw new InvalidOperationException("已下载文件发生变化，请重新下载。");
             return plan;
         }
-        internal static void Launch(string stage) {
+        internal static Process Launch(string stage) {
             ValidatePlan(stage);
             var runner=Path.Combine(stage,"updater.exe");
             File.Copy(Platform.Executable,runner,true);
-            File.Copy(Platform.Executable+".config",runner+".config",true);
-            using(var process=Process.Start(new ProcessStartInfo(runner,"--apply-update \""+stage+"\"") {UseShellExecute=true,WorkingDirectory=stage})) {
-                if(process==null)throw new InvalidOperationException("更新程序未能启动，请重试。");
+            try {File.Copy(Platform.Executable+".config",runner+".config",true);}
+            catch(FileNotFoundException) {
+                // The published config contains only the CLR startup declaration.
+                File.Delete(runner+".config");
             }
+            var process=Process.Start(new ProcessStartInfo(runner,"--apply-update \""+stage+"\"") {UseShellExecute=true,WorkingDirectory=stage});
+            if(process==null)throw new InvalidOperationException("更新程序未能启动，请重试。");
+            return process;
         }
         internal static List<RuntimeStore> Stores(string root) {
             var result=new List<RuntimeStore> {new RuntimeStore(root)};
@@ -172,6 +176,7 @@ namespace Tappo {
         }
         internal static int Apply(string stage) {
             UpdatePlan plan=null;var restart=new List<RuntimeStore>();bool reopen=false;
+            int result=0;
             try {
                 plan=ValidatePlan(stage);
                 UiText.Language=AppearanceSettings.ReadInstalled(plan.root).language;
@@ -194,14 +199,20 @@ namespace Tappo {
                         }
                     } finally {if(owned)gate.ReleaseMutex();}
                 }
-                return 0;
-            } catch(Exception error) {MessageBox.Show(UiText.Display(error.Message),UiText.Get("更新未完成"),MessageBoxButton.OK,MessageBoxImage.Error);return 1;}
-            finally {
-                if(reopen&&restart.Count!=0)try {
-                    using(var process=Process.Start(new ProcessStartInfo(Path.Combine(plan.root,Files[0])) {UseShellExecute=true,WorkingDirectory=plan.root}))
-                        ObserveRestart(process,plan.root);
-                } catch(Exception error) {MessageBox.Show(UiText.Format("请手动打开助手：{0}",error.Message),UiText.Get("重新打开助手失败"),MessageBoxButton.OK,MessageBoxImage.Error);}
+            } catch(Exception error) {
+                result=1;
+                MessageBox.Show(UiText.Display(error.Message),UiText.Get("更新未完成"),MessageBoxButton.OK,MessageBoxImage.Error);
             }
+            if(reopen&&restart.Count!=0)try {
+                using(var process=Process.Start(new ProcessStartInfo(Path.Combine(plan.root,Files[0])) {UseShellExecute=true,WorkingDirectory=plan.root})) {
+                    if(process==null)throw new InvalidOperationException(UiText.Get("助手未能启动。"));
+                    ObserveRestart(process,plan.root);
+                }
+            } catch(Exception error) {
+                result=1;
+                MessageBox.Show(UiText.Format("请手动打开助手：{0}",error.Message),UiText.Get("重新打开助手失败"),MessageBoxButton.OK,MessageBoxImage.Error);
+            }
+            return result;
         }
         internal static void Cleanup(string root) {
             var updates=Path.Combine(root,"runtime","updates");string[] stages;

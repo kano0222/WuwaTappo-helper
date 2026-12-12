@@ -41,12 +41,9 @@ namespace Tappo {
             while(!condition()) {if(DateTime.UtcNow>=until)throw new Exception(message);await Task.Delay(50).ConfigureAwait(false);}
         }
         static async Task CrossProcess(string root,string zip,FixtureProcesses children) {
-            var install=Path.Combine(root,"cross-process");Directory.CreateDirectory(install);
+            var install=Path.Combine(root,"用户 目录","助手 更新");Directory.CreateDirectory(install);
             File.Copy(typeof(Updates).Assembly.Location,Path.Combine(install,"WuwaTappoHelper.exe"));
-            // Launch() copies the caller's runtime config along with its updater executable.
-            var callerConfig=typeof(Updates).Assembly.Location+".config";
-            if(!File.Exists(callerConfig))File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WuwaTappoHelper.exe.config"),callerConfig);
-            File.Copy(callerConfig,Path.Combine(install,"WuwaTappoHelper.exe.config"));
+            File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WuwaTappoHelper.exe.config"),Path.Combine(install,"WuwaTappoHelper.exe.config"));
             File.WriteAllText(Path.Combine(install,"README.md"),"old readme");File.WriteAllText(Path.Combine(install,"update-test-mode"),"isolated");
             var primary=new RuntimeStore(install);var id=new string('B',64);var secondary=Instances.Open(install,id);
             primary.Write("pending.json",new {keep=true});secondary.Write("pending.json",new {keep=true});
@@ -60,7 +57,7 @@ namespace Tappo {
             File.WriteAllText(Path.Combine(stage,"observe-process"),"isolated");
             children.ExpectIndirect(runner,"--apply-update \""+stage+"\"",stage);
             var reopened=children.ExpectRestart(helper,install);
-            UpdateInstaller.Launch(stage);
+            using(var launch=UpdateInstaller.Launch(stage)) { }
             await WaitFor(()=>File.Exists(runnerMarker),"updater did not reach its test entry point").ConfigureAwait(false);
             var updater=children.Attach(runner,runnerMarker);
             await WaitFor(()=>reopened.Published||updater.HasExited,"updater did not publish the restart handle").ConfigureAwait(false);

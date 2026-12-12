@@ -524,6 +524,7 @@ v{0} 更新内容	v{0} Release notes
 更新未完成	Update incomplete
 更新目录无效。	The update folder is invalid.
 更新程序未能启动，请重试。	Could not start the updater. Try again.
+助手未能启动。	The helper could not start.
 更新计划无效。	The update plan is invalid.
 没有可下载的更新。	No update is available to download.
 请手动打开助手：{0}	Open Helper manually: {0}
