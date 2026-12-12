@@ -1260,6 +1260,7 @@ namespace Tappo {
                         panel.InstallUpdate=stage=>{installs++;return null;};
                         panel.UpdateAction().GetAwaiter().GetResult();
                         Check(installs==3&&downloads==1&&updateButton.IsEnabled,"restart did not reuse the download after the updater exited");
+                        Check(UpdateEvidence.Read(store.BaseRoot).Any(e=>e.phase=="updater-exit"&&e.exitCode==1),"failed updater exit was not recorded");
                     } finally {release.Set();}
                 }
                 panel.InstallUpdate=UpdateInstaller.Launch;

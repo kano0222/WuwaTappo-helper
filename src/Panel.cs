@@ -1837,6 +1837,7 @@ namespace Tappo {
         void RefreshUpdateLaunch() {
             if(updaterProcess==null||!updaterProcess.HasExited)return;
             int code=updaterProcess.ExitCode;
+            UpdateEvidence.Record(store.BaseRoot,updateStage,"updater-exit","exited",processId:updaterProcess.Id,exitCode:code);
             updaterProcess.Dispose();updaterProcess=null;
             if(code!=0)SetNotice("更新未完成");
             UpdateCaption("重启更新");
@@ -1885,6 +1886,7 @@ namespace Tappo {
                 ShowUpdateCheckResult(result.available?"发现新版 v"+result.version:"已是最新");
                 UpdateCaption(result.available?"下载新版":"检查更新");
             } catch(Exception error) {
+                UpdateEvidence.Record(store.BaseRoot,null,"check-update","failed",error);
                 if(disposed)return;
                 if(update!=null&&update.available)update=null;
                 button.Tag=null;

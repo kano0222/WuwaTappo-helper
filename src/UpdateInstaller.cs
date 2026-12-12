@@ -49,17 +49,22 @@ namespace Tappo {
             return Download(info,root,progress,token,new HttpClientHandler());
         }
         internal static async Task<string> Download(UpdateInfo info,string root,Action<int> progress,CancellationToken token,HttpMessageHandler handler) {
-            if(info==null||!info.available)throw new InvalidOperationException("没有可下载的更新。");
-            ValidateAsset(info.asset,"v"+info.version);
-            var stage=Path.Combine(Path.GetFullPath(root),"runtime","updates",Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(stage);
+            string stage=null,phase="validate-asset";int? httpStatus=null;
             try {
+                if(info==null||!info.available)throw new InvalidOperationException("没有可下载的更新。");
+                ValidateAsset(info.asset,"v"+info.version);
+                phase="create-stage";
+                stage=Path.Combine(Path.GetFullPath(root),"runtime","updates",Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(stage);
+                phase="download";
+                UpdateEvidence.Record(root,stage,phase,"started");
                 var zip=Path.Combine(stage,"package.zip");
                 using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(token))
                 using(var http=new HttpClient(handler) {Timeout=TimeSpan.FromMinutes(5)}) {
                     deadline.CancelAfter(TimeSpan.FromMinutes(5));
                     http.DefaultRequestHeaders.UserAgent.ParseAdd("WuwaTappoHelper/"+Updates.DisplayVersion);
                     using(var response=await http.GetAsync(info.asset.browser_download_url,HttpCompletionOption.ResponseHeadersRead,deadline.Token).ConfigureAwait(false)) {
+                        httpStatus=(int)response.StatusCode;
                         response.EnsureSuccessStatusCode();
                         if(response.Content.Headers.ContentLength.HasValue&&response.Content.Headers.ContentLength.Value!=info.asset.size)
                             throw new InvalidOperationException("更新包大小不匹配。");
@@ -76,10 +81,19 @@ namespace Tappo {
                     }
                 }
                 token.ThrowIfCancellationRequested();
+                phase="verify-download";
                 if(!string.Equals(Hash(zip),info.asset.digest.Substring(7),StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("更新包校验失败，请重新下载。");
+                phase="extract-and-validate";
                 Prepare(zip,stage,root,info.version);
-                File.Delete(zip);return stage;
-            } catch {try {Directory.Delete(stage,true);}catch { }throw;}
+                phase="finish-staging";
+                File.Delete(zip);
+                UpdateEvidence.Record(root,stage,phase,"ready",httpStatus:httpStatus);
+                return stage;
+            } catch(Exception error) {
+                UpdateEvidence.Record(root,stage,phase,token.IsCancellationRequested?"cancelled":"failed",error,httpStatus:httpStatus);
+                if(stage!=null)try {Directory.Delete(stage,true);}catch { }
+                throw;
+            }
         }
         internal static void Prepare(string zip,string stage,string root,string version) {
             var payload=Path.Combine(stage,"payload");Directory.CreateDirectory(payload);
@@ -117,18 +131,44 @@ namespace Tappo {
             foreach(var name in Files)if(!plan.hashes.ContainsKey(name)||Hash(Path.Combine(stage,"payload",name))!=plan.hashes[name])throw new InvalidOperationException("已下载文件发生变化，请重新下载。");
             return plan;
         }
+        // Before reading the plan, derive only the installation that owns this staging path.
+        static string StageRoot(string stage) {
+            try {
+                var directory=new DirectoryInfo(Path.GetFullPath(stage));
+                var updates=directory.Parent;
+                if(!System.Text.RegularExpressions.Regex.IsMatch(directory.Name,"^[a-f0-9]{32}$")||
+                    updates==null||!string.Equals(updates.Name,"updates",StringComparison.OrdinalIgnoreCase))return null;
+                var runtime=updates.Parent;
+                if(runtime!=null&&string.Equals(runtime.Name,"runtime",StringComparison.OrdinalIgnoreCase)&&runtime.Parent!=null)
+                    return runtime.Parent.FullName;
+            } catch(ArgumentException) { }
+            catch(NotSupportedException) { }
+            catch(IOException) { }
+            return null;
+        }
         internal static Process Launch(string stage) {
-            ValidatePlan(stage);
-            var runner=Path.Combine(stage,"updater.exe");
-            File.Copy(Platform.Executable,runner,true);
-            try {File.Copy(Platform.Executable+".config",runner+".config",true);}
-            catch(FileNotFoundException) {
-                // The published config contains only the CLR startup declaration.
-                File.Delete(runner+".config");
+            var root=StageRoot(stage);var phase="validate-launch-plan";
+            try {
+                ValidatePlan(stage);
+                var runner=Path.Combine(stage,"updater.exe");
+                phase="copy-updater";
+                File.Copy(Platform.Executable,runner,true);
+                phase="copy-updater-config";
+                try {File.Copy(Platform.Executable+".config",runner+".config",true);}
+                catch(FileNotFoundException error) {
+                    // The published config contains only the CLR startup declaration.
+                    File.Delete(runner+".config");
+                    UpdateEvidence.Record(root,stage,phase,"source-missing",error);
+                }
+                phase="start-updater";
+                var process=Process.Start(new ProcessStartInfo(runner,"--apply-update \""+stage+"\"") {UseShellExecute=true,WorkingDirectory=stage});
+                if(process==null)throw new InvalidOperationException("更新程序未能启动，请重试。");
+                UpdateEvidence.Record(root,stage,phase,"spawned",processId:process.Id);
+                return process;
+            } catch(Exception error) {
+                UpdateEvidence.Record(root,stage,phase,"failed",error);
+                throw;
             }
-            var process=Process.Start(new ProcessStartInfo(runner,"--apply-update \""+stage+"\"") {UseShellExecute=true,WorkingDirectory=stage});
-            if(process==null)throw new InvalidOperationException("更新程序未能启动，请重试。");
-            return process;
         }
         internal static List<RuntimeStore> Stores(string root) {
             var result=new List<RuntimeStore> {new RuntimeStore(root)};
@@ -157,59 +197,88 @@ namespace Tappo {
         }
         // Copy only distribution files. Backups remain available if rollback itself fails.
         internal static void Replace(string stage,Action<string,string> copy=null) {
-            var plan=ValidatePlan(stage);var backup=Path.Combine(stage,"backup");Directory.CreateDirectory(backup);
+            var plan=ValidatePlan(stage);var backup=Path.Combine(stage,"backup");string file=null,phase="backup";
             var existed=new HashSet<string>();var touched=new List<string>();
             if(copy==null)copy=(source,target)=>File.Copy(source,target,true);
-            foreach(var name in Files)if(File.Exists(Path.Combine(plan.root,name))) {File.Copy(Path.Combine(plan.root,name),Path.Combine(backup,name),true);existed.Add(name);}
             try {
-                foreach(var name in Files) {touched.Add(name);copy(Path.Combine(stage,"payload",name),Path.Combine(plan.root,name));}
-                foreach(var name in Files)if(Hash(Path.Combine(plan.root,name))!=plan.hashes[name])throw new IOException("更新后文件校验失败。");
+                Directory.CreateDirectory(backup);
+                foreach(var name in Files) {
+                    file=name;
+                    if(File.Exists(Path.Combine(plan.root,name))) {File.Copy(Path.Combine(plan.root,name),Path.Combine(backup,name),true);existed.Add(name);}
+                }
+                phase="replace";
+                foreach(var name in Files) {file=name;touched.Add(name);copy(Path.Combine(stage,"payload",name),Path.Combine(plan.root,name));}
+                phase="verify-installed";
+                foreach(var name in Files) {
+                    file=name;
+                    if(Hash(Path.Combine(plan.root,name))!=plan.hashes[name])throw new IOException("更新后文件校验失败。");
+                }
             } catch(Exception error) {
+                UpdateEvidence.Record(plan.root,stage,phase,"failed",error,file);
+                if(touched.Count==0)throw;
                 var failures=new List<Exception> {error};
                 foreach(var name in touched)try {
                     if(existed.Contains(name))File.Copy(Path.Combine(backup,name),Path.Combine(plan.root,name),true);
                     else File.Delete(Path.Combine(plan.root,name));
-                } catch(Exception rollback) {failures.Add(rollback);}
+                } catch(Exception rollback) {
+                    UpdateEvidence.Record(plan.root,stage,"rollback","failed",rollback,name);
+                    failures.Add(rollback);
+                }
                 if(failures.Count>1)throw new AggregateException("恢复旧版未完成，备份保存在："+backup,failures);
+                UpdateEvidence.Record(plan.root,stage,"rollback","restored");
                 throw new IOException("更新失败，已恢复旧版。",error);
             }
         }
         internal static int Apply(string stage) {
             UpdatePlan plan=null;var restart=new List<RuntimeStore>();bool reopen=false;
-            int result=0;
+            var root=StageRoot(stage);var phase="validate-apply-plan";int result=0;
             try {
                 plan=ValidatePlan(stage);
                 UiText.Language=AppearanceSettings.ReadInstalled(plan.root).language;
+                phase="acquire-update-gate";
                 using(var gate=new Mutex(false,GateName(plan.root))) {
                     bool owned=false;
                     try {
                         try {owned=gate.WaitOne(0);}catch(AbandonedMutexException){owned=true;}
                         if(!owned)throw new InvalidOperationException("另一个更新正在进行。");
+                        phase="wait-for-exit";
                         using(var signal=new EventWaitHandle(false,EventResetMode.ManualReset,EventName(plan.root))) {
                             restart=Stores(plan.root).Where(PanelOpen).ToList();
                             reopen=true;
                             signal.Set();
+                            UpdateEvidence.Record(root,stage,phase,"requested");
                             var until=DateTime.UtcNow.AddSeconds(100);
+                            phase="verify-running-processes";
                             while(ProcessesRunning(plan.root)) {
-                                if(DateTime.UtcNow>=until)throw new InvalidOperationException("助手仍有操作或窗口未退出，未替换文件。请等待操作结束后重试。");
+                                if(DateTime.UtcNow>=until) {
+                                    phase="wait-for-exit-timeout";
+                                    throw new InvalidOperationException("助手仍有操作或窗口未退出，未替换文件。请等待操作结束后重试。");
+                                }
                                 Thread.Sleep(300);
                             }
+                            phase="install";
+                            UpdateEvidence.Record(root,stage,phase,"participants-exited");
                             try {Replace(stage);}catch(AggregateException){reopen=false;throw;}
+                            phase="mark-completed";
                             File.WriteAllText(Path.Combine(stage,"completed"),"ok");
+                            UpdateEvidence.Record(root,stage,phase,"completed");
                         }
                     } finally {if(owned)gate.ReleaseMutex();}
                 }
             } catch(Exception error) {
                 result=1;
+                UpdateEvidence.Record(root,stage,phase,"aborted",error);
                 MessageBox.Show(UiText.Display(error.Message),UiText.Get("更新未完成"),MessageBoxButton.OK,MessageBoxImage.Error);
             }
             if(reopen&&restart.Count!=0)try {
                 using(var process=Process.Start(new ProcessStartInfo(Path.Combine(plan.root,Files[0])) {UseShellExecute=true,WorkingDirectory=plan.root})) {
                     if(process==null)throw new InvalidOperationException(UiText.Get("助手未能启动。"));
+                    UpdateEvidence.Record(root,stage,"restart","spawned",processId:process.Id);
                     ObserveRestart(process,plan.root);
                 }
             } catch(Exception error) {
                 result=1;
+                UpdateEvidence.Record(root,stage,"restart","failed",error);
                 MessageBox.Show(UiText.Format("请手动打开助手：{0}",error.Message),UiText.Get("重新打开助手失败"),MessageBoxButton.OK,MessageBoxImage.Error);
             }
             return result;

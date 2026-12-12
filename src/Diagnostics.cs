@@ -88,7 +88,7 @@ namespace Tappo {
                 while(events.Count>192)events.Dequeue();
             }
         }
-        static string Label(string value) {return value==null?null:value.Length<=96&&value.All(c=>c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='-'||c=='_'||c=='.')?value:"unavailable";}
+        internal static string Label(string value) {return value==null?null:value.Length<=96&&value.All(c=>c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='-'||c=='_'||c=='.')?value:"unavailable";}
         void BusinessEvent(string kind,object data) {
             try {
                 var values=data==null?new Dictionary<string,object>():Json.Decode<Dictionary<string,object>>(Json.Encode(data));
@@ -282,6 +282,10 @@ namespace Tappo {
             using(var zip=new ZipArchive(stream,ZipArchiveMode.Create)) {
                 Action<string,object> add=(name,value)=>{var bytes=Encoding.UTF8.GetBytes(Json.Encode(value));if(total+bytes.Length>MaxBundleBytes)throw new IOException("Diagnostic bundle limit exceeded.");total+=bytes.Length;using(var entry=zip.CreateEntry(name).Open())entry.Write(bytes,0,bytes.Length);};
                 add("collector.json",Copy());
+                try {
+                    var updates=UpdateEvidence.Read(store.BaseRoot);
+                    if(updates.Length!=0)add(UpdateEvidence.FileName,updates);
+                } catch(Exception failure) {manifest.Add(new {file=UpdateEvidence.FileName,missingReason=failure.GetType().Name});}
                 try {
                     var status=store.Read<Status>("status.json");var worker=ReadWorker(status);
                     var process=RuntimeIdentity.Inspect(status==null?null:status.identity);

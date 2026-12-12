@@ -43,6 +43,7 @@ namespace Tappo {
         static async Task CrossProcess(string root,string zip,FixtureProcesses children) {
             var install=Path.Combine(root,"用户 目录","助手 更新");Directory.CreateDirectory(install);
             File.Copy(typeof(Updates).Assembly.Location,Path.Combine(install,"WuwaTappoHelper.exe"));
+            var hasCallerConfig=File.Exists(typeof(Updates).Assembly.Location+".config");
             File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WuwaTappoHelper.exe.config"),Path.Combine(install,"WuwaTappoHelper.exe.config"));
             File.WriteAllText(Path.Combine(install,"README.md"),"old readme");File.WriteAllText(Path.Combine(install,"update-test-mode"),"isolated");
             var primary=new RuntimeStore(install);var id=new string('B',64);var secondary=Instances.Open(install,id);
@@ -71,6 +72,12 @@ namespace Tappo {
             Check(updater.WaitForExit(5000)&&updater.ExitCode==0&&File.Exists(Path.Combine(stage,"completed"))&&
                 File.ReadAllText(Path.Combine(install,"README.md"))=="new README.md","cross-process installation incomplete");
             Check(primary.Exists("pending.json")&&secondary.Exists("pending.json"),"cross-process update lost pending journals");
+            var evidence=UpdateEvidence.Read(install);
+            Check(evidence.Any(e=>e.phase=="start-updater"&&e.outcome=="spawned")&&
+                evidence.Any(e=>e.phase=="mark-completed"&&e.outcome=="completed")&&evidence.Any(e=>e.phase=="restart"&&e.outcome=="spawned"),
+                "install or restart handoff evidence was lost");
+            if(!hasCallerConfig)Check(evidence.Any(e=>e.phase=="copy-updater-config"&&e.outcome=="source-missing"),
+                "updater did not start when the caller config was missing");
         }
         public static async Task<int> Run() {
             checks=0;var root=Path.Combine(Path.GetTempPath(),"tappo-installer-tests-"+Guid.NewGuid().ToString("N"));
@@ -157,6 +164,19 @@ namespace Tappo {
                 }
                 File.WriteAllText(Path.Combine(stage,"completed"),"ok");UpdateInstaller.Cleanup(root);
                 Check(!Directory.Exists(stage),"completed update not cleaned");
+                var bundle=Path.Combine(root,"update-evidence.zip");
+                using(var diagnostics=new DiagnosticSession(extra,"panel",background:false))diagnostics.Export(bundle);
+                using(var archive=ZipFile.OpenRead(bundle))
+                using(var reader=new StreamReader(archive.GetEntry(UpdateEvidence.FileName).Open())) {
+                    var content=reader.ReadToEnd();
+                    var events=Json.Decode<UpdateEvent[]>(content);
+                    Check(events.Any(e=>e.phase=="replace"&&e.errorType=="IOException"&&e.file=="WuwaTappoHelper.exe.config")&&
+                        events.Any(e=>e.phase=="rollback"&&e.outcome=="restored")&&
+                        events.Any(e=>e.phase=="verify-download"&&e.outcome=="failed"&&e.httpStatus==200),
+                        "update stage failures did not survive staging cleanup or export from another instance");
+                    Check(!content.Contains("injected partial copy failure")&&!content.Contains(Json.Encode(root).Trim('"')),
+                        "update evidence exported raw exception detail or a personal path");
+                }
                 var notesStore=new RuntimeStore(Path.Combine(root,"release-notes-upgrade"));
                 var notesStage=Stage(notesStore.Root);
                 var backup=Path.Combine(notesStage,"backup");Directory.CreateDirectory(backup);
