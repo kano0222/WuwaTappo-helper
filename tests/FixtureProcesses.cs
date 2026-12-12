@@ -8,16 +8,14 @@ namespace Tappo {
     internal sealed class FixtureProcesses {
         sealed class Child {
             internal string path,arguments,workingDirectory;
+            internal bool useShellExecute,createNoWindow;
             internal Process process;
-        }
-        sealed class Started {
-            public int pid;
-            public long created;
         }
 
         readonly string root,log;
         readonly List<Child> children=new List<Child>();
         FixtureRestart restart;
+        bool restartExitRecorded;
 
         internal FixtureProcesses(string root) {
             this.root=root;
@@ -27,22 +25,16 @@ namespace Tappo {
 
         void Record(object entry) {RuntimeStore.Append(log,Json.Encode(entry)+"\n");}
 
-        internal Process Start(ProcessStartInfo info) {
-            var child=Expect(info.FileName,info.Arguments,info.WorkingDirectory);
-            child.process=Process.Start(info);
+        internal Process Start(ProcessStartInfo info,Func<Process> launch=null) {
+            var child=new Child {path=Path.GetFullPath(info.FileName),arguments=info.Arguments,
+                workingDirectory=string.IsNullOrEmpty(info.WorkingDirectory)?Environment.CurrentDirectory:info.WorkingDirectory,
+                useShellExecute=info.UseShellExecute,createNoWindow=info.CreateNoWindow};
+            children.Add(child);
+            Record(new {eventName="launch-requested",at=DateTimeOffset.UtcNow,child.path,child.arguments,child.workingDirectory,
+                child.useShellExecute,child.createNoWindow});
+            child.process=launch==null?Process.Start(info):launch();
             if(child.process==null)throw new InvalidOperationException("fixture process did not start: "+child.path);
             return RecordStarted(child);
-        }
-
-        Child Expect(string path,string arguments,string workingDirectory) {
-            var child=new Child {path=Path.GetFullPath(path),arguments=arguments,workingDirectory=string.IsNullOrEmpty(workingDirectory)?Environment.CurrentDirectory:workingDirectory};
-            children.Add(child);
-            Record(new {eventName="launch-requested",at=DateTimeOffset.UtcNow,child.path,child.arguments,child.workingDirectory});
-            return child;
-        }
-
-        internal void ExpectIndirect(string path,string arguments,string workingDirectory) {
-            Expect(path,arguments,workingDirectory);
         }
 
         internal FixtureRestart ExpectRestart(string path,string workingDirectory) {
@@ -52,37 +44,28 @@ namespace Tappo {
 
         internal void AttachRestart() {
             restart.Attach();
-            Record(new {eventName="started",at=DateTime.UtcNow,path=restart.Image,arguments="",pid=restart.Pid,parentPid=restart.UpdaterPid});
+            Record(new {eventName="started",at=restart.StartTime,observedAt=DateTime.UtcNow,path=restart.Image,
+                arguments=restart.Arguments,workingDirectory=restart.WorkingDirectory,useShellExecute=restart.UseShellExecute,
+                pid=restart.Pid,parentPid=restart.UpdaterPid});
+        }
+
+        internal bool WaitForRestartExit(int milliseconds,string phase) {
+            if(restartExitRecorded)return true;
+            if(!restart.WaitForExit(milliseconds)) {
+                Record(new {eventName="restart-wait-timeout",at=DateTime.UtcNow,phase,waitMs=milliseconds,path=restart.Image,pid=restart.Pid});
+                return false;
+            }
+            int code=restart.ExitCode;
+            Record(new {eventName="exited",at=restart.ExitTime,observedAt=DateTime.UtcNow,phase,path=restart.Image,
+                arguments=restart.Arguments,pid=restart.Pid,exitCode=code,exitHex="0x"+unchecked((uint)code).ToString("X8"),forced=false});
+            restartExitRecorded=true;
+            return true;
         }
 
         Process RecordStarted(Child child) {
-            Record(new {eventName="started",at=DateTimeOffset.UtcNow,child.path,child.arguments,child.workingDirectory,pid=child.process.Id});
+            Record(new {eventName="started",at=child.process.StartTime.ToUniversalTime(),observedAt=DateTime.UtcNow,
+                child.path,child.arguments,child.workingDirectory,pid=child.process.Id});
             return child.process;
-        }
-
-        internal Process Attach(string path,string marker) {
-            var child=children.Find(item=>item.path==path&&item.process==null);
-            if(child==null)throw new InvalidOperationException("unexpected fixture process: "+path);
-            var started=Json.Decode<Started>(RuntimeStore.ReadText(marker));
-            var process=Process.GetProcessById(started.pid);
-            try {
-                // Hold the exact OS process while checking identity and until exit is observed.
-                if(process.Handle==IntPtr.Zero||process.StartTime.ToUniversalTime().ToFileTimeUtc()!=started.created||
-                    !string.Equals(process.MainModule.FileName,path,StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidOperationException("fixture process identity changed: "+path);
-            } catch {process.Dispose();throw;}
-            child.process=process;
-            RecordStarted(child);
-            File.WriteAllText(marker+".ack","ok");
-            return process;
-        }
-
-        internal static bool PublishAndWait(string marker) {
-            using(var process=Process.GetCurrentProcess())
-                RuntimeStore.AtomicWrite(marker,new {pid=process.Id,created=process.StartTime.ToUniversalTime().ToFileTimeUtc()});
-            var wait=Stopwatch.StartNew();
-            while(!File.Exists(marker+".ack")&&wait.ElapsedMilliseconds<10000)Thread.Sleep(20);
-            return File.Exists(marker+".ack");
         }
 
         internal void Finish(bool passed,params string[] quitFolders) {
@@ -114,12 +97,10 @@ namespace Tappo {
             if(restart!=null) {
                 try {
                     if(!restart.Read&&restart.Published)AttachRestart();
-                    if(restart.Observed&&restart.WaitForExit(3000)) {
-                        int code=restart.ExitCode;
-                        Record(new {eventName="exited",at=restart.ExitTime,path=restart.Image,arguments="",
-                            pid=restart.Pid,exitCode=code,exitHex="0x"+unchecked((uint)code).ToString("X8"),forced=false});
-                    } else {
-                        Record(new {eventName="exit-unobserved",at=DateTime.UtcNow,path=restart.Image,arguments="",pid=restart.Pid});
+                    // Keep the validated handle through a bounded grace period without overwriting the child's natural exit code.
+                    if(!restart.Observed||!WaitForRestartExit(passed?3000:10000,"cleanup")) {
+                        Record(new {eventName="exit-unobserved",at=DateTime.UtcNow,path=restart.Image,pid=restart.Pid,
+                            reason=restart.Observed?"still-running":"handle-unavailable"});
                         if(passed)failures.Add(new InvalidOperationException("restart fixture exit was not observed"));
                     }
                 } catch(Exception error) {failures.Add(error);}

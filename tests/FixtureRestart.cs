@@ -1,11 +1,14 @@
 using Microsoft.Win32.SafeHandles;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Tappo {
     internal static partial class UpdateInstaller {
@@ -17,11 +20,13 @@ namespace Tappo {
         sealed class Request {
             public int pid;
             public long created;
+            public object context;
         }
         sealed class Response {
             public int pid,updaterPid;
             public long handle;
-            public string path,error;
+            public string path,arguments,workingDirectory,error;
+            public bool useShellExecute;
         }
         const string RequestFile="restart-observer.json",ResponseFile="restart-handle.json";
         readonly string root;
@@ -30,6 +35,9 @@ namespace Tappo {
         internal int Pid {get;private set;}
         internal int UpdaterPid {get;private set;}
         internal string Image {get;private set;}
+        internal string Arguments {get;private set;}
+        internal string WorkingDirectory {get;private set;}
+        internal bool UseShellExecute {get;private set;}
         internal bool Published {get{return File.Exists(Path.Combine(root,ResponseFile));}}
         internal bool Observed {get{return handle!=null;}}
         internal bool Read {get;private set;}
@@ -41,13 +49,44 @@ namespace Tappo {
         [DllImport("kernel32.dll",SetLastError=true)] static extern uint GetProcessId(SafeProcessHandle process);
         [DllImport("kernel32.dll",SetLastError=true)] static extern uint WaitForSingleObject(SafeProcessHandle process,uint milliseconds);
         [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetExitCodeProcess(SafeProcessHandle process,out int code);
+        [DllImport("kernel32.dll")] static extern uint GetErrorMode();
+        [DllImport("kernel32.dll")] static extern uint SetErrorMode(uint mode);
+        [DllImport("kernel32.dll")] static extern uint GetConsoleCP();
+
+        internal static object LaunchContext() {
+            var hashes=new Dictionary<string,string>();
+            using(var sha=SHA256.Create()) {
+                foreach(var name in new[]{"PATH","TEMP","TMP","SystemRoot","USERPROFILE","LOCALAPPDATA","__COMPAT_LAYER",
+                    "COMPLUS_Version","COMPLUS_ApplicationMigrationRuntimeActivationConfigPath","COR_ENABLE_PROFILING","COR_PROFILER",
+                    "COR_PROFILER_PATH","DOTNET_ROOT"}) {
+                    var value=Environment.GetEnvironmentVariable(name);
+                    hashes[name]=value==null?null:BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(value))).Replace("-","");
+                }
+            }
+            using(var process=Process.GetCurrentProcess())
+                return new {pid=process.Id,created=process.StartTime.ToUniversalTime().ToString("o"),sessionId=process.SessionId,
+                    environmentHashes=hashes,workingDirectory=Environment.CurrentDirectory,baseDirectory=AppDomain.CurrentDomain.BaseDirectory,
+                    interactive=Environment.UserInteractive,consoleCodePage=GetConsoleCP(),errorMode=GetErrorMode(),
+                    osVersion=Environment.OSVersion.Version.ToString(),is64Bit=Environment.Is64BitProcess};
+        }
+
+        internal static int Apply(string stage) {
+            // Only this isolated updater uses an inheritable error mode to avoid blocking critical-error dialogs.
+            const uint failCriticalErrors=1;
+            var mode=GetErrorMode();
+            SetErrorMode(mode|failCriticalErrors);
+            try {
+                RuntimeStore.AtomicWrite(Path.Combine(stage,"updater-launch-context.json"),LaunchContext());
+                return UpdateInstaller.Apply(stage);
+            } finally {SetErrorMode(mode);}
+        }
 
         internal FixtureRestart(string root,string image) {
             this.root=root;
             Image=image;
             using(var observer=Process.GetCurrentProcess())
                 RuntimeStore.AtomicWrite(Path.Combine(root,RequestFile),
-                    new Request {pid=observer.Id,created=observer.StartTime.ToUniversalTime().ToFileTimeUtc()});
+                    new Request {pid=observer.Id,created=observer.StartTime.ToUniversalTime().ToFileTimeUtc(),context=LaunchContext()});
         }
 
         internal static void Publish(Process process,string root) {
@@ -59,6 +98,9 @@ namespace Tappo {
                 var request=Json.Decode<Request>(RuntimeStore.ReadText(requestPath));
                 response.pid=process.Id;
                 response.path=Path.GetFullPath(process.StartInfo.FileName);
+                response.arguments=process.StartInfo.Arguments;
+                response.workingDirectory=process.StartInfo.WorkingDirectory;
+                response.useShellExecute=process.StartInfo.UseShellExecute;
                 using(var updater=Process.GetCurrentProcess())response.updaterPid=updater.Id;
                 using(var observer=OpenProcess(0x1040,false,request.pid)) { // QUERY_LIMITED_INFORMATION | DUP_HANDLE
                     long created,exited,kernel,user;
@@ -88,6 +130,9 @@ namespace Tappo {
             var response=Json.Decode<Response>(RuntimeStore.ReadText(Path.Combine(root,ResponseFile)));
             Pid=response.pid;
             UpdaterPid=response.updaterPid;
+            Arguments=response.arguments;
+            WorkingDirectory=response.workingDirectory;
+            UseShellExecute=response.useShellExecute;
             if(response.error!=null||response.handle==0)
                 throw new InvalidOperationException("restart handle was not captured: "+response.error);
             handle=new SafeProcessHandle(new IntPtr(response.handle),true);
@@ -107,18 +152,19 @@ namespace Tappo {
         internal int ExitCode {
             get {int code;if(!GetExitCodeProcess(handle,out code))throw new Win32Exception();return code;}
         }
-        internal DateTime ExitTime {
-            get {
-                long created,exited,kernel,user;
-                if(!GetProcessTimes(handle,out created,out exited,out kernel,out user))throw new Win32Exception();
-                return DateTime.FromFileTimeUtc(exited);
-            }
+        internal DateTime StartTime {get{return ProcessTime(false);}}
+        internal DateTime ExitTime {get{return ProcessTime(true);}}
+        DateTime ProcessTime(bool exit) {
+            long created,exited,kernel,user;
+            if(!GetProcessTimes(handle,out created,out exited,out kernel,out user))throw new Win32Exception();
+            return DateTime.FromFileTimeUtc(exit?exited:created);
         }
 
         internal void SaveFailureEvents() {
             var timestamp=since.ToString("yyyy-MM-ddTHH:mm:ss.fffZ",CultureInfo.InvariantCulture);
             SaveEvents("System","(EventID=26)",timestamp);
-            SaveEvents("Application","(EventID=26 or EventID=33 or EventID=59 or EventID=1000 or EventID=1001 or EventID=1026)",timestamp);
+            SaveEvents("Application","(EventID=26 or EventID=33 or EventID=59 or EventID=1000 or EventID=1001 or EventID=1026 or Provider[@Name='Microsoft-Windows-User-Loader'])",timestamp);
+            SaveEvents("Microsoft-Windows-User-Loader/Operational","Level<=4",timestamp);
             SaveEvents("Microsoft-Windows-CodeIntegrity/Operational","Level<=4",timestamp);
             SaveEvents("Microsoft-Windows-WER-PayloadHealth/Operational","Level<=4",timestamp);
         }

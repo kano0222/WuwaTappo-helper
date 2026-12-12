@@ -54,17 +54,14 @@ namespace Tappo {
             var second=children.Start(new ProcessStartInfo(helper,"--update-participant "+id) {UseShellExecute=false,CreateNoWindow=true});
             await WaitFor(()=>primary.Exists("update-ready.json")&&secondary.Exists("update-ready.json"),"participants not ready").ConfigureAwait(false);
             var runner=Path.Combine(stage,"updater.exe");
-            var runnerMarker=Path.Combine(stage,"updater-process.json");
             File.WriteAllText(Path.Combine(stage,"observe-process"),"isolated");
-            children.ExpectIndirect(runner,"--apply-update \""+stage+"\"",stage);
             var reopened=children.ExpectRestart(helper,install);
-            using(var launch=UpdateInstaller.Launch(stage)) { }
-            await WaitFor(()=>File.Exists(runnerMarker),"updater did not reach its test entry point").ConfigureAwait(false);
-            var updater=children.Attach(runner,runnerMarker);
+            var updater=children.Start(new ProcessStartInfo(runner,"--apply-update \""+stage+"\"") {WorkingDirectory=stage},
+                ()=>UpdateInstaller.Launch(stage));
             await WaitFor(()=>reopened.Published||updater.HasExited,"updater did not publish the restart handle").ConfigureAwait(false);
             if(!reopened.Published)throw new InvalidOperationException("updater exited without publishing a restart handle");
             children.AttachRestart();
-            if(!reopened.WaitForExit(5000))throw new TimeoutException("restarted fixture did not exit");
+            if(!children.WaitForRestartExit(5000,"restart"))throw new TimeoutException("restarted fixture did not exit");
             Check(reopened.ExitCode==0&&primary.Exists("update-restarted.json"),
                 "restarted fixture PID "+reopened.Pid+" failed before completion (exit 0x"+unchecked((uint)reopened.ExitCode).ToString("X8")+")");
             Check(!secondary.Exists("update-restarted.json"),"updater reopened a separate instance window");
@@ -72,12 +69,41 @@ namespace Tappo {
             Check(updater.WaitForExit(5000)&&updater.ExitCode==0&&File.Exists(Path.Combine(stage,"completed"))&&
                 File.ReadAllText(Path.Combine(install,"README.md"))=="new README.md","cross-process installation incomplete");
             Check(primary.Exists("pending.json")&&secondary.Exists("pending.json"),"cross-process update lost pending journals");
+            Check(RuntimeStore.ReadText(Path.Combine(stage,"updater-launch-context.json")).Contains("\"environmentHashes\"")&&
+                RuntimeStore.ReadText(primary.FilePath("update-restarted.json")).Contains("\"consoleCodePage\""),
+                "updater or restarted child launch context was not recorded");
             var evidence=UpdateEvidence.Read(install);
             Check(evidence.Any(e=>e.phase=="start-updater"&&e.outcome=="spawned")&&
                 evidence.Any(e=>e.phase=="mark-completed"&&e.outcome=="completed")&&evidence.Any(e=>e.phase=="restart"&&e.outcome=="spawned"),
                 "install or restart handoff evidence was lost");
             if(!hasCallerConfig)Check(evidence.Any(e=>e.phase=="copy-updater-config"&&e.outcome=="source-missing"),
                 "updater did not start when the caller config was missing");
+        }
+        static void ObserveDelayedExit(string root) {
+            var folder=Path.Combine(root,"restart-observation");
+            var observed=new FixtureProcesses(folder);
+            var image=typeof(Updates).Assembly.Location;
+            var gateName="Local\\TappoUpdateObserverTest-"+Guid.NewGuid().ToString("N");
+            bool passed=false;
+            try {
+                using(var gate=new EventWaitHandle(false,EventResetMode.ManualReset,gateName))
+                using(var child=Process.Start(new ProcessStartInfo(image,"--update-retry-fixture "+gateName) {
+                    UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=folder
+                })) {
+                    try {
+                        observed.ExpectRestart(image,folder);
+                        FixtureRestart.Publish(child,folder);
+                        observed.AttachRestart();
+                        Check(!observed.WaitForRestartExit(0,"restart"),"running child was reported as exited");
+                    } finally {gate.Set();}
+                    Check(observed.WaitForRestartExit(5000,"cleanup"),"child exit was not recoverable after the initial timeout");
+                    var log=RuntimeStore.ReadText(folder+".processes.jsonl");
+                    Check(log.Contains("\"eventName\":\"restart-wait-timeout\"")&&log.Contains("\"observedAt\"")&&
+                        log.Contains("\"exitHex\":\"0x00000001\"")&&log.Contains("\"phase\":\"cleanup\""),
+                        "restart evidence lost the timeout, observation time or natural exit code");
+                    passed=true;
+                }
+            } finally {observed.Finish(passed);}
         }
         public static async Task<int> Run() {
             checks=0;var root=Path.Combine(Path.GetTempPath(),"tappo-installer-tests-"+Guid.NewGuid().ToString("N"));
@@ -191,6 +217,7 @@ namespace Tappo {
                 var origin=ReleaseNotes.ReadUpgrade(notesStore);
                 var expectedFrom=ReleaseNotes.Valid(Updates.BuildVersion)?Updates.BuildVersion:Updates.CurrentVersion;
                 Check(origin!=null&&origin.from==expectedFrom&&origin.to==notesTarget,"completed update did not preserve the backed-up version");
+                ObserveDelayedExit(root);
                 await CrossProcess(root,zip,children).ConfigureAwait(false);
                 passed=true;
                 return checks;

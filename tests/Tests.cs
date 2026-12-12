@@ -52,8 +52,7 @@ namespace Tappo {
             if(args.Length>=2&&args[0]=="--hosted-webview-fixture")return HostedWebViewChecks.Fixture(args);
             if(args.Length>=2&&args[0]=="--pet-fixture")return PetLifecycleChecks.Fixture(args[1]);
             if(args.Length==2&&args[0]=="--apply-update") {
-                if(File.Exists(Path.Combine(args[1],"observe-process"))&&
-                    !FixtureProcesses.PublishAndWait(Path.Combine(args[1],"updater-process.json")))return 4;
+                if(File.Exists(Path.Combine(args[1],"observe-process")))return FixtureRestart.Apply(args[1]);
                 return UpdateInstaller.Apply(args[1]);
             }
             if(args.Length==2&&args[0]=="--update-participant") {
@@ -72,7 +71,7 @@ namespace Tappo {
             }
             if(File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"update-test-mode"))&&(args.Length==0||args.Length==2&&args[0]=="--instance")) {
                 var isolatedStore=Instances.Open(AppDomain.CurrentDomain.BaseDirectory,args.Length==0?null:args[1]);
-                isolatedStore.Write("update-restarted.json",new {readme=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"README.md"))});return 0;
+                isolatedStore.Write("update-restarted.json",new {readme=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"README.md")),context=FixtureRestart.LaunchContext()});return 0;
             }
             var startupCheck=Array.IndexOf(args,"--startup-args-check");
             if(startupCheck>=0&&startupCheck+2<args.Length) {
