@@ -42,6 +42,7 @@ namespace Tappo {
                 } finally {System.Threading.SynchronizationContext.SetSynchronizationContext(context);}
                 ResizeBorders(store,output);
                 PendingOverview(Path.Combine(root,"pending-overview"),output);
+                PendingOverview(Path.Combine(root,"pending-96dpi"),output,true);
                 CenterViewToggle(new RuntimeStore(Path.Combine(root,"center-view")));
                 ViewModes(Path.Combine(root,"view"),output);
                 using(var panel=new Panel(store,preview:true)) {
@@ -1096,12 +1097,17 @@ namespace Tappo {
             int position=(ushort)Math.Round(screen.X)|((int)(ushort)Math.Round(screen.Y)<<16);
             return SendMessage(new WindowInteropHelper(window).Handle,wmNcHitTest,IntPtr.Zero,new IntPtr(position)).ToInt32();
         }
-        static void PendingOverview(string root,string output) {
+        static void PendingOverview(string root,string output,bool standardDpi=false) {
             var store=new RuntimeStore(root);
             RuntimeStore.AtomicWrite(Path.Combine(root,"config.local.json"),new Settings {appPath=@"C:\WuwaTappo\WuwaTappo.exe"});
             var journal=new Journal {id="layout",at=DateTimeOffset.UtcNow.ToString("o"),action=new Plan {kind="claim",side="left"}};
             store.Write("pending.json",journal);
             using(var panel=new Panel(store,preview:true,managed:true)) {
+                if(standardDpi) {
+                    VisualTreeHelper.SetRootDpi(panel.Window,new DpiScale(1,1));
+                    output=Path.Combine(output,"96dpi");
+                    Directory.CreateDirectory(output);
+                }
                 var now=RuntimeStore.Now;
                 var status=new Status {running=true,connected=true,paused=true,pid=Process.GetCurrentProcess().Id,
                     at=DateTimeOffset.FromUnixTimeMilliseconds(now).ToString("o"),fault=Worker.PendingMessage(journal),
@@ -1118,7 +1124,7 @@ namespace Tappo {
                             var left=panel.E<Border>("FullParameters");
                             var right=panel.E<Border>("ActivityArea");
                             var bottom=left.TranslatePoint(new Point(0,left.ActualHeight),right).Y;
-                            Check(Math.Abs(bottom-right.ActualHeight)<=5,"pending columns misaligned at minimum size: "+bottom+" vs "+right.ActualHeight);
+                            Check(Math.Abs(bottom-right.ActualHeight)<=5,"pending columns misaligned at minimum size, language "+index+", DPI "+VisualTreeHelper.GetDpi(left).PixelsPerInchY+": "+bottom+" vs "+right.ActualHeight);
                         }
                         var label=(TextBlock)((StackPanel)confirm.Content).Children[1];
                         Check(viewport.ScrollableHeight==0&&confirm.Visibility==Visibility.Visible&&

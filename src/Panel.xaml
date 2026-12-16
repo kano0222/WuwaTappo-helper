@@ -1067,10 +1067,10 @@
                   <TextBlock x:Name="MainMessage" FontWeight="{DynamicResource UiLabelEmphasis}" TextWrapping="Wrap"/>
                   <TextBlock x:Name="DetailMessage" LineHeight="18" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,3,0,0"/>
                 </StackPanel>
-                <StackPanel x:Name="PendingGuidance" Margin="0,10,0,0" Visibility="{Binding Visibility, ElementName=ResetPendingButton}">
-                  <TextBlock x:Name="PendingContext" FontWeight="{DynamicResource UiLabelEmphasis}" Margin="0,0,0,8" TextWrapping="Wrap"/>
-                  <TextBlock x:Name="PendingInstruction" TextWrapping="Wrap" LineHeight="18"/>
-                  <TextBlock x:Name="PendingConsequence" TextWrapping="Wrap" MinHeight="32"
+                <StackPanel x:Name="PendingGuidance" MinHeight="95" Margin="0,10,0,0" Visibility="{Binding Visibility, ElementName=ResetPendingButton}">
+                  <TextBlock x:Name="PendingContext" FontWeight="{DynamicResource UiLabelEmphasis}" Margin="0,0,0,6" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="PendingInstruction" TextWrapping="Wrap" LineHeight="18" LineStackingStrategy="BlockLineHeight"/>
+                  <TextBlock x:Name="PendingConsequence" TextWrapping="Wrap" LineHeight="16" LineStackingStrategy="BlockLineHeight"
                              Style="{StaticResource SecondaryText}" Margin="0,4,0,0"/>
                 </StackPanel>
                 <Button x:Name="ResetPendingButton" Style="{StaticResource PrimaryAction}" Height="32" Padding="13,0" Margin="0,12,0,0"
@@ -1083,9 +1083,9 @@
                 </Button>
               </StackPanel>
             </app:FrostedBorder>
-                  <Border x:Name="FullChestHost" Grid.Row="2">
-          <app:FrostedBorder x:Name="ChestArea" Style="{StaticResource OverviewCard}">
-            <StackPanel>
+                  <Border x:Name="FullChestHost" Grid.Row="2" MinHeight="169">
+          <app:FrostedBorder x:Name="ChestArea" Style="{StaticResource OverviewCard}" Padding="17,9">
+            <StackPanel VerticalAlignment="Center">
               <Grid x:Name="ChestHeader" Margin="0,0,0,9">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <TextBlock x:Name="ChestHeading" Text="宝箱进度" Style="{StaticResource Heading}" VerticalAlignment="Center"/>
@@ -1113,8 +1113,8 @@
             </StackPanel>
           </app:FrostedBorder>
           </Border>
-                  <app:FrostedBorder x:Name="FullParameters" Grid.Row="4" Style="{StaticResource OverviewCard}">
-              <StackPanel>
+                  <app:FrostedBorder x:Name="FullParameters" Grid.Row="4" Style="{StaticResource OverviewCard}" MinHeight="185" Padding="17,9">
+              <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="次数补充" Style="{StaticResource Heading}" Margin="0,0,0,9"/>
                 <Grid>
                   <Grid.ColumnDefinitions>

@@ -873,7 +873,7 @@ namespace Tappo {
             MoveViewContent("FullTargetHost","MiniTargetHost");
             MoveViewContent("FullSpeedHost","MiniSpeedHost");
             var chest=E<Border>("ChestArea");
-            chest.Padding=mini?new Thickness(11,8,11,8):new Thickness(17,14,17,14);
+            chest.Padding=mini?new Thickness(11,8,11,8):new Thickness(17,9,17,9);
             E<Grid>("ChestHeader").Margin=new Thickness(0,0,0,mini?6:9);
             var leftSlot=E<StackPanel>("LeftChestSlot");var rightSlot=E<StackPanel>("RightChestSlot");
             Grid.SetColumnSpan(leftSlot,mini?1:2);Grid.SetColumnSpan(rightSlot,mini?1:2);
