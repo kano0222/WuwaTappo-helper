@@ -13,10 +13,10 @@ namespace Tappo {
 
         internal static ConfirmationDialog ForRemoval(Window owner,string name) {
             var dialog=new ConfirmationDialog(owner,"删除实例","","删除",()=>
-                UiText.Format("将删除助手中「{0}」的配置和历史记录。原版桌宠安装和账号数据会保留。",name));
-            var warmRed=(System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString("#A54E3D");
-            dialog.PrimaryButton.Background=dialog.PrimaryButton.BorderBrush=warmRed;
-            dialog.PrimaryButton.Foreground=System.Windows.Media.Brushes.White;
+                UiText.Format("将停止「{0}」的后台，删除其助手设置和历史记录。\n原版桌宠和账号数据会保留。",name));
+            dialog.PrimaryButton.SetResourceReference(Control.BackgroundProperty,"RemovalFill");
+            dialog.PrimaryButton.SetResourceReference(Control.BorderBrushProperty,"RemovalEdge");
+            dialog.PrimaryButton.SetResourceReference(Control.ForegroundProperty,"RemovalInk");
             return dialog;
         }
         internal static string RenameInstance(Window owner,string name) {
@@ -57,9 +57,10 @@ namespace Tappo {
             };
             return dialog;
         }
-        internal static ConfirmationDialog ForPending(Window owner) {
-            return new ConfirmationDialog(owner,"确认并继续",
-                "请先核对桌宠中的奖励到账情况或次数变化。\n确认后保留原记录，不会重发上次操作。后台已退出时，请手动启动。","确认并继续");
+        internal static ConfirmationDialog ForPending(Window owner,bool synthesis=false) {
+            return new ConfirmationDialog(owner,"上次操作核对好了吗？",
+                synthesis?"若仍无法核实合成结果，确认后会归档记录并关闭自动升阶合成。不会重复合成。\n如果后台已退出，请手动启动。":
+                "确认后会保留原记录，不会重发上次操作。\n如果后台已退出，请手动启动。","已核对");
         }
         ConfirmationDialog(Window owner,string title,string message,string primary,Func<string> messageText=null) {
             var theme=UiTheme.For(owner);
@@ -80,25 +81,16 @@ namespace Tappo {
       <Setter Property='Height' Value='32'/><Setter Property='Padding' Value='13,0'/>
       <Setter Property='FontWeight' Value='Normal'/><Setter Property='Cursor' Value='Hand'/>
       <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
-      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
-        <Border x:Name='Surface' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'
-                BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='8' Padding='{TemplateBinding Padding}'>
-          <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
-        </Border>
-        <ControlTemplate.Triggers>
-          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Surface' Property='Opacity' Value='0.85'/></Trigger>
-          <Trigger Property='IsPressed' Value='True'><Setter TargetName='Surface' Property='Opacity' Value='0.65'/></Trigger>
-        </ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
+"+UiTheme.DialogButtonTemplate+@"
     </Style>
   </Window.Resources>
-  <Border Background='#F7F6F2' BorderBrush='#DDD7CE' BorderThickness='1' CornerRadius='13' Padding='17,12,17,16'>
+  <Border Background='White' BorderBrush='#DDD7CE' BorderThickness='1' CornerRadius='16' Padding='18,15,18,17'>
     <StackPanel>
       <DockPanel x:Name='TitleGrip' Background='Transparent'>
         <Button x:Name='CancelButton' DockPanel.Dock='Right' Content='×' Width='24' Height='24' Padding='0' Background='Transparent' BorderThickness='0' FontSize='17' FontWeight='Normal' AutomationProperties.Name='关闭弹窗'/>
-        <TextBlock x:Name='Heading' FontSize='16' FontWeight='{DynamicResource UiHeadingWeight}' VerticalAlignment='Center'/>
+        <TextBlock x:Name='Heading' TextWrapping='Wrap' FontSize='16' FontWeight='{DynamicResource UiHeadingWeight}' VerticalAlignment='Center'/>
       </DockPanel>
-      <TextBlock x:Name='Message' Foreground='#655A4E' TextWrapping='Wrap' LineHeight='20' Margin='0,7,0,13'/>
+      <TextBlock x:Name='Message' Foreground='#655A4E' TextWrapping='Wrap' LineHeight='22' Margin='0,10,0,17'/>
       <TextBox x:Name='Input' Visibility='Collapsed' Height='32' Margin='0,7,0,13' MaxLength='24'
                Padding='8,0' VerticalContentAlignment='Center' AutomationProperties.Name='实例名称'/>
       <StackPanel x:Name='AdditionForm' Margin='0,9,0,13' Visibility='Collapsed'>
@@ -118,10 +110,10 @@ namespace Tappo {
         </Border>
         <TextBlock x:Name='AdditionError' Visibility='Collapsed' Margin='0,6,0,0' Foreground='#A35243' TextWrapping='Wrap'/>
       </StackPanel>
-      <StackPanel Orientation='Horizontal' HorizontalAlignment='Right'>
-        <Button x:Name='SecondaryButton'/>
-        <Button x:Name='PrimaryButton' Margin='8,0,0,0' Background='{DynamicResource AccentFill}' BorderBrush='{DynamicResource AccentFill}' Foreground='{DynamicResource AccentOnFill}'/>
-      </StackPanel>
+      <UniformGrid Columns='2' HorizontalAlignment='Right'>
+        <Button x:Name='SecondaryButton' MinWidth='76' Margin='0,0,4,0' Background='#F7F6F2'/>
+        <Button x:Name='PrimaryButton' MinWidth='76' Margin='4,0,0,0' Background='{DynamicResource AccentFill}' BorderBrush='{DynamicResource AccentEdge}' Foreground='{DynamicResource AccentOnFill}'/>
+      </UniformGrid>
     </StackPanel>
   </Border>
 </Window>");

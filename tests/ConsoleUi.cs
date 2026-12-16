@@ -41,13 +41,14 @@ namespace Tappo {
                     WindowHover(new RuntimeStore(Path.Combine(root,"window-hover")),output);
                 } finally {System.Threading.SynchronizationContext.SetSynchronizationContext(context);}
                 ResizeBorders(store,output);
+                PendingOverview(Path.Combine(root,"pending-overview"),output);
                 CenterViewToggle(new RuntimeStore(Path.Combine(root,"center-view")));
                 ViewModes(Path.Combine(root,"view"),output);
                 using(var panel=new Panel(store,preview:true)) {
                     Check(panel.Window.Width==960&&panel.Window.Height==780,"default console does not use the ten-row layout");
                     panel.FitToWorkArea(1080);Check(panel.Window.Height==780,"startup overrides the default height");
-                    panel.FitToWorkArea(650);Check(panel.Window.Height==610,"startup does not fit a smaller work area");
-                    panel.FitToWorkArea(600);Check(panel.Window.Height==560,"startup shrinks below the minimum height");
+                    panel.Window.Height=880;panel.FitToWorkArea(860);Check(panel.Window.Height==820,"startup does not fit a smaller work area");
+                    panel.FitToWorkArea(600);Check(panel.Window.Height==724,"startup shrinks below the minimum height");
                     panel.Window.Height=640;
                     Check(panel.Window.FindName("ModeSelector")==null&&panel.E<ComboBox>("ClickerRate").Text=="100","new console shows a mode selector or loses its default speed");
                     var humanStore=new RuntimeStore(Path.Combine(root,"legacy-human"));
@@ -126,20 +127,20 @@ namespace Tappo {
                     status.paused=true;status.manuallyPaused=true;panel.Refresh();command=null;
                     panel.E<Button>("StartButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Check(command==null&&!panel.E<Button>("StartButton").IsEnabled,"single button bypassed pending confirmation");
-                    status.fault="领取结果仍无法确认";panel.Refresh();
+                    status.fault=Worker.PendingMessage(store.Read<Journal>("pending.json"));panel.Refresh();
                     Check(panel.E<Button>("ResetPendingButton").Visibility==Visibility.Visible&&panel.E<Button>("ResetPendingButton").IsEnabled,"blocked verification lacks a manual confirmation entry");
                     status.recovering=true;panel.Refresh();
                     Check(panel.E<TextBlock>("StatusLabel").Text=="检查中"&&
                         panel.E<Button>("ResetPendingButton").Visibility==Visibility.Collapsed&&
                         panel.E<Button>("MiniResetPendingButton").Visibility==Visibility.Collapsed&&
-                        !panel.E<TextBlock>("DetailMessage").Text.Contains("请核对桌宠"),
+                        panel.E<StackPanel>("PendingGuidance").Visibility==Visibility.Collapsed&&panel.E<StackPanel>("MiniPendingGuidance").Visibility==Visibility.Collapsed,
                         "automatic recovery displayed a manual confirmation action");
                     status.recovering=false;
                     Render(panel,output,"blocked-confirmation");status.fault=null;
                     status.paused=false;status.manuallyPaused=false;
                     panel.DispatchOverride=action=>{throw new Exception("Fixture dispatched automation");};
                     store.ClearPending();status.readRetryAt=null;
-                    status.connected=true;status.disconnectedSince=null;status.fault="模拟故障：正在核对上次领取结果。长状态说明应换行，保留故障原因与停止操作入口，不重复提交。";status.paused=true;Render(panel,output,"fault");
+                    status.connected=true;status.disconnectedSince=null;status.fault="桌宠连接未就绪，请检查桌宠状态。";status.paused=true;Render(panel,output,"fault");
                     status.running=false;panel.Refresh();
                     Check(panel.E<TextBlock>("ClaimsCaption").Text=="上次运行领取"&&panel.E<TextBlock>("ClaimsValue").Text=="3"&&panel.E<TextBlock>("AvailableValue").ToolTip==null,"stopped run lost history or restored a tooltip");
                     Render(panel,output,"stopped");status.running=true;status.fault=null;status.paused=false;
@@ -154,11 +155,17 @@ namespace Tappo {
                         status.petClosed=false;status.stoppedWithoutClose=true;store.Write("status.json",status);reopened.Refresh();
                         Check(reopened.E<StackPanel>("RunDetails").Visibility==Visibility.Collapsed&&Tests.ActivitySummary(reopened).Contains("未关闭桌宠"),"background-only stop lost its activity or repeats it in the status card");
                         store.Write("pending.json",new {historical=true});reopened.Refresh();
-                        Check(reopened.E<TextBlock>("MainMessage").Text=="上次领取或补充需要确认"&&reopened.E<Button>("ResetPendingButton").Visibility==Visibility.Visible,"idle pending operation hidden by ready state");
+                        Check(reopened.E<TextBlock>("PendingInstruction").Text.Contains("上次操作尚未确认")&&reopened.E<Button>("ResetPendingButton").Visibility==Visibility.Visible,"idle pending operation hidden by ready state");
                         status.fault="桌宠尚未退出";store.Write("status.json",status);reopened.Refresh();
                         Check(reopened.E<TextBlock>("DetailMessage").Text.StartsWith(status.fault),"stop failure hidden by ready state");
                         store.ClearPending();status.fault=null;status.stoppedWithoutClose=false;status.running=true;status.pid=int.MaxValue;store.Write("status.json",status);reopened.Refresh();
                         Check(reopened.E<TextBlock>("MainMessage").Text=="后台已退出","unexpected worker exit presented as a normal stop");
+                        store.Write("pending.json",new {historical=true});reopened.Refresh();
+                        Check(reopened.E<TextBlock>("StatusLabel").Text=="已退出"&&reopened.E<TextBlock>("MainMessage").Visibility==Visibility.Collapsed&&
+                            reopened.E<StackPanel>("PendingGuidance").Visibility==Visibility.Visible&&reopened.E<TextBlock>("PendingConsequence").Text.Contains("不会重发")&&reopened.E<Button>("ResetPendingButton").Visibility==Visibility.Visible,
+                            "exited pending operation lost its status badge or verification guidance");
+                        reopened.Render(Path.Combine(output,"exited-pending.png"));
+                        store.ClearPending();
                     }
                     status.running=true;status.pid=Process.GetCurrentProcess().Id;status.connected=true;status.paused=false;status.manuallyPaused=false;
                     status.at=DateTimeOffset.FromUnixTimeMilliseconds(now-60000).ToString("o");panel.Refresh();
@@ -529,7 +536,7 @@ namespace Tappo {
                 // Measure design sizes before a native window applies the system work-area constraints.
                 reopened.E<ComboBox>("ThemeSelect").SelectedIndex=3;
                 CheckHarvestSearchLayout(reopened,output,960,780,0,152,"expanded");
-                CheckHarvestSearchLayout(reopened,output,760,560,1,56,"minimum");
+                CheckHarvestSearchLayout(reopened,output,760,560,1,56,"short");
                 CheckHarvestSearchLayout(reopened,output,820,620,1,56,"collapsed");
             }
             var oldAppearance=AppearanceSettings.Read(primary);
@@ -689,7 +696,7 @@ namespace Tappo {
                 var iconPreview=Path.Combine(output,"instance-remove-hover.png");
                 panel.Render(iconPreview);
                 var surface=(Border)remove.Template.FindName("RemoveSurface",remove);
-                Check(((SolidColorBrush)surface.Background).Color==((SolidColorBrush)UiTheme.For(panel.Window).Brush("#F2DFD9")).Color,
+                Check(surface.Background==panel.Window.FindResource("RemovalFill")&&remove.Foreground==panel.Window.FindResource("RemovalInk"),
                     "hovering the remove icon lacks red feedback");
                 AddTooltipToPreview(iconPreview,tip,remove.TranslatePoint(new Point(0,remove.ActualHeight+tip.VerticalOffset),panel.E<Border>("RootSurface")));
             } finally {remove.SetValue(hover,false);group.SetValue(hover,false);panel.Window.SetValue(ActiveWindowKey,wasActive);}
@@ -741,7 +748,7 @@ namespace Tappo {
                 var button=panel.E<Button>("ViewModeButton");
                 var expand=panel.E<Button>("MiniViewModeButton");
                 Check(button.Visibility==Visibility.Visible&&!store.Exists("panel-mini.json"),"default view is not full or was persisted without a click");
-                panel.Window.Width=900;panel.Window.Height=760;
+                panel.Window.Width=900;panel.Window.Height=820;
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var window=panel.Window;
                 window.ShowActivated=false;window.ShowInTaskbar=false;window.Opacity=0;
@@ -840,7 +847,7 @@ namespace Tappo {
                 status.disconnectedSince=null;status.connected=true;status.connectionFailure=null;
 
                 store.Write("pending.json",new Journal {action=new Plan {kind=SynthesisPlan.Upgrade}});
-                status.paused=true;status.fault="请核对桌宠内的结果。";panel.Refresh();
+                status.paused=true;status.fault="当前账号与待确认操作不一致，已保留记录。";panel.Refresh();
                 var confirm=panel.E<Button>("MiniResetPendingButton");
                 var fullConfirm=panel.E<Button>("ResetPendingButton");
                 status.recoveryStage="synthesis-receipt";status.recovering=true;panel.Refresh();
@@ -851,7 +858,7 @@ namespace Tappo {
                     "full panel hides unconfirmable synthesis while the worker is running");
                 RenderMini(panel,output,"pending");
                 Check(panel.E<Border>("MiniAlert").Visibility==Visibility.Visible&&panel.E<TextBlock>("MiniDetailMessage").Text.StartsWith(status.fault)&&
-                    panel.E<TextBlock>("MiniDetailMessage").Text.Contains("不会重发")&&confirm.Visibility==Visibility.Visible&&confirm.IsEnabled,
+                    panel.E<TextBlock>("PendingInstruction").Text.Contains("上次合成")&&panel.E<TextBlock>("MiniPendingConsequence").Text.Contains("不会重发")&&panel.E<StackPanel>("MiniPendingGuidance").IsVisible&&confirm.Visibility==Visibility.Visible&&confirm.IsEnabled,
                     "mini mode hides pending confirmation or its explanation");
                 Check(confirm.TranslatePoint(new Point(0,confirm.ActualHeight),viewport).Y<=viewport.ViewportHeight,"mini confirmation is clipped in the default window");
                 int prompts=0;panel.ConfirmReset=()=>{prompts++;return true;};
@@ -861,7 +868,7 @@ namespace Tappo {
 
                 window.Hide();
                 expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(panel.E<Grid>("FullToolbar").Visibility==Visibility.Visible&&window.Width==900&&window.Height==760&&panel.E<Grid>("FullWorkspace").Visibility==Visibility.Visible&&
+                Check(panel.E<Grid>("FullToolbar").Visibility==Visibility.Visible&&window.Width==900&&window.Height==820&&panel.E<Grid>("FullWorkspace").Visibility==Visibility.Visible&&
                     panel.E<Border>("FullTargetHost").Child==panel.E<Grid>("TargetEditor"),
                     "returning to full mode did not restore window size and controls");
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -876,7 +883,7 @@ namespace Tappo {
                 Check(button.IsVisible,"restoring the window changed the chosen view");
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 window.UpdateLayout();
-                Check(window.WindowState==WindowState.Normal&&window.ActualWidth>=820&&window.ActualHeight>=560,"shown mini window did not expand to full size");
+                Check(window.WindowState==WindowState.Normal&&window.ActualWidth>=820&&window.ActualHeight>=Math.Min(724,SystemParameters.WorkArea.Height),"shown mini window did not expand to full size");
             }
             using(var reopened=new Panel(store,preview:true))
                 Check(reopened.E<Grid>("FullToolbar").Visibility==Visibility.Visible,"explicit return to full mode did not persist");
@@ -1017,7 +1024,7 @@ namespace Tappo {
             Check(parameter.ActualWidth<=156+pixel&&activity.ActualWidth>defaultActivityWidth+150&&
                 Math.Abs(statisticsWidth-activity.ActualWidth)<=pixel,
                 "wide right cards do not share their width or input stretched: "+parameter.ActualWidth+", "+statisticsWidth+", "+activity.ActualWidth);
-            panel.Render(Path.Combine(output,"scroll-minimum.png"),760,560);
+            panel.Render(Path.Combine(output,"scroll-minimum.png"),760,724);
             var sidebar=panel.E<Border>("Sidebar");
             var navigationMenu=panel.E<Button>("NavigationMenu");
             var settings=panel.E<ListBoxItem>("GlobalSettingsNav");
@@ -1033,8 +1040,12 @@ namespace Tappo {
                     "collapsed navigation background or icon was not horizontally centered: "+item.Tag);
             }
             navigationMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(panel.E<Image>("LilyCluster").Visibility==Visibility.Visible&&panel.E<Image>("LilySingle").Visibility==Visibility.Collapsed,
+                "expanded navigation did not switch to the lily cluster");
             Check(settings.ToolTip==null&&sidebar.Width==152,"minimum layout cannot open the full sidebar");
             navigationMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(panel.E<Image>("LilyCluster").Visibility==Visibility.Collapsed&&panel.E<Image>("LilySingle").Visibility==Visibility.Visible,
+                "collapsed navigation did not switch to the single lily");
             Check(sidebar.Width==56,"minimum layout cannot collapse the sidebar manually");
             navigationMenu.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var navigation=panel.E<ListBox>("Navigation");
@@ -1047,7 +1058,7 @@ namespace Tappo {
             var previousLanguage=language.SelectedIndex;
             language.SelectedIndex=1;
             navigation.SelectedValue="SettingsPage";
-            panel.Render(Path.Combine(output,"settings-minimum-en.png"),760,560);
+            panel.Render(Path.Combine(output,"settings-minimum-en.png"),760,724);
             var description=panel.E<TextBlock>("AutoUpgradeSynthesisDescription");
             Check(description.ActualWidth>450&&!Panel.IsTextClipped(description),
                 "pet settings collapsed after changing language at the minimum width");
@@ -1084,6 +1095,53 @@ namespace Tappo {
             Point screen=window.PointToScreen(point);
             int position=(ushort)Math.Round(screen.X)|((int)(ushort)Math.Round(screen.Y)<<16);
             return SendMessage(new WindowInteropHelper(window).Handle,wmNcHitTest,IntPtr.Zero,new IntPtr(position)).ToInt32();
+        }
+        static void PendingOverview(string root,string output) {
+            var store=new RuntimeStore(root);
+            RuntimeStore.AtomicWrite(Path.Combine(root,"config.local.json"),new Settings {appPath=@"C:\WuwaTappo\WuwaTappo.exe"});
+            var journal=new Journal {id="layout",at=DateTimeOffset.UtcNow.ToString("o"),action=new Plan {kind="claim",side="left"}};
+            store.Write("pending.json",journal);
+            using(var panel=new Panel(store,preview:true,managed:true)) {
+                var now=RuntimeStore.Now;
+                var status=new Status {running=true,connected=true,paused=true,pid=Process.GetCurrentProcess().Id,
+                    at=DateTimeOffset.FromUnixTimeMilliseconds(now).ToString("o"),fault=Worker.PendingMessage(journal),
+                    state=new Snapshot {time=now,loggedIn=true},chestTimes=new ChestTimes {updatedAt=now,left=now+5000,right=now+750000}};
+                panel.ReadStatus=()=>status;panel.ReadClock=()=>now;
+                var viewport=panel.E<ScrollViewer>("MainViewport");
+                var confirm=panel.E<Button>("ResetPendingButton");
+                var language=panel.E<ComboBox>("LanguageSelect");
+                foreach(int index in new[]{1,0}) {
+                    language.SelectedIndex=index;
+                    foreach(var size in new[]{new Size(760,724),new Size(960,780),new Size(1000,860)}) {
+                        panel.Render(Path.Combine(output,"pending-"+index+"-"+size.Width+".png"),(int)size.Width,(int)size.Height);
+                        if(size.Width==760) {
+                            var left=panel.E<Border>("FullParameters");
+                            var right=panel.E<Border>("ActivityArea");
+                            var bottom=left.TranslatePoint(new Point(0,left.ActualHeight),right).Y;
+                            Check(Math.Abs(bottom-right.ActualHeight)<=5,"pending columns misaligned at minimum size: "+bottom+" vs "+right.ActualHeight);
+                        }
+                        var label=(TextBlock)((StackPanel)confirm.Content).Children[1];
+                        Check(viewport.ScrollableHeight==0&&confirm.Visibility==Visibility.Visible&&
+                            label.TranslatePoint(new Point(label.ActualWidth,0),confirm).X<=confirm.ActualWidth&&
+                            confirm.TranslatePoint(new Point(),panel.E<StackPanel>("PendingGuidance")).Y>=panel.E<StackPanel>("PendingGuidance").ActualHeight,"pending overview clipped at "+size+" language "+index);
+                    }
+                }
+                var instruction=panel.E<TextBlock>("PendingInstruction");
+                Check(panel.E<TextBlock>("PendingContext").Text.Contains("宝箱一")&&instruction.Text.Contains("奖励是否到账")&&
+                    panel.E<TextBlock>("PendingConsequence").Text.Contains("不会重复领取")&&
+                    panel.E<StackPanel>("RunDetails").Visibility==Visibility.Collapsed,"claim guidance repeated the worker prompt");
+                journal.action=new Plan {kind="boost",delta=100};
+                store.Write("pending.json",journal);status.fault=Worker.PendingMessage(journal);panel.Refresh();
+                Check(panel.E<TextBlock>("PendingContext").Text.Contains("补充 100 次")&&instruction.Text.Contains("可用次数")&&
+                    panel.E<TextBlock>("PendingConsequence").Text.Contains("不会重复补充"),"refill guidance retained claim text");
+                journal.action=new Plan {kind="claim-pair"};
+                store.Write("pending.json",journal);status.fault="缺少原始领取证据。请核对桌宠结果，再确认并继续。";panel.Refresh();
+                Check(panel.E<TextBlock>("PendingContext").Text.Contains("双箱领取")&&instruction.Text.Contains("奖励是否到账")&&
+                    panel.E<TextBlock>("DetailMessage").Text=="缺少原始领取证据。","missing receipt lost its reason or duplicated instructions");
+                status.fault=new string('字',400);
+                panel.Render(Path.Combine(output,"pending-long.png"),760,724);
+                Check(viewport.ScrollableHeight>0,"long failure lost its scroll fallback");
+            }
         }
         static void CheckResizeMinimum(Window window,double width,double height,bool contentHeight=false) {
             Check(window.MinWidth==width&&window.MinHeight==height,"incorrect panel minimum size");
@@ -1126,7 +1184,7 @@ namespace Tappo {
                 panel.E<ListBox>("Navigation").SelectedValue="Overview";
                 window.UpdateLayout();
                 Check(window.ResizeMode==ResizeMode.CanResizeWithGrip,"existing resize grip was removed");
-                CheckResizeMinimum(window,760,560);
+                CheckResizeMinimum(window,760,724);
                 panel.E<Button>("ViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 CheckResizeMinimum(window,390,0,contentHeight:true);
                 Check(window.ResizeMode==ResizeMode.CanResize&&window.SizeToContent==SizeToContent.Height&&
@@ -1134,7 +1192,7 @@ namespace Tappo {
                     HitTest(window,new Point(window.ActualWidth-3,window.ActualHeight/2))==11,
                     "mini can resize vertically or has lost horizontal resizing");
                 panel.E<Button>("MiniViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                CheckResizeMinimum(window,760,560);
+                CheckResizeMinimum(window,760,724);
 
                 window.WindowState=WindowState.Maximized;window.UpdateLayout();
                 Check(HitTest(window,new Point(window.ActualWidth/2,3))==1,"maximized panel exposes a resize border");
@@ -1425,8 +1483,19 @@ namespace Tappo {
                     var release=new ReleaseNotesDialog(window,"0.3.3",new[]{new ReleaseNote {version="0.3.3",body="Version notes"}});
                     release.Window.ShowActivated=false;release.Window.Opacity=0;release.Window.Show();
                     var confirmation=ConfirmationDialog.ForPending(window);
+                    const string removalName="Desktop pet 02 (evening)";
+                    var removal=ConfirmationDialog.ForRemoval(window,removalName);
+                    removal.Window.ShowActivated=false;removal.Window.Opacity=0;removal.Window.Show();
                     try {
                         theme.SelectedIndex=2;language.SelectedIndex=1;
+                        Check(panel.E<Image>("LilyCardButterfly").Visibility==Visibility.Collapsed&&!panel.E<Grid>("LilyRest").IsVisible&&
+                            removal.PrimaryButton.Background==window.FindResource("RemovalFill")&&
+                            removal.PrimaryButton.Foreground==window.FindResource("RemovalInk")&&
+                            ((TextBlock)removal.Window.FindName("Message")).Text.Contains("stop the worker for “"+removalName+"”"),
+                            "removal did not follow the night theme and English language");
+                        Tests.RenderConfirmation(removal.Window,"remove-instance-dark-en.png");
+                        Check(removal.PrimaryButton.RenderSize==removal.SecondaryButton.RenderSize&&removal.PrimaryButton.ActualWidth>=76,
+                            "English removal actions no longer share the same size");
                         Check(ReferenceEquals(window,panel.Window)&&new WindowInteropHelper(window).Handle==hwnd&&
                             window.WindowState==WindowState.Maximized&&
                             (string)nav.SelectedValue=="GlobalSettingsPage"&&search.Text=="321"&&
@@ -1441,7 +1510,7 @@ namespace Tappo {
                         Check(!pet.Exists("control.json")&&panel.ReadStatus()==status&&status.running&&
                             release.Window.Title=="v0.3.3 Release notes"&&
                             ((TextBlock)release.Window.FindName("Heading")).Text==release.Window.Title&&
-                            (string)confirmation.PrimaryButton.Content=="Confirm and continue"&&
+                            (string)confirmation.PrimaryButton.Content=="Checked"&&
                             ((SolidColorBrush)surface.Background).Color==(Color)ColorConverter.ConvertFromString("#191C21"),
                             "live resources missed dialog chrome or affected the running worker fixture");
                         Check(window.Language.IetfLanguageTag=="en-us"&&autoRunDescription.Language==window.Language&&
@@ -1470,13 +1539,21 @@ namespace Tappo {
                             "dark accent was not shared or replaced the running-state color");
                         theme.SelectedIndex=3;
                         var lily=UiTheme.For(window);
+                        Check(removal.PrimaryButton.Background==window.FindResource("RemovalFill")&&
+                            removal.PrimaryButton.BorderBrush==window.FindResource("RemovalEdge")&&
+                            removal.PrimaryButton.Foreground==window.FindResource("RemovalInk")&&
+                            removal.PrimaryButton.Foreground!=confirmation.PrimaryButton.Foreground,
+                            "removal did not switch back to the Lily warning colors");
                         var nativeMenu=((System.Windows.Forms.NotifyIcon)typeof(Panel).GetField("tray",
                             System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(panel)).ContextMenuStrip;
-                        Check(AppearanceSettings.Read(store).theme=="Lily"&&
-                            ((SolidColorBrush)surface.Background).Color==(Color)ColorConverter.ConvertFromString("#F4F0F8")&&
-                            ((SolidColorBrush)menuFrame.Background).Color==(Color)ColorConverter.ConvertFromString("#FFFCFF")&&
-                            nativeMenu.BackColor==System.Drawing.ColorTranslator.FromHtml("#FFFCFF")&&
-                            ((SolidColorBrush)confirmation.PrimaryButton.Background).Color==(Color)ColorConverter.ConvertFromString("#9272B5"),
+                        Check(panel.E<Image>("LilyCardButterfly").Visibility==Visibility.Visible&&panel.E<Grid>("LilyRest").IsVisible&&AppearanceSettings.Read(store).theme=="Lily"&&
+                            ((SolidColorBrush)surface.Background).Color==(Color)ColorConverter.ConvertFromString("#F6F1FA")&&
+                            ((SolidColorBrush)menuFrame.Background).Color==(Color)ColorConverter.ConvertFromString("#FFFCFA")&&
+                            nativeMenu.BackColor==System.Drawing.ColorTranslator.FromHtml("#FFFCFA")&&
+                            new[]{confirmation.PrimaryButton,panel.E<Button>("ResetPendingButton"),
+                                panel.E<Button>("MiniResetPendingButton"),(Button)release.Window.FindName("DismissButton")}
+                                .All(button=>((SolidColorBrush)button.Background).Color==(Color)ColorConverter.ConvertFromString("#E4D2F5")&&
+                                    ((SolidColorBrush)button.Foreground).Color==(Color)ColorConverter.ConvertFromString("#593868")),
                             "Lily did not propagate from appearance settings to the panel, popup, dialog and tray");
                         Check(((SolidColorBrush)panel.E<Border>("StatusPill").Background).Color==(Color)ColorConverter.ConvertFromString("#E2EFDD")&&
                             lily.Map("#FFF0D1")=="#FFF0D1"&&lily.Map("#F8E0D8")=="#F8E0D8"&&
@@ -1502,13 +1579,13 @@ namespace Tappo {
                         status.recovering=true;
                         language.SelectedIndex=0;
                         Check(panel.E<TextBlock>("StatusLabel").Text=="检查中"&&release.Window.Title=="v0.3.3 更新内容"&&
-                            (string)confirmation.PrimaryButton.Content=="确认并继续","reversing live language left stale presentation");
+                            (string)confirmation.PrimaryButton.Content=="已核对","reversing live language left stale presentation");
                         language.SelectedIndex=1;
                         Check(panel.E<TextBlock>("StatusLabel").Text=="Verifying"&&
                             File.ReadAllText(pet.FilePath("pending.json"))==pending&&!pet.Exists("control.json"),
                             "switching language affected the pending operation");
                         pet.ClearPending();status.recovering=false;panel.Refresh();
-                    } finally {confirmation.Window.Close();release.Window.Close();}
+                    } finally {removal.Window.Close();confirmation.Window.Close();release.Window.Close();}
                     window.WindowState=WindowState.Normal;window.UpdateLayout();
                     Settle(panel.ChangeBackground(picture),window.Dispatcher);
                     opacity.Value=84;
@@ -1532,7 +1609,7 @@ namespace Tappo {
                     theme.SelectedIndex=1;
                     panel.Render(Path.Combine(output,"light-English-wallpaper.png"),1000,640);
                     theme.SelectedIndex=3;
-                    Check(((SolidColorBrush)panel.E<Border>("StatusArea").Background).Color==(Color)ColorConverter.ConvertFromString("#FFFCFF")&&
+                    Check(((SolidColorBrush)panel.E<Border>("StatusArea").Background).Color==(Color)ColorConverter.ConvertFromString("#FFFCFA")&&
                         Math.Abs(panel.E<Border>("StatusArea").Background.Opacity-0.84)<0.001,
                         "Lily lost the wallpaper surface or saved opacity");
                     panel.Render(Path.Combine(output,"Lily-wallpaper.png"),1000,640);
@@ -1552,7 +1629,7 @@ namespace Tappo {
                     panel.E<Button>("MiniViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     window.Width=760;window.Height=560;window.UpdateLayout();
                     nav.SelectedValue="HarvestPage";
-                    panel.Render(Path.Combine(output,"harvest-English-minimum.png"),760,560);
+                    panel.Render(Path.Combine(output,"harvest-English-minimum.png"),760,724);
                     theme.SelectedIndex=3;
                 }
                 using(var panel=new Panel(store,preview:true,managed:true)) {

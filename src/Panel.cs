@@ -265,6 +265,10 @@ namespace Tappo {
             fullMinimum=new Size(Window.MinWidth,Window.MinHeight);
             fullSize=new Size(Window.Width,Window.Height);
             E<Border>("RootSurface").SizeChanged+=(s,e)=>LayoutNavigation(e.NewSize.Width);
+            E<Image>("LilyCluster").Source=ReadDecoration("lily-spray.png");
+            var flower=ReadDecoration("lily-front.png");
+            E<Image>("LilySingle").Source=flower;
+            E<Image>("LilyCardButterfly").Source=ReadDecoration("lily-glow.png");
             UpdateTitleIcon(VisualTreeHelper.GetDpi(Window));
             BindCloseBehavior();
             BindPages();
@@ -394,6 +398,11 @@ namespace Tappo {
             var image=E<Image>("AppIcon");
             var pixels=(int)Math.Ceiling(image.Width*dpi.DpiScaleX);
             image.Source=ReadHelperIcon(pixels);
+        }
+        static BitmapSource ReadDecoration(string name) {
+            using(var stream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream(name)) {
+                return BitmapFrame.Create(stream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
+            }
         }
         static BitmapSource ReadHelperIcon(int pixels) {
             using(var stream=System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("helper.ico")) {
@@ -626,7 +635,7 @@ namespace Tappo {
                     else if(tab==button)tab.SetResourceReference(Control.BackgroundProperty,"PageLabelMaterial");
                     else tab.Background=theme.Brush("#FFFEFC");
                     tab.SetResourceReference(Control.ForegroundProperty,selected?"AccentInk":"Ink");
-                    tab.SetResourceReference(Control.BorderBrushProperty,selected?"AccentOutline":"Line");
+                    tab.SetResourceReference(Control.BorderBrushProperty,selected?"AccentEdge":"Line");
                 }
             }
             if(currentEntries==null)UpdateInstanceDots();
@@ -865,9 +874,7 @@ namespace Tappo {
             MoveViewContent("FullSpeedHost","MiniSpeedHost");
             var chest=E<Border>("ChestArea");
             chest.Padding=mini?new Thickness(11,8,11,8):new Thickness(17,14,17,14);
-            E<Grid>("ChestHeader").Margin=new Thickness(0,0,0,mini?6:10);
-            foreach(var name in new[]{"LeftChestLabel","RightChestLabel"})
-                E<Grid>(name).Margin=new Thickness(0,0,0,mini?4:8);
+            E<Grid>("ChestHeader").Margin=new Thickness(0,0,0,mini?6:9);
             var leftSlot=E<StackPanel>("LeftChestSlot");var rightSlot=E<StackPanel>("RightChestSlot");
             Grid.SetColumnSpan(leftSlot,mini?1:2);Grid.SetColumnSpan(rightSlot,mini?1:2);
             Grid.SetColumn(rightSlot,mini?1:0);Grid.SetRow(rightSlot,mini?0:1);
@@ -1062,6 +1069,8 @@ namespace Tappo {
             E<Button>("NavigationMenu").Visibility=full?Visibility.Collapsed:Visibility.Visible;
             Grid.SetColumnSpan(sidebar,navigationOpen?2:1);
             sidebar.Width=expanded?152:56;
+            E<Image>("LilyCluster").Visibility=expanded?Visibility.Visible:Visibility.Collapsed;
+            E<Image>("LilySingle").Visibility=expanded?Visibility.Collapsed:Visibility.Visible;
             // Compensate for the sidebar's right-only border in the icon rail.
             var borderOffset=sidebar.BorderThickness.Right;
             E<Grid>("SidebarContent").Margin=expanded?new Thickness(12,16,12,15):new Thickness(7+borderOffset,16,7-borderOffset,15);
@@ -2161,7 +2170,10 @@ namespace Tappo {
                 if(Alive(status)&&(!status.paused||status.fault==null||status.recovering&&status.recoveryStage=="synthesis-receipt"))
                     throw new InvalidOperationException("操作仍在确认中，请等待完成后再处理。");
                 var hash=store.PendingHash();
-                var confirmed=ConfirmReset!=null?ConfirmReset():ConfirmationDialog.ForPending(Window).Show()==ConfirmationChoice.Primary;
+                var journal=ReadPendingGuidance();
+                if(journal==null)throw new InvalidOperationException(PendingReadError);
+                var synthesis=journal.action!=null&&SynthesisPlan.IsPendingKind(journal.action.kind);
+                var confirmed=ConfirmReset!=null?ConfirmReset():ConfirmationDialog.ForPending(Window,synthesis).Show()==ConfirmationChoice.Primary;
                 if(confirmed) await Act("reset",hash);
             } catch(Exception error) {SetNotice(error.Message);}
             finally {Refresh();}
@@ -2224,6 +2236,11 @@ namespace Tappo {
                     }
                 }
                 var pending=runtime.pending;
+                var canConfirm=pending&&(!alive||!stale&&s.paused&&s.fault!=null&&!s.recovering);
+                var journal=canConfirm?ReadPendingGuidance():null;
+                // Only replace the standard startup notice. Preserve independent failures and connection hints.
+                var pendingNotice=canConfirm&&s!=null&&s.fault!=null&&s.fault==Worker.PendingMessage(journal);
+                if(canConfirm)ShowPendingGuidance(journal);
                 var pathUnavailable=runtime.pathUnavailable;
                 if(noticeActionFailure&&unconfirmedCommand==null&&!history&&s!=null&&s.at!=noticeStatusAt&&!pending&&s.fault==null&&!s.readRetryAt.HasValue&&!s.paused)SetNotice(null);
                 string label="未运行",color="#EAE7E1",message="",detail="";
@@ -2237,8 +2254,8 @@ namespace Tappo {
                     if(s.readRetryAt.HasValue) {label="等待重试";color="#FFF0D1";message=Connection.RetryMessage(s.readRetryStage,s.connectionFailure);detail=UiText.Format("{0}；约 {1} 秒后重试。",UiText.Display(s.readRetryError??"暂时无法获取桌宠信息"),
                         Math.Max(0,(long)Math.Ceiling((s.readRetryAt.Value-ReadClock())/1000.0)));}
                     if(s.paused) {label=s.manuallyPaused?"已停止":"已暂停";color="#FFF0D1";message=detail="";}
-                    if(pending&&s.fault==null) {label="处理中";color="#FFF0D1";message="正在检查领取或补充是否成功";detail=s.manuallyPaused?"已停止运行，核对完成后仍保持停止。":s.paused?"核对完成后会自动继续。":"";}
-                    if(s.fault!=null) {label="需处理";color="#F8E0D8";message=pending?"请核对上次操作":"后台已暂停";detail=PendingFaultText(s.fault);}
+                    if(pending&&s.fault==null) {label="处理中";color="#FFF0D1";message="正在核对上次操作结果";detail=s.manuallyPaused?"已停止运行，核对完成后仍保持停止。":s.paused?"核对完成后会自动继续。":"";}
+                    if(s.fault!=null) {label="需处理";color="#F8E0D8";message=pending?"":"后台已暂停";detail=pendingNotice?"":PendingFaultText(s.fault);}
                     if(s.recovering) {
                         label="检查中";color="#FFF0D1";message=active.claimSyncReceipts.Length>0?
                             "奖励已到账，正在等待账号同步":"正在核对上次操作结果";
@@ -2250,12 +2267,13 @@ namespace Tappo {
                         else {label=s.connectionFailure=="incompatible"?"需处理":s.connected!=false&&s.state!=null&&s.state.locked?"等待更新":"等待连接";color="#FFF0D1";message=s.connectionFailure=="incompatible"?"暂不支持当前桌宠版本":s.connectionFailure=="main-not-ready"?"正在等待桌宠启动":s.connected!=false&&s.state!=null&&s.state.locked?"等待桌宠更新完成":"正在重新连接桌宠";detail=connectionHint;}
                     }
                     if(stale) {label="响应异常";color="#FFF0D1";message="后台响应异常";detail=UiText.Format("{0}，当前显示的是上次记录。请等待状态更新或导出日志。",StatusAge(s));}
-                } else if(s!=null&&s.fault!=null) {label="启动或运行失败";color="#F8E0D8";message="后台已停止";detail=PendingFaultText(s.fault);}
-                else if(pending) {label="需处理";color="#FFF0D1";message="上次领取或补充需要确认";detail="请先在桌宠中核对结果。";}
+                } else if(s!=null&&s.fault!=null&&!pendingNotice) {label="启动或运行失败";color="#F8E0D8";message="后台已停止";detail=PendingFaultText(s.fault);}
+                else if(pending) {label="需处理";color="#FFF0D1";message="";detail="";}
                 else if(s!=null&&s.running) {message="无法确认后台状态";detail="当前显示上次记录。请勿重复启动；请导出日志。";}
                 if(exited&&s!=null&&s.running&&canStart) {
-                    label="已退出";color="#EAE7E1";message="后台已退出";
-                    detail=(string.IsNullOrWhiteSpace(s.fault)?"": "上次错误："+s.fault+"。")+"当前显示上次运行记录。"+(pending?"请先核对上次操作；如需分析原因，请导出日志。":"如需继续，请点击“启动后台”；如需分析原因，请导出日志。");
+                    label="已退出";color="#EAE7E1";message=pending?"":"后台已退出";
+                    detail=UiText.Get("当前显示上次运行记录。")+" "+UiText.Get(pending?"如需排查，可导出日志。":"如需继续，请点击“启动后台”；如需分析原因，请导出日志。");
+                    if(!pendingNotice&&!string.IsNullOrWhiteSpace(s.fault))detail=UiText.Format("上次错误：{0}",UiText.Display(PendingFaultText(s.fault)))+"\n"+detail;
                 } else if(unknown) {
                     label="状态未知";color="#FFF0D1";message="无法确认后台状态";detail=UiText.Format("{0}，当前显示上次记录。请勿重复启动；请导出日志。",StatusAge(s));
                 }
@@ -2292,13 +2310,8 @@ namespace Tappo {
                     E<Button>("StartButton").IsEnabled=true;
                 }
                 E<Button>("BrowseAppButton").IsEnabled=!Busy&&!pending&&(managed||Instances.Arguments(store)=="")&&(!alive||!stale&&s.paused&&s.manuallyPaused);
-                var canConfirm=pending&&(!alive||!stale&&s.paused&&s.fault!=null&&!s.recovering);
                 E<Button>("ResetPendingButton").Visibility=canConfirm?Visibility.Visible:Visibility.Collapsed;
-                E<Button>("ResetPendingButton").IsEnabled=canConfirm&&!Busy;
-                if(canConfirm&&!Busy) {
-                    var instruction="请核对桌宠中的奖励或次数。确认后保留原记录，且不会重发。";
-                    displayedDetail=(string.IsNullOrWhiteSpace(displayedDetail)?"":UiText.Display(displayedDetail)+" ")+UiText.Get(instruction);
-                }
+                E<Button>("ResetPendingButton").IsEnabled=canConfirm&&journal!=null&&!Busy;
                 ShowRunDetails(message,displayedDetail);
                 bool waitingForLogin=label=="等待登录";
                 var waiting=waitingForLogin||pending&&!canConfirm||alive&&(s.recovering||s.readRetryAt.HasValue||connectionHint!=null);
@@ -2358,7 +2371,47 @@ namespace Tappo {
             E<StackPanel>("RunDetails").Visibility=heading.Visibility==Visibility.Visible||explanation.Visibility==Visibility.Visible?
                 Visibility.Visible:Visibility.Collapsed;
         }
+        const string PendingReadError="暂时无法读取待确认记录，请稍后重试。如仍无法读取，请导出日志。";
+        Journal ReadPendingGuidance() {
+            try {return store.Read<Journal>("pending.json");}
+            catch(IOException) {} catch(UnauthorizedAccessException) {} catch(ArgumentException) {} catch(InvalidOperationException) {}
+            catch(FormatException) {} catch(OverflowException) {} catch(InvalidCastException) {}
+            return null;
+        }
+        void ShowPendingGuidance(Journal journal) {
+            E<TextBlock>("PendingConsequence").Visibility=journal==null?Visibility.Collapsed:Visibility.Visible;
+            if(journal==null) {
+                E<TextBlock>("PendingContext").Visibility=Visibility.Collapsed;
+                Text("PendingInstruction",PendingReadError);
+                return;
+            }
+            var action=journal.action;
+            var kind=action==null?null:action.kind;
+            var instruction="上次操作尚未确认，请在桌宠中核对结果。";
+            var consequence="确认后会保留原记录，不会重发上次操作。";
+            var subject="";
+            if(kind=="claim"||kind=="claim-pair") {
+                subject=kind=="claim-pair"?"双箱领取":action.side=="left"?"宝箱一":action.side=="right"?"宝箱二":"";
+                instruction="上次领取结果尚未确认，请检查桌宠中的奖励是否到账。";
+                consequence="确认后会保留原记录，不会重复领取。";
+            } else if(kind=="boost") {
+                if(action.delta>0)subject=UiText.Format("补充 {0} 次",action.delta);
+                instruction="上次补充结果尚未确认，请检查桌宠中的可用次数。";
+                consequence="确认后会保留原记录，不会重复补充。";
+            } else if(SynthesisPlan.IsPendingKind(kind)) {
+                if(kind==SynthesisPlan.Upgrade)subject="升阶合成";
+                instruction="上次合成尚未确认，请查看桌宠中的物品变化。";
+            }
+            DateTimeOffset at;
+            var time=DateTimeOffset.TryParse(journal.at,out at)?at.ToLocalTime().ToString("MM-dd HH:mm:ss"):"";
+            var context=string.Join(" · ",new[]{time,UiText.Get(subject)}.Where(x=>x.Length>0));
+            Text("PendingContext",context);
+            E<TextBlock>("PendingContext").Visibility=context.Length==0?Visibility.Collapsed:Visibility.Visible;
+            Text("PendingInstruction",instruction);
+            Text("PendingConsequence",consequence);
+        }
         static string PendingFaultText(string fault) {
+            if(fault=="缺少原始领取证据。请核对桌宠结果，再确认并继续。")return "缺少原始领取证据。";
             return fault.Replace("；可核对桌宠后点击“确认并继续”。","。")
                 .Replace("；核对桌宠后点击“确认并继续”。","。");
         }
@@ -2412,7 +2465,8 @@ namespace Tappo {
                 list.ItemsSource=shown;
             E<FrameworkElement>("ActivityEmpty").Visibility=shown.Length==0?Visibility.Visible:Visibility.Collapsed;
         }
-        public void Render(string path,int width=1000,int height=640) {
+        public void Render(string path) {Render(path,(int)Window.Width,(int)Window.Height);}
+        public void Render(string path,int width,int height) {
             UpdateInstanceDots();
             var surface=E<Border>("RootSurface");Refresh();surface.Measure(new Size(width,height));surface.Arrange(new Rect(0,0,width,height));surface.UpdateLayout();Refresh();surface.UpdateLayout();
             var image=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);image.Render(surface);

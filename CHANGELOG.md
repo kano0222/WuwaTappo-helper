@@ -1,5 +1,29 @@
 # 更新日志
 
+## [0.3.6-beta.1] - 2026-12-16
+
+### 测试版 · 莉莉主题与操作确认
+
+- 调整莉莉主题配色，加入百合侧栏和蝴蝶角标。增强按钮文字对比度，统一弹窗中确认与取消按钮的尺寸。
+- 完整面板最小尺寸调整为 760 × 724，改善小窗口下总览卡片和确认提示的布局。
+- 完整面板和迷你模式会按领取、补充或合成提示核对内容。出现「确认」按钮时，请先在桌宠中核对结果，再点击「确认」和「已核对」。记录暂时无法读取时，助手保留原记录并禁用确认。
+- 若合成结果仍无法核实，弹窗会说明归档后将关闭自动升阶合成。活动记录会标明实际关闭的设置，离线确认后不再误报后台已恢复。
+
+<!-- en
+### Beta · Lily theme and action confirmation
+
+- Updated the Lily palette, added lilies to the sidebar and a butterfly to the overview, improved button contrast, and matched the sizes of the primary and cancel buttons in dialogs.
+- Raised the full panel’s minimum size to 760 × 724 to improve the layout of overview cards and prompts in small windows.
+- The full and mini panels now explain what to check for claims, refills, and synthesis. Check the result in the desktop pet before selecting “Confirm” and “Checked”. If the record cannot be read, it is kept and confirmation is disabled.
+- The dialog warns that archiving an unresolved synthesis turns off Automatic Enhance Synthesis. Activity shows when this setting was turned off and no longer reports a restart after offline confirmation.
+-->
+
+<!-- release-only -->
+### 安装测试版
+
+请先处理待确认操作，退出助手及其后台，再将 Windows x64 ZIP 解压到原助手目录并覆盖同名文件。保留 `config.local.json` 和整个 `runtime/` 目录。正式版用户不会自动更新到此测试版。
+<!-- /release-only -->
+
 ## [0.3.5] - 2026-12-12
 
 ### 宝箱领取与收获记录

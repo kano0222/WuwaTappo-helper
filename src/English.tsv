@@ -65,7 +65,6 @@
 速度：{0}–{1}	Rate: {0}–{1}
 添加实例	Add instance
 确认	Confirm
-确认并继续	Confirm and continue
 筛选奖励获取时间	Filter rewards by date
 筛选奖励来源	Filter rewards by source
 全部来源	All sources
@@ -128,12 +127,11 @@
 Wuwa Tappo 助手	Wuwa Tappo Helper
 Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 助手	Helper
-上次同步 {0}	Last synced {0}
+上次同步 {0}	Synced {0}
 上次状态距今 {0}	Last update {0} ago
 上次记录 {0}	Last recorded {0}
 上次运行领取	Chests last run
 上次错误：{0}	Last error: {0}
-上次领取或补充需要确认	Last claim or refill needs confirmation
 下载 {0}	Downloading {0}
 下载中…	Downloading…
 下载新版	Download update
@@ -257,7 +255,6 @@ Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 正在恢复运行…	Resuming…
 正在核对上次操作结果	Verifying the last operation
 奖励已到账，正在等待账号同步	Reward received. Waiting for account sync.
-正在检查领取或补充是否成功	Verifying the last claim or refill
 正在等待后台接收恢复指令。	Waiting for the worker to resume.
 正在等待后台确认操作结果。	Waiting for worker confirmation.
 正在等待当前操作结束并退出，以安装更新…	Waiting for the current operation to finish before updating…
@@ -294,14 +291,20 @@ Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 请先停止运行并核对待确认操作，再更换程序位置。	Stop the worker and verify pending operations before changing the path.
 请先停止运行，等待状态确认后再更换程序位置。	Stop the worker and wait for confirmation before changing the path.
 请先在桌宠中核对结果。	Verify the result in the desktop pet first.
-请先核对上次操作；如需分析原因，请导出日志。	Verify the last operation, or export logs to diagnose the issue.
+如需排查，可导出日志。	Export logs to investigate.
 请先核对待确认操作，再删除实例。	Verify the pending operation before removing the instance.
 请先选择桌宠程序。	Select the desktop pet first.
 请先选择桌宠程序，再点击“启动后台”。	Select the desktop pet, then select Start worker.
 请勿重复启动；仍无响应时请导出日志。	Avoid restarting. Export logs if it remains unresponsive.
 请在桌宠中登录	Sign in from the desktop pet
-请核对上次操作	Verify last operation
-请核对桌宠中的奖励或次数。确认后保留原记录，且不会重发。	Check rewards or clicks in the desktop pet. Confirming keeps the record without resending the operation.
+上次操作尚未确认，请在桌宠中核对结果。	Last action unconfirmed. Check the result in the desktop pet.
+上次领取结果尚未确认，请检查桌宠中的奖励是否到账。	Claim unconfirmed. Check for rewards in the desktop pet.
+确认后会保留原记录，不会重复领取。	Confirming keeps the record without repeating the claim.
+上次补充结果尚未确认，请检查桌宠中的可用次数。	Refill unconfirmed. Check available clicks in the desktop pet.
+确认后会保留原记录，不会重复补充。	Confirming keeps the record without repeating the refill.
+上次合成尚未确认，请查看桌宠中的物品变化。	Synthesis unconfirmed. Check your items in the desktop pet.
+缺少原始领取证据。	Original claim evidence is missing.
+确认后会保留原记录，不会重发上次操作。	Confirming keeps the record without resending the operation.
 请等待状态更新。	Wait for status to update.
 请输入 1,000–99,999,999 的整数。	Enter a whole number from 1,000 to 99,999,999.
 请输入 1–2,000 的整数。	Enter a whole number from 1 to 2,000.
@@ -324,10 +327,12 @@ Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 删除	Remove
 取消	Cancel
 实例名称	Instance name
-将删除助手中「{0}」的配置和历史记录。原版桌宠安装和账号数据会保留。	Remove the Helper settings and history for “{0}”? The desktop pet installation and account data will be kept.
+将停止「{0}」的后台，删除其助手设置和历史记录。\n原版桌宠和账号数据会保留。	This will stop the worker for “{0}” and delete its Helper settings and history.\nThe installed pet and account data stay intact.
 无法保存实例，请检查助手目录的写入权限。	Could not save the instance. Check write access to the Helper folder.
 无法保存实例：{0}	Could not save instance: {0}
-请先核对桌宠中的奖励到账情况或次数变化。\n确认后保留原记录，不会重发上次操作。后台已退出时，请手动启动。	Check the rewards or change in clicks in the desktop pet.\nConfirming keeps the record without resending the operation. If the worker exited, start it manually.
+确认后会保留原记录，不会重发上次操作。\n如果后台已退出，请手动启动。	Confirming keeps the record without resending the operation.\nIf the worker exited, start it manually.
+上次操作核对好了吗？	Have you checked the last operation?
+已核对	Checked
 选择…	Browse…
 重命名实例	Rename instance
 关闭更新内容	Close release notes
@@ -357,7 +362,10 @@ v{0} 更新内容	v{0} Release notes
 后台异常退出：{0}	Worker exited on error: {0}
 停止后需要检查桌宠：{0}	Check the desktop pet after stop: {0}
 旧记录未保存具体原因	No cause recorded
-已确认继续，上次操作不重发	Confirmed and resumed without resending the last operation
+已保留记录，未重发上次操作	Record kept. The last operation was not resent.
+已归档合成记录，已关闭自动升阶合成	Synthesis record archived. Automatic Enhance Synthesis turned off.
+暂时无法读取待确认记录，请稍后重试。如仍无法读取，请导出日志。	Cannot read the pending record. Try again shortly. If the issue persists, export the logs.
+若仍无法核实合成结果，确认后会归档记录并关闭自动升阶合成。不会重复合成。\n如果后台已退出，请手动启动。	If the synthesis result is still unknown, confirming archives the record and turns off Automatic Enhance Synthesis. The operation will not be repeated.\nIf the worker exited, start it manually.
 日志暂时无法读取：{0}	Log unavailable: {0}
 日志暂时无法读取：日志路径是文件夹。	Log unavailable because the log path is a folder.
 计数保存失败，正在重试	Could not save count. Retrying.
@@ -387,8 +395,6 @@ v{0} 更新内容	v{0} Release notes
 {0}，当前显示的是上次记录。请等待状态更新或导出日志。	{0}. Showing the last known values. Wait for an update or export the logs.
 {0}，当前显示上次记录。请勿重复启动；请导出日志。	{0}. Showing the last known values. Avoid restarting and export the logs.
 {0}；约 {1} 秒后重试。	{0}. Retrying in about {1}s.
-领取结果仍无法确认	Claim result remains unconfirmed
-上次领取结果不明，请核对到账后继续。	The last claim is unconfirmed. Verify your rewards before continuing.
 奖励到账尚未确认，已保留记录并自动核对。	Reward delivery is unconfirmed. The record is saved and verification continues.
 双箱领取结果尚未确认，已保留记录并自动核对。	Both chest claims remain unconfirmed. The record is saved and verification continues.
 缺少原始领取证据。请核对桌宠结果，再确认并继续。	Original claim evidence is missing. Check the result in the desktop pet, then confirm to continue.

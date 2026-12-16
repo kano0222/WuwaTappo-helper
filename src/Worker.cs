@@ -541,7 +541,7 @@ namespace Tappo {
             }
             return after;
         }
-        static string PendingMessage(Journal journal) {
+        internal static string PendingMessage(Journal journal) {
             DateTimeOffset at;
             var when=journal!=null&&DateTimeOffset.TryParse(journal.at,out at)?at.ToLocalTime().ToString("MM-dd HH:mm:ss"):"此前";
             var action=journal==null?null:journal.action;

@@ -17,40 +17,45 @@ namespace Tappo {
             var counts=new[]{1600,1600,1700,1800,1900,1905,1905,1905,1910,910,910,910,910};
             const int receiptFrame=9, confirmationFrame=11, confirmationDelay=58;
             const string operationId="preview-left-chest";
-            var receivedAt=epoch.AddSeconds(receiptFrame).ToUnixTimeMilliseconds();
+            var receiptTime=epoch.AddSeconds(receiptFrame);
+            var receivedAt=receiptTime.ToUnixTimeMilliseconds();
+            var rightTime=epoch.AddSeconds(-30);
+            var rightReward=PreviewReward("preview-right",rightTime,"蓝色缎带","accessory","common");
+            var leftReward=PreviewReward(operationId,receiptTime,"星星发夹","accessory","uncommon");
             try {
                 RuntimeStore.AtomicWrite(Path.Combine(store.Root,"config.local.json"),new Settings {appPath=appPath});
                 store.Write(AppearanceSettings.FileName,new AppearanceSettings {theme=AppearanceSettings.LilyTheme});
                 var history=new ClaimHistory(store,appPath);
                 history.Record(PreviewReward("preview-earlier-left",epoch.AddDays(-2),"秧秧 · 经典","character_skin","rare"),
-                    PreviewReward("preview-earlier-right",epoch.AddDays(-9),"蓝色缎带","accessory","common"));
+                    rightReward);
                 for(int frame=0;frame<counts.Length;frame++) {
                     var confirmed=frame>=confirmationFrame;
                     var time=epoch.AddSeconds(frame+(confirmed?confirmationDelay:0));
                     var now=time.ToUnixTimeMilliseconds();
                     var claimed=frame>=receiptFrame;
                     var confirming=claimed&&!confirmed;
-                    if(confirming)store.Write("pending.json",new Journal {id=operationId});
+                    if(confirming)store.Write("pending.json",new Journal {id=operationId,at=receiptTime.ToString("o"),
+                        action=new Plan {kind="claim",side="left"},claimReceipt=leftReward});
                     else if(frame==confirmationFrame) {
-                        history.Record(PreviewReward(operationId,DateTimeOffset.FromUnixTimeMilliseconds(receivedAt),"星星发夹","accessory","uncommon"));
+                        history.Record(leftReward);
                         store.ClearPending();
                     }
                     var state=new Snapshot {time=now,loggedIn=true,available=counts[frame],
                         cumulative=counts[frame]+(claimed?12000:11000),consumed=claimed?12000:11000,
-                        left=epoch.AddSeconds(receiptFrame+(claimed?1800:0)).ToUnixTimeMilliseconds(),right=epoch.AddSeconds(754).ToUnixTimeMilliseconds(),
+                        left=epoch.AddSeconds(receiptFrame+(claimed?1800:0)).ToUnixTimeMilliseconds(),right=rightTime.AddMinutes(30).ToUnixTimeMilliseconds(),
                         buttons=new Dictionary<string,bool>{{"left",false},{"right",false}}};
                     var status=new Status {at=time.ToString("o"),pid=Process.GetCurrentProcess().Id,running=true,connected=true,
-                        paused=frame==6||frame==7,recovering=confirming,mode=Preference.UnifiedMode,state=state,claimsThisRun=confirmed?3:2,
+                        paused=frame==6||frame==7||confirming,recovering=confirming,mode=Preference.UnifiedMode,state=state,claimsThisRun=confirmed?2:1,
                         chestTimes=new ChestTimes {updatedAt=now,left=state.left,right=state.right}};
                     store.Write("preferences.json",new Preference {mode=Preference.UnifiedMode});
                     var events=new List<string> {
                         Json.Encode(new {at=epoch.AddMinutes(-1).ToString("o"),@event="started"}),
-                        Json.Encode(new {at=epoch.AddSeconds(-30).ToString("o"),@event="claim-confirmed",side="right"})
+                        Json.Encode(new {at=rightTime.ToString("o"),@event="claim-confirmed",side="right",operationId=rightReward.operationId,receivedAt=rightReward.receivedAt})
                     };
                     for(int i=2;i<=frame;i++) {
                         if(counts[i]>counts[i-1]) events.Add(Json.Encode(new {at=epoch.AddSeconds(i).ToString("o"),@event="boost-confirmed",delta=counts[i]-counts[i-1]}));
                     }
-                    if(claimed) events.Add(Json.Encode(new {at=epoch.AddSeconds(receiptFrame).ToString("o"),@event="claim-received",side="left",operationId,receivedAt}));
+                    if(claimed) events.Add(Json.Encode(new {at=receiptTime.ToString("o"),@event="claim-received",side="left",operationId,receivedAt}));
                     if(confirmed) events.Add(Json.Encode(new {at=epoch.AddSeconds(confirmationFrame+confirmationDelay).ToString("o"),@event="claim-confirmed",side="left",operationId,receivedAt}));
                     File.WriteAllLines(store.FilePath("events.jsonl"),events);
                     using(var panel=new Panel(store,preview:true,managed:true)) {
@@ -58,19 +63,33 @@ namespace Tappo {
                         panel.DispatchOverride=action=>{throw new InvalidOperationException("预览禁止执行自动化。");};
                         panel.SetPath(appPath);
                         panel.Render(Path.Combine(output,frame.ToString("000")+".png"));
-                        if(panel.E<TextBlock>("StatusLabel").Text!=(status.paused?"已暂停":confirming?"检查中":"运行中"))
+                        if(panel.E<TextBlock>("ClaimsValue").Text!=(confirmed?"2":"1")||
+                            panel.E<TextBlock>("TotalValue").Text!=(confirmed?"3":"2")||
+                            panel.E<TextBlock>("StatusLabel").Text!=(confirming?"检查中":status.paused?"已暂停":"运行中"))
                             throw new InvalidOperationException("模拟状态渲染失败。");
+                        var minWidth=(int)panel.Window.MinWidth;
+                        var minHeight=(int)panel.Window.MinHeight;
+                        if(frame==receiptFrame-1) {
+                            // Alternate startup with an interrupted claim, before its receipt or confirmation.
+                            var pending=new Journal {id=operationId,at=receiptTime.ToString("o"),
+                                action=new Plan {kind="claim",side="left"},before=state};
+                            store.Write("pending.json",pending);
+                            var restart=epoch.AddSeconds(receiptFrame+5);
+                            File.AppendAllText(store.FilePath("events.jsonl"),Json.Encode(new {at=restart.ToString("o"),@event="started"})+Environment.NewLine);
+                            panel.ReadClock=()=>restart.ToUnixTimeMilliseconds();
+                            panel.ReadStatus=()=>new Status {running=true,connected=true,paused=true,pid=status.pid,
+                                at=restart.ToString("o"),fault=Worker.PendingMessage(pending)};
+                            panel.Render(Path.Combine(output,"overview-confirmation.png"),minWidth,minHeight);
+                            if(panel.E<Button>("ResetPendingButton").Visibility!=Visibility.Visible)
+                                throw new InvalidOperationException("待确认入口未显示。");
+                            store.ClearPending();
+                        }
                         if(frame==counts.Length-1) {
-                            panel.Render(Path.Combine(output,"overview-small.png"),760,560);
+                            panel.Render(Path.Combine(output,"overview-small.png"),minWidth,minHeight);
                             panel.Render(Path.Combine(output,"overview-wide.png"),1380,800);
                             status.paused=true;status.manuallyPaused=true;
                             panel.Render(Path.Combine(output,"overview-stopped.png"));
-                            status.fault="上次领取结果不明，请核对到账后继续。";
-                            store.Write("pending.json",new Journal {id="preview-blocked"});
-                            panel.Render(Path.Combine(output,"overview-confirmation.png"));
-                            if(panel.E<Button>("ResetPendingButton").Visibility!=Visibility.Visible)
-                                throw new InvalidOperationException("待确认入口未显示。");
-                            store.ClearPending();status.paused=false;status.manuallyPaused=false;status.fault=null;
+                            status.paused=false;status.manuallyPaused=false;
                             var navigation=panel.E<ListBox>("Navigation");
                             foreach(var page in new[]{"ActivityPage","HarvestPage","SettingsPage","GlobalSettingsPage"}) {
                                 navigation.SelectedValue=page;
@@ -81,9 +100,9 @@ namespace Tappo {
                             tabs.SelectedValue="HarvestPage";
                             panel.Render(Path.Combine(output,"overview-harvest.png"));
                             tabs.SelectedIndex=0;
-                            panel.Render(Path.Combine(output,"overview-narrow.png"),775,560);
+                            panel.Render(Path.Combine(output,"overview-narrow.png"),minWidth+15,minHeight);
                             panel.E<Button>("NavigationMenu").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                            panel.Render(Path.Combine(output,"overview-menu.png"),760,560);
+                            panel.Render(Path.Combine(output,"overview-menu.png"),minWidth,minHeight);
                         }
                         if(frame==4) {
                             panel.E<Button>("ViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

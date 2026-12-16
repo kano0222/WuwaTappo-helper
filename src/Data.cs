@@ -218,6 +218,7 @@ namespace Tappo {
             if(string.IsNullOrEmpty(expectedHash)||!Exists("pending.json")||PendingHash()!=expectedHash)
                 throw new InvalidOperationException("待确认记录已变化，请重新查看后再确认。");
             var pending=Read<Journal>("pending.json");
+            bool disabledUpgrade=false;
             if(pending!=null&&pending.action!=null&&SynthesisPlan.IsPendingKind(pending.action.kind)) {
                 var harvest=SynthesisResult.PendingHarvest(pending);
                 if(harvest!=null) {
@@ -229,13 +230,14 @@ namespace Tappo {
                 if(preference!=null&&preference.autoUpgradeSynthesis) {
                     preference.autoUpgradeSynthesis=false;
                     Write("preferences.json",preference);
+                    disabledUpgrade=true;
                 }
             }
             Directory.CreateDirectory(FilePath("history"));
             var name="history/pending-"+DateTimeOffset.UtcNow.ToString("yyyyMMddTHHmmssfffZ")+"-"+Guid.NewGuid().ToString("N")+".json";
             Write(name+".resolution.json",new {resolvedAt=DateTimeOffset.UtcNow.ToString("o"),resolution="user-confirmed-end-without-retry",originalOutcome="unknown",originalSha256=expectedHash,replayed=false});
             File.Move(FilePath("pending.json"),FilePath(name));
-            Log("pending-resolved",new {archive=name,originalSha256=expectedHash});
+            Log("pending-resolved",new {archive=name,originalSha256=expectedHash,disabledUpgrade,action=pending==null||pending.action==null?null:pending.action.kind});
             return name;
         }
         public void Log(string name, object data = null) {

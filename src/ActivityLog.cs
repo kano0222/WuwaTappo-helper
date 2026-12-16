@@ -130,7 +130,8 @@ namespace Tappo {
             else if(name=="paused-on-error") {error=true;text="异常暂停："+(reason??"旧记录未保存具体原因");}
             else if(name=="stopped-on-error") {error=true;text="后台异常退出："+(reason??"旧记录未保存具体原因");}
             else if(name=="cleanup-needs-attention") {error=true;text="停止后需要检查桌宠："+(reason??"旧记录未保存具体原因");}
-            else if(name=="pending-resolved")text="已确认继续，上次操作不重发";
+            else if(name=="pending-resolved")text=Field(ev,"disabledUpgrade")==bool.TrueString
+                ?"已归档合成记录，已关闭自动升阶合成":"已保留记录，未重发上次操作";
             else if(name=="read-query-retry") {
                 error=true;text=Connection.RetryMessage(stage,Field(ev,"connectionFailure"));
                 var operation=Field(ev,"operation");
@@ -149,7 +150,8 @@ namespace Tappo {
             long receivedAt;
             if((claim||synthesis)&&long.TryParse(Field(ev,"receivedAt"),out receivedAt)&&receivedAt>0&&receivedAt<=loggedAt.ToUnixTimeMilliseconds())
                 at=DateTimeOffset.FromUnixTimeMilliseconds(receivedAt);
-            var module=synthesis?"合成":claim||name=="pending-resolved"?"领取核验":
+            var resolvedAction=name=="pending-resolved"?Field(ev,"action"):null;
+            var module=resolvedAction=="boost"?"次数补充":SynthesisPlan.IsPendingKind(resolvedAction)||synthesis?"合成":claim||name=="pending-resolved"?"领取核验":
                 name.StartsWith("boost-",StringComparison.Ordinal)?"次数补充":
                 name.StartsWith("read-query-",StringComparison.Ordinal)||name=="connection-restored"?"桌宠连接":"运行控制";
             return new ActivityRecord {at=at,loggedAt=loggedAt,message=text,Module=module,error=error,operationId=operationId,

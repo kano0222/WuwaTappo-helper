@@ -36,6 +36,22 @@ namespace Tappo {
     }
 
     internal sealed class UiTheme {
+        internal const string DialogButtonTemplate=@"
+      <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
+        <Grid>
+          <Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'
+                  BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='15' Padding='{TemplateBinding Padding}'>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+          </Border>
+          <Border x:Name='Feedback' BorderBrush='{TemplateBinding Foreground}' CornerRadius='15'
+                  BorderThickness='1' Opacity='0' IsHitTestVisible='False'/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Feedback' Property='Opacity' Value='0.55'/></Trigger>
+          <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Feedback' Property='Opacity' Value='1'/></Trigger>
+          <Trigger Property='IsPressed' Value='True'><Setter TargetName='Feedback' Property='Opacity' Value='1'/><Setter TargetName='Feedback' Property='BorderThickness' Value='2'/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>";
         string name,language;
         readonly ResourceDictionary resources=new ResourceDictionary();
         readonly HashSet<string> colors=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -44,15 +60,23 @@ namespace Tappo {
         static readonly string[] AliasColors={"#302C28","#716557","#F7F6F2","#D5CCBF","#EAE5DE"};
         // Interaction colors are independent of the status and rarity colors in Palette.
         static readonly Dictionary<string,string[]> Accents=new Dictionary<string,string[]> {
-            {"AccentTint",     new[]{"#F6E8D2","#DDE7F0","#344B61","#E8D9F3"}},
-            {"AccentHover",    new[]{"#F1E2C9","#E9EFF5","#2D4052","#F0E5F6"}},
-            {"AccentPressed",  new[]{"#E8D0AB","#CBDCE9","#415C74","#DCC5EB"}},
+            {"AccentTint",     new[]{"#F6E8D2","#DDE7F0","#344B61","#DFCEF3"}},
+            {"AccentHover",    new[]{"#F1E2C9","#E9EFF5","#2D4052","#E5DBEF"}},
+            {"AccentPressed",  new[]{"#E8D0AB","#CBDCE9","#415C74","#D8C8E7"}},
             {"AccentOutline",  new[]{"#E4C797","#8CA4B8","#64829D","#9272B5"}},
             {"AccentFocus",    new[]{"#B47832","#607C94","#95B0C9","#79549C"}},
-            {"AccentInk",      new[]{"#6E481F","#314C64","#D0E3F6","#754F97"}},
-            {"AccentFill",     new[]{"#EDB65E","#45647E","#9EB7CF","#9272B5"}},
-            {"AccentOnFill",   new[]{"#382917","#FFFFFF","#18232D","#180E21"}},
-            {"AccentProgress", new[]{"#E9BD7D","#6887A0","#8EAAC3","#B79AD7"}}
+            {"AccentInk",      new[]{"#6E481F","#314C64","#D0E3F6","#704876"}},
+            {"AccentFill",     new[]{"#EDB65E","#45647E","#9EB7CF","#E4D2F5"}},
+            {"AccentOnFill",   new[]{"#382917","#FFFFFF","#18232D","#593868"}},
+            {"AccentEdge",     new[]{"#E4C797","#8CA4B8","#64829D","#CFB5E2"}},
+            {"ToggleTrack",    new[]{"#EDB65E","#45647E","#9EB7CF","#8866AB"}},
+            {"ToggleThumb",    new[]{"#FFFFFF","#FFFFFF","#C2CCDA","#FFFCFA"}},
+            {"RemovalFill",    new[]{"#F2DFD9","#F4E3DF","#50313E","#FCE5E5"}},
+            {"RemovalEdge",    new[]{"#DDB9A9","#CFA497","#97596D","#EAC1D3"}},
+            {"RemovalInk",     new[]{"#874F45","#863F34","#FFC0D1","#903343"}},
+            {"TabFill",        new[]{"#F6E8D2","#DDE7F0","#344B61","#EBE1F2"}},
+            {"TabEdge",        new[]{"#E4C797","#8CA4B8","#64829D","#D8C7E3"}},
+            {"AccentProgress", new[]{"#E9BD7D","#6887A0","#8EAAC3","#B69AD9"}}
         };
         const string BrushProperty=@"(?:Background|BorderBrush|Foreground|Fill|Stroke|CaretBrush|SelectionBrush)";
         const string BrushValue=@"(?:\#[0-9A-Fa-f]{8}|\#[0-9A-Fa-f]{6}|WhiteSmoke|White|Gray)";
@@ -65,29 +89,28 @@ namespace Tappo {
             Action<string,string,string,string> add=(warm,light,dark,lily)=>{
                 foreach(var color in warm.Split(' '))result.Add(color,new[]{light,dark,lily??color});
             };
-            add("#302C28 #4D443B #655A4E #5F5549","#25272B","#ECEEF2","#392D43");
-            add("#716557 #786C60 #81796F #918678","#575D66","#B8BEC8","#6F607C");
+            add("#302C28 #4D443B #655A4E #5F5549","#25272B","#ECEEF2","#483548");
+            add("#716557 #786C60 #81796F #918678","#575D66","#B8BEC8","#756177");
             add("#938B81","#575D66","#B8BEC8","#81728C");
             add("#A59B8F","#636B75","#9FA8B6","#95869F");
-            add("#F7F6F2","#EFF1F4","#191C21","#F4F0F8");
-            add("White #FFFEFB #FFFEFC #F8F7F4 WhiteSmoke","#FFFFFF","#242830","#FFFCFF");
+            add("#F7F6F2","#EFF1F4","#191C21","#F6F1FA");
+            add("White #FFFEFB #FFFEFC #F8F7F4 WhiteSmoke","#FFFFFF","#242830","#FFFCFA");
             add("#DDD7CE #DDD6CC #E6E0D8 #E7E0D6 #E7E1D7 #DDD4C7 #D6D0C7 #D5CEC3 #D5CCBF","#CFD4DB","#434A55","#E1D6EA");
             add("#D9D1C5 #C8BFB3 #C7BDAF #BFAF98","#BDC4CE","#626C78","#C3B2D0");
-            add("#F7F3EC #F6F3EE #F5F1EB #F2EFE8 #F1EDE6 #F0EBE2 #EFEAE1 #ECE6DF","#E8EBF0","#2C323B","#EBE3F3");
-            add("#EDE8E0 #EEE9E0 #EAE5DE #EAE7E1 #EBE6DE #E8E1D7 #E4DCD0","#E1E5EB","#353C46","#E1D6EA");
-            add("#E0D8CC","#D5DAE2","#49525E","#DCC5EB");
+            add("#F7F3EC #F6F3EE #F5F1EB #F2EFE8 #F1EDE6 #F0EBE2 #EFEAE1 #ECE6DF","#E8EBF0","#2C323B","#EEE4F7");
+            add("#EDE8E0 #EEE9E0 #EAE5DE #EAE7E1 #EBE6DE #E8E1D7 #E4DCD0","#E1E5EB","#353C46","#EADFEF");
+            add("#E0D8CC","#D5DAE2","#49525E","#D8C8E7");
             add("#F6E8D2 #F1E2C9 #F4E9D8","#EBE5DB","#4A3A26","#F6E4EF");
             add("#FAECD9 #FFF0D1","#EBE5DB","#4A3A26",null);
-            add("#E8D0AB #C8A976 #E4C797","#C5A782","#7E6240","#B79AD7");
+            add("#E8D0AB #C8A976 #E4C797","#C5A782","#7E6240","#B69AD9");
             add("#DFC398","#C5A782","#7E6240",null);
             add("#55391F #6E481F #98652D","#70502F","#E8BB82","#79549C");
             add("#80572E","#70502F","#E8BB82",null);
             add("#382917","#30271A","#302416",null);
-            add("#EDB65E #DFAD66 #D8A55D #D4A05A #CA9249 #BC8541 #E9BD7D","#B8A086","#C7975C","#B79AD7");
+            add("#EDB65E #DFAD66 #D8A55D #D4A05A #CA9249 #BC8541 #E9BD7D","#B8A086","#C7975C","#B69AD9");
             add("#E7CFC5 #E4CBBE #ECD9CE #F0E0DA #F2DFD9 #F4EAE2 #F8E0D8","#F4E3DF","#503631",null);
             add("#DDB9A9 #CFA08E #BF8E7D","#CFA497","#80564F",null);
             add("#874F45 #934B39 #A35243 #A45C49","#914D41","#F2A995",null);
-            add("#A54E3D","#A54E3D","#A54E3D",null);
             add("#64906B #3E6950 #427349","#39744E","#9BCD9E",null);
             add("#E0EEE2 #E5EFE4 #E2EFDD","#DCECE2","#2A4634",null);
             add("#375F9C","#375F9C","#9CBCF1",null);
@@ -184,6 +207,7 @@ namespace Tappo {
                 foreach(var color in colors)resources[BrushKey(color)]=CreateBrush(color);
                 for(int i=0;i<Aliases.Length;i++)resources[Aliases[i]]=Brush(AliasColors[i]);
                 foreach(var role in Accents.Keys)resources[role]=SolidBrush(AccentColor(role),1);
+                resources["LilyDecoration"]=name==AppearanceSettings.LilyTheme?Visibility.Visible:Visibility.Collapsed;
                 UpdateMaterial();
             }
             if(language==nextLanguage)return;

@@ -211,6 +211,9 @@ namespace Tappo {
                     !offline.Read<Preference>("preferences.json").autoUpgradeSynthesis,
                     "offline reset did not archive the original operation and disable upgrades");
 
+                var resolution=ActivityLog.Parse(File.ReadAllLines(offline.FilePath("events.jsonl")).Last());
+                Check(resolution.Module=="合成"&&resolution.message.Contains("已关闭自动升阶合成"),"synthesis archive hid its settings change");
+
                 var protectedStore=Store(root,"protect");
                 var protectedClient=new Client();
                 protectedClient.prepare=account=>{

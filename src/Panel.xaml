@@ -1,7 +1,7 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:app="clr-namespace:Tappo;assembly=__APP_ASSEMBLY__"
-        Title="Wuwa Tappo Helper" Width="960" Height="780" MinWidth="760" MinHeight="560"
+        Title="Wuwa Tappo Helper" Width="960" Height="780" MinWidth="760" MinHeight="724"
         WindowStartupLocation="CenterScreen" WindowStyle="None" AllowsTransparency="True"
         Background="Transparent" ResizeMode="CanResizeWithGrip" FontFamily="{DynamicResource UiFontFamily}" FontSize="{DynamicResource UiBodySize}" Foreground="#302C28">
   <Window.Resources>
@@ -74,7 +74,7 @@
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
         <Grid>
           <Border x:Name="Surface" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="11" Padding="{TemplateBinding Padding}">
+                  BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="15" Padding="{TemplateBinding Padding}">
             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
           </Border>
           <Border x:Name="TabFocusRing" Style="{StaticResource ButtonTabFocusRing}"/>
@@ -85,9 +85,9 @@
               <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
               <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
             </MultiDataTrigger.Conditions>
-            <Setter TargetName="Surface" Property="Opacity" Value="0.86"/>
+            <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentOutline}"/>
           </MultiDataTrigger>
-          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value="0.75"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentFocus}"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.38"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
@@ -104,7 +104,7 @@
     <Style TargetType="Button" BasedOn="{StaticResource ButtonBase}"/>
     <Style x:Key="PrimaryAction" TargetType="Button" BasedOn="{StaticResource ButtonBase}">
       <Setter Property="Background" Value="{DynamicResource AccentFill}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource AccentFill}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentEdge}"/>
       <Setter Property="Foreground" Value="{DynamicResource AccentOnFill}"/>
       <Style.Triggers>
         <MultiDataTrigger>
@@ -210,7 +210,7 @@
           </MultiDataTrigger>
           <Trigger Property="IsSelected" Value="True">
             <Setter TargetName="OptionSurface" Property="Background" Value="{DynamicResource AccentTint}"/>
-            <Setter TargetName="OptionSurface" Property="BorderBrush" Value="{DynamicResource AccentOutline}"/>
+            <Setter TargetName="OptionSurface" Property="BorderBrush" Value="{DynamicResource AccentEdge}"/>
             <Setter TargetName="OptionRing" Property="Stroke" Value="{DynamicResource AccentFocus}"/>
             <Setter TargetName="OptionDot" Property="Opacity" Value="1"/>
           </Trigger>
@@ -300,13 +300,14 @@
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                       <ContentPresenter VerticalAlignment="Center"/>
                       <Border x:Name="StartupTrack" Width="24" Height="14" Background="#D6D0C7" CornerRadius="7" Margin="7,0,0,0">
-                        <Ellipse x:Name="StartupThumb" Width="10" Height="10" Fill="White" HorizontalAlignment="Left" Margin="2,0"/>
+                        <Ellipse x:Name="StartupThumb" Width="10" Height="10" Fill="{DynamicResource ToggleThumb}" HorizontalAlignment="Left" Margin="2,0"/>
                       </Border>
                     </StackPanel>
                   </Border>
                   <ControlTemplate.Triggers>
                     <Trigger Property="IsChecked" Value="True">
-                      <Setter TargetName="StartupTrack" Property="Background" Value="{DynamicResource AccentFill}"/>
+                      <Setter TargetName="StartupTrack" Property="Background" Value="{DynamicResource ToggleTrack}"/>
+                      <Setter TargetName="StartupThumb" Property="Fill" Value="White"/>
                       <Setter TargetName="StartupThumb" Property="HorizontalAlignment" Value="Right"/>
                     </Trigger>
                     <MultiDataTrigger>
@@ -640,7 +641,7 @@
             <ControlTemplate TargetType="TabItem">
               <Grid>
               <Border x:Name="TabSurface" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-                      CornerRadius="8" Padding="10,0">
+                      CornerRadius="12" Padding="10,0">
                 <TextBlock x:Name="TabLabel" Text="{TemplateBinding Header}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
               </Border>
               <Border x:Name="TabFocusRing" Style="{StaticResource ButtonTabFocusRing}"/>
@@ -654,8 +655,8 @@
                   <Setter TargetName="TabSurface" Property="Background" Value="#F0EBE2"/>
                 </MultiDataTrigger>
                 <Trigger Property="IsSelected" Value="True">
-                  <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource AccentTint}"/>
-                  <Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource AccentOutline}"/>
+                  <Setter TargetName="TabSurface" Property="Background" Value="{DynamicResource TabFill}"/>
+                  <Setter TargetName="TabSurface" Property="BorderBrush" Value="{DynamicResource TabEdge}"/>
                   <Setter TargetName="TabLabel" Property="Foreground" Value="{DynamicResource AccentInk}"/>
                   <Setter TargetName="TabLabel" Property="FontWeight" Value="{DynamicResource UiLabelEmphasis}"/>
                 </Trigger>
@@ -675,7 +676,7 @@
           <Setter.Value>
             <ControlTemplate TargetType="ListBoxItem">
               <Grid>
-              <Border x:Name="NavSurface" Background="Transparent" CornerRadius="9" BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
+              <Border x:Name="NavSurface" Background="Transparent" CornerRadius="13" BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
               </Border>
               <Border x:Name="TabFocusRing" Style="{StaticResource ButtonTabFocusRing}"/>
@@ -686,11 +687,11 @@
                     <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
                     <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
                   </MultiDataTrigger.Conditions>
-                  <Setter TargetName="NavSurface" Property="Background" Value="#F0EBE2"/>
+                  <Setter TargetName="NavSurface" Property="Background" Value="{DynamicResource AccentHover}"/>
                 </MultiDataTrigger>
                 <Trigger Property="IsSelected" Value="True">
                   <Setter TargetName="NavSurface" Property="Background" Value="{DynamicResource AccentTint}"/>
-                  <Setter TargetName="NavSurface" Property="BorderBrush" Value="{DynamicResource AccentOutline}"/>
+                  <Setter TargetName="NavSurface" Property="BorderBrush" Value="{DynamicResource AccentEdge}"/>
                   <Setter Property="Foreground" Value="{DynamicResource AccentInk}"/>
                   <Setter Property="FontWeight" Value="{DynamicResource UiLabelEmphasis}"/>
                 </Trigger>
@@ -864,6 +865,18 @@
                 Panel.ZIndex="2" HorizontalAlignment="Left">
         <Grid x:Name="SidebarContent" Margin="12,16,12,15">
           <Border Height="1" Background="#E4DCD0" VerticalAlignment="Bottom" Margin="10,0,8,56" IsHitTestVisible="False"/>
+          <Grid x:Name="LilyRest" Margin="0,200,0,64" VerticalAlignment="Bottom" IsHitTestVisible="False"
+                Visibility="{DynamicResource LilyDecoration}" RenderOptions.BitmapScalingMode="HighQuality">
+            <Image x:Name="LilyCluster" Width="124" Height="96">
+              <Image.OpacityMask>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                  <GradientStop Offset="0.535" Color="White"/>
+                  <GradientStop Offset="1" Color="Transparent"/>
+                </LinearGradientBrush>
+              </Image.OpacityMask>
+            </Image>
+            <Image x:Name="LilySingle" Width="40" Visibility="Collapsed"/>
+          </Grid>
           <ListBox x:Name="Navigation" Background="Transparent" BorderThickness="0" Padding="0"
                    ItemContainerStyle="{StaticResource NavItem}" AutomationProperties.Name="功能导航"
                    ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectedValuePath="Tag">
@@ -943,7 +956,7 @@
                 <Setter Property="Template">
                   <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                      <Border x:Name="RemoveSurface" Background="Transparent" CornerRadius="4">
+                      <Border x:Name="RemoveSurface" Background="Transparent" CornerRadius="8">
                       <Grid>
                         <Path Width="8" Height="8" Stretch="Uniform" Data="M0,0 L8,8 M8,0 L0,8"
                               Stroke="{TemplateBinding Foreground}" StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
@@ -956,8 +969,8 @@
                             <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
                             <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
                           </MultiDataTrigger.Conditions>
-                          <Setter TargetName="RemoveSurface" Property="Background" Value="#F2DFD9"/>
-                          <Setter Property="Foreground" Value="#A35243"/>
+                          <Setter TargetName="RemoveSurface" Property="Background" Value="{DynamicResource RemovalFill}"/>
+                          <Setter Property="Foreground" Value="{DynamicResource RemovalInk}"/>
                         </MultiDataTrigger>
                       </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -1023,7 +1036,7 @@
                 <Setter Property="Effect" Value="{DynamicResource WallpaperTitleHalo}"/>
               </Style>
               <Style x:Key="SettingsCard" TargetType="Border" BasedOn="{StaticResource OverviewCard}">
-                <Setter Property="Padding" Value="16,10"/>
+                <Setter Property="Padding" Value="16,12"/>
               </Style>
               <Style x:Key="SettingsRow" TargetType="DockPanel">
                 <Setter Property="MinHeight" Value="36"/>
@@ -1045,17 +1058,23 @@
               <StackPanel>
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                  <Border x:Name="StatusPill" CornerRadius="8" Padding="8,4" HorizontalAlignment="Left" VerticalAlignment="Center" Background="#EAE7E1">
+                  <Border x:Name="StatusPill" CornerRadius="11" Padding="10,4" HorizontalAlignment="Left" VerticalAlignment="Center" Background="#EAE7E1">
                     <TextBlock x:Name="StatusLabel" Text="未运行" FontWeight="{DynamicResource UiLabelEmphasis}"/>
                   </Border>
                   <Button x:Name="StartButton" Grid.Column="2" Content="启动后台" Style="{StaticResource RunButtonStyle}"/>
                 </Grid>
                 <StackPanel x:Name="RunDetails" Margin="0,8,0,0">
                   <TextBlock x:Name="MainMessage" FontWeight="{DynamicResource UiLabelEmphasis}" TextWrapping="Wrap"/>
-                  <TextBlock x:Name="DetailMessage" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                  <TextBlock x:Name="DetailMessage" LineHeight="18" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,3,0,0"/>
                 </StackPanel>
-                <Button x:Name="ResetPendingButton" Style="{StaticResource PrimaryAction}" Height="32" Padding="10,0" Margin="0,8,0,0"
-                        HorizontalAlignment="Left" Visibility="Collapsed" ToolTip="确认并继续" AutomationProperties.Name="确认并继续">
+                <StackPanel x:Name="PendingGuidance" Margin="0,10,0,0" Visibility="{Binding Visibility, ElementName=ResetPendingButton}">
+                  <TextBlock x:Name="PendingContext" FontWeight="{DynamicResource UiLabelEmphasis}" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="PendingInstruction" TextWrapping="Wrap" LineHeight="18"/>
+                  <TextBlock x:Name="PendingConsequence" TextWrapping="Wrap" MinHeight="32"
+                             Style="{StaticResource SecondaryText}" Margin="0,4,0,0"/>
+                </StackPanel>
+                <Button x:Name="ResetPendingButton" Style="{StaticResource PrimaryAction}" Height="32" Padding="13,0" Margin="0,12,0,0"
+                        HorizontalAlignment="Left" Visibility="Collapsed" ToolTip="确认" AutomationProperties.Name="确认">
                   <StackPanel Orientation="Horizontal">
                     <Path Data="M1,5 L4,8 L10,2" Stretch="Uniform" Width="11" Height="9" StrokeThickness="1.5"
                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,6,0"/>
@@ -1129,7 +1148,11 @@
                 <Grid>
                   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                   <StackPanel>
-                    <TextBlock x:Name="AvailableCaption" Text="可用次数" Foreground="{DynamicResource Muted}"/>
+                    <DockPanel>
+                      <Image x:Name="LilyCardButterfly" DockPanel.Dock="Right" Width="20" Height="17" RenderTransformOrigin="0.5,0.5" RenderTransform="1.23,0,0,1.23,0,0" IsHitTestVisible="False"
+                             Visibility="{DynamicResource LilyDecoration}" RenderOptions.BitmapScalingMode="HighQuality"/>
+                      <TextBlock x:Name="AvailableCaption" Text="可用次数" Foreground="{DynamicResource Muted}"/>
+                    </DockPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,0">
                       <TextBlock x:Name="AvailableValue" Text="—" FontFamily="Bahnschrift" Foreground="{DynamicResource AccentInk}">
                         <TextBlock.Style><Style TargetType="TextBlock">
@@ -1805,8 +1828,14 @@
           <app:FrostedBorder x:Name="MiniAlert" Style="{StaticResource Card}" Padding="11,8" Margin="0,0,0,8" Visibility="Collapsed">
             <StackPanel>
               <TextBlock x:Name="MiniAlertMessage" FontWeight="{DynamicResource UiLabelEmphasis}" TextWrapping="Wrap"/>
-              <TextBlock x:Name="MiniDetailMessage" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,3,0,0"/>
-              <Button x:Name="MiniResetPendingButton" Style="{StaticResource PrimaryAction}" Content="确认并继续" Height="30" Padding="10,0" Margin="0,7,0,0"
+              <TextBlock x:Name="MiniDetailMessage" LineHeight="17" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+              <StackPanel x:Name="MiniPendingGuidance" Margin="0,6,0,0" Visibility="{Binding Visibility, ElementName=MiniResetPendingButton}">
+                <TextBlock Text="{Binding Text, ElementName=PendingContext}" Visibility="{Binding Visibility, ElementName=PendingContext}" Margin="0,0,0,3" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding Text, ElementName=PendingInstruction}" TextWrapping="Wrap"/>
+                <TextBlock x:Name="MiniPendingConsequence" Visibility="{Binding Visibility, ElementName=PendingConsequence}" Text="{Binding Text, ElementName=PendingConsequence}" TextWrapping="Wrap"
+                           Style="{StaticResource SecondaryText}" Margin="0,2,0,0"/>
+              </StackPanel>
+              <Button x:Name="MiniResetPendingButton" Style="{StaticResource PrimaryAction}" Content="确认" Height="30" Padding="10,0" Margin="0,7,0,0"
                       HorizontalAlignment="Left" IsEnabled="{Binding IsEnabled, ElementName=ResetPendingButton}"
                       Visibility="Collapsed"/>
             </StackPanel>

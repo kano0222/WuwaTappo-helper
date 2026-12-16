@@ -60,6 +60,9 @@ $arguments+=('/resource:'+(Join-Path $root 'src\Panel.xaml')+',Panel.xaml')
 $arguments+=('/resource:'+(Join-Path $root 'src\English.tsv')+',English.tsv')
 $arguments+=('/resource:'+(Join-Path $root 'CHANGELOG.md')+',CHANGELOG.md')
 $arguments+=('/resource:'+(Join-Path $root 'assets\helper.ico')+',helper.ico')
+$arguments+=('/resource:'+(Join-Path $root 'assets\lily-spray.png')+',lily-spray.png')
+$arguments+=('/resource:'+(Join-Path $root 'assets\lily-front.png')+',lily-front.png')
+$arguments+=('/resource:'+(Join-Path $root 'assets\lily-glow.png')+',lily-glow.png')
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $root 'src\Bridge') -Filter '*.js') { $arguments+=('/resource:'+$file.FullName+',bridge.'+$file.Name) }
 & $compiler @arguments @sources
 if ($LASTEXITCODE -ne 0) { throw 'C# compilation failed.' }

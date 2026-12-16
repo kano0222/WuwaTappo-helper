@@ -1051,10 +1051,11 @@ namespace Tappo {
                     "offline reset button is not visible and clickable");
                 bool accepted=false;
                 var confirm=panel.Window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
-                    var dialog=panel.Window.OwnedWindows.Cast<Window>().FirstOrDefault(window=>window.Title=="确认并继续");
+                    var dialog=panel.Window.OwnedWindows.Cast<Window>().FirstOrDefault(window=>window.Title=="上次操作核对好了吗？");
                     if(dialog==null)return;
                     var primary=dialog.FindName("PrimaryButton") as Button;
                     if(primary==null){dialog.Close();return;}
+                    RenderConfirmation(dialog,"pending-confirmation.png");
                     accepted=true;primary.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }));
                 reset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -1062,6 +1063,21 @@ namespace Tappo {
                 Check(accepted&&!store.Exists("pending.json")&&Directory.GetFiles(store.FilePath("history"),"*.resolution.json").Length==1&&
                     !store.Exists("control.json"),"offline reset button did not open the real dialog and archive the journal");
                 Check(panel.E<Button>("ResetPendingButton").Visibility==Visibility.Collapsed,"resolved reset button visible");
+                Check(ActivityLog.Parse(File.ReadAllLines(store.FilePath("events.jsonl")).Last()).message=="已保留记录，未重发上次操作",
+                    "offline confirmation claimed the worker had resumed");
+                File.WriteAllText(store.FilePath("pending.json"),"{broken");
+                panel.Refresh();
+                Check(!reset.IsEnabled&&panel.E<TextBlock>("PendingInstruction").Text.Contains("无法读取")&&
+                    panel.E<TextBlock>("PendingConsequence").Visibility==Visibility.Collapsed,"unreadable journal offered normal confirmation");
+                bool prompted=false;panel.ConfirmReset=()=>{prompted=true;return true;};
+                panel.ResetPending().GetAwaiter().GetResult();
+                Check(!prompted&&File.ReadAllText(store.FilePath("pending.json"))=="{broken","unreadable journal was confirmed");
+                store.Write("pending.json",new Journal {id="synthesis",action=new Plan {kind=SynthesisPlan.Upgrade}});
+                panel.Refresh();
+                Check(reset.IsEnabled&&panel.E<TextBlock>("PendingConsequence").Visibility==Visibility.Visible,"repaired journal remained blocked");
+                var synthesisDialog=ConfirmationDialog.ForPending(panel.Window,true);
+                Check(((TextBlock)synthesisDialog.Window.FindName("Message")).Text.Contains("关闭自动升阶合成"),"missing synthesis reset warning");
+                synthesisDialog.Window.Close();
             }
             store=Store();File.WriteAllText(store.FilePath("pending.json"),"{}");
             using(var panel=new Panel(store)) {
@@ -1136,7 +1152,7 @@ namespace Tappo {
                 status.chestTimes.error="timeout";panel.Refresh();Check(panel.E<TextBlock>("LeftTime").Text=="等待同步"&&panel.E<Border>("LeftFill").Width==0,"failed API displayed live time");
                 status.chestTimes.error=null;status.chestTimes.updatedAt=RuntimeStore.Now-100000;panel.Refresh();Check(panel.E<TextBlock>("LeftTime").Text=="等待同步","expired time");
                 status.running=false;guard.Dispose();panel.Render(Path.Combine(images,"disconnected.png"));Check(panel.E<TextBlock>("LeftTime").Text=="未连接","disconnected view");
-                status.fault="桌宠主窗口尚未就绪";panel.Refresh();Check(panel.E<TextBlock>("DetailMessage").Text.StartsWith(status.fault)&&panel.E<TextBlock>("DetailMessage").Text.Contains("请核对桌宠中的奖励或次数"),"stopped failure or confirmation guidance hidden");status.fault=null;
+                status.fault="桌宠主窗口尚未就绪";panel.Refresh();Check(panel.E<TextBlock>("DetailMessage").Text.StartsWith(status.fault)&&panel.E<StackPanel>("PendingGuidance").Visibility==Visibility.Visible&&panel.E<TextBlock>("PendingInstruction").Text.Contains("请在桌宠中核对结果"),"stopped failure or confirmation guidance hidden");status.fault=null;
                 panel.SetPath(@"C:\Long installation path\Long installation path\Long installation path\WuwaTappo.exe");panel.Render(Path.Combine(images,"minimum.png"),820,660);
                 var surface=panel.E<Border>("RootSurface");var start=panel.E<Button>("StartButton").TranslatePoint(new Point(),surface);
                 Check(start.X+panel.E<Button>("StartButton").ActualWidth<796&&panel.Window.FindName("PauseButton")==null&&panel.Window.FindName("StopButton")==null,"single run control missing or overflowing");
@@ -1370,7 +1386,8 @@ namespace Tappo {
                     if(action=="escape") {
                         var content=(FrameworkElement)dialog.Window.Content;content.UpdateLayout();
                         Check(content.ActualWidth>=360&&content.ActualWidth<=420&&
-                            dialog.PrimaryButton.ActualWidth<content.ActualWidth/3&&dialog.SecondaryButton.ActualWidth<content.ActualWidth/3&&
+                            dialog.PrimaryButton.ActualWidth>=76&&dialog.PrimaryButton.ActualWidth<content.ActualWidth/3&&
+                            dialog.PrimaryButton.RenderSize==dialog.SecondaryButton.RenderSize&&
                             (string)dialog.PrimaryButton.Content=="删除"&&(string)dialog.SecondaryButton.Content=="取消",
                             "removal confirmation lost its compact layout");
                         RenderConfirmation(dialog.Window,"remove-instance-dialog.png");
