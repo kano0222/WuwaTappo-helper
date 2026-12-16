@@ -749,9 +749,16 @@ namespace Tappo {
                 var button=panel.E<Button>("ViewModeButton");
                 var expand=panel.E<Button>("MiniViewModeButton");
                 Check(button.Visibility==Visibility.Visible&&!store.Exists("panel-mini.json"),"default view is not full or was persisted without a click");
-                panel.Window.Width=900;panel.Window.Height=820;
-                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var window=panel.Window;
+                window.Width=900;window.Height=820;
+                // Before creating an HWND, even an oversized request must round-trip exactly.
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(window.Width==900&&window.Height==820,"view toggle lost the requested full size");
+                // A native window can be constrained by the desktop. Use the startup sizing path.
+                panel.FitToWorkArea(SystemParameters.WorkArea.Height);
+                var fullHeight=window.Height;
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 window.ShowActivated=false;window.ShowInTaskbar=false;window.Opacity=0;
                 window.Show();window.UpdateLayout();
                 double idleHeight=window.ActualHeight;
@@ -869,9 +876,10 @@ namespace Tappo {
 
                 window.Hide();
                 expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check(panel.E<Grid>("FullToolbar").Visibility==Visibility.Visible&&window.Width==900&&window.Height==820&&panel.E<Grid>("FullWorkspace").Visibility==Visibility.Visible&&
+                Check(panel.E<Grid>("FullToolbar").Visibility==Visibility.Visible&&window.Width==900&&window.Height==fullHeight&&panel.E<Grid>("FullWorkspace").Visibility==Visibility.Visible&&
                     panel.E<Border>("FullTargetHost").Child==panel.E<Grid>("TargetEditor"),
-                    "returning to full mode did not restore window size and controls");
+                    "returning to full mode did not restore window size and controls: expected 900x"+fullHeight+
+                    ", got "+window.Width+"x"+window.Height+", work area "+SystemParameters.WorkArea);
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
             using(var reopened=new Panel(store,preview:true))
