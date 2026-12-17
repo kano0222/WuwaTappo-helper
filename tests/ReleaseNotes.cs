@@ -17,6 +17,10 @@ using System.Windows.Media.Imaging;
 
 namespace Tappo {
     internal static class ReleaseNotesChecks {
+        static string HeadingText(TextBlock heading) {
+            var first=heading.Inlines.FirstInline as System.Windows.Documents.Run;
+            return first==null?heading.Text:first.Text;
+        }
         sealed class FeedResponse : HttpMessageHandler {
             readonly HttpStatusCode status;
             readonly string json;
@@ -94,20 +98,22 @@ namespace Tappo {
                     panel.AutoRunOnOpen().GetAwaiter().GetResult();
                     Check(panel.ReleaseNotesWindow!=null&&panel.ReleaseNotesWindow.IsVisible&&panel.Window.IsVisible,"startup did not keep release notes visible");
                     var window=panel.ReleaseNotesWindow;
-                    var entryLabels=((StackPanel)window.FindName("Entries")).Children.OfType<TextBlock>().Select(item=>item.Text).ToArray();
+                    var entryLabels=((StackPanel)window.FindName("Entries")).Children.OfType<TextBlock>().Select(HeadingText).ToArray();
                     Check(window.Title=="v0.2.3 更新内容"&&entryLabels.SequenceEqual(new[]{"v0.2.2"}),"upgrade notes repeated the current heading or removed the older heading");
+                    var shade=panel.E<Border>("NotesShade");
+                    Check(!shade.IsHitTestVisible&&shade.IsVisible==window.IsActive,"release notes shade disagrees with activation");
                     var notesHandle=new WindowInteropHelper(panel.ReleaseNotesWindow).Handle;
                     panel.E<Button>("CloseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Check(!panel.Window.IsVisible&&panel.ReleaseNotesWindow!=null&&!IsWindowVisible(notesHandle),"close-to-tray did not hide both windows");
+                    Check(shade.Visibility==Visibility.Collapsed&&!panel.Window.IsVisible&&panel.ReleaseNotesWindow!=null&&!IsWindowVisible(notesHandle),"close-to-tray did not hide both windows");
                     Check(store.Read<ReleaseNotesRead>("release-notes-read.json").version=="0.2.1","close-to-tray marked release notes read");
                     panel.Show();
-                    Check(panel.Window.IsVisible&&IsWindowVisible(notesHandle),"tray restore lost unread release notes");
+                    Check(shade.IsVisible==window.IsActive&&panel.Window.IsVisible&&IsWindowVisible(notesHandle),"tray restore lost unread release notes");
                     using(var second=new Panel(new RuntimeStore(Path.Combine(root,"instance"),"fixture",root),true)) {
                         second.Window.Show();second.ShowReleaseNotes("0.2.3",Notes);
                         Check(second.ReleaseNotesWindow==null,"instance showed duplicate notice");
                     }
                     ((Button)panel.ReleaseNotesWindow.FindName("DismissButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Check(panel.ReleaseNotesWindow==null&&panel.Window.IsVisible&&panel.Window.ShowInTaskbar,"dismissing release notes hid the panel");
+                    Check(shade.Visibility==Visibility.Collapsed&&panel.ReleaseNotesWindow==null&&panel.Window.IsVisible&&panel.Window.ShowInTaskbar,"dismissing release notes hid the panel");
                     Check(ReleaseNotes.Open(root,"0.2.3",Notes)==null,"dismissal did not persist read version");
                     panel.ShowReleaseNotes("0.2.3",Notes);Check(panel.ReleaseNotesWindow==null,"read notes reopened");
                 }
@@ -168,7 +174,7 @@ namespace Tappo {
                 using(var panel=new Panel(fresh,true)) {
                     panel.Window.Show();panel.ShowReleaseNotes(currentBeta.version,embedded);
                     var window=panel.ReleaseNotesWindow;
-                    var labels=((StackPanel)window.FindName("Entries")).Children.OfType<TextBlock>().Select(item=>item.Text).ToArray();
+                    var labels=((StackPanel)window.FindName("Entries")).Children.OfType<TextBlock>().Select(HeadingText).ToArray();
                     Check(window.Title=="v0.3.3-beta.1 更新内容"&&labels.First()=="面板与个性化"&&!labels.Any(label=>label.StartsWith("v0.")),
                         "first install repeated the current heading or included older releases");
                     ((Button)window.FindName("CloseButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -178,7 +184,7 @@ namespace Tappo {
                     panel.ShowReleaseNotes("0.3.3-beta.2",embedded,manual:true);
                     window=panel.ReleaseNotesWindow;
                     var entries=(StackPanel)window.FindName("Entries");
-                    Func<IEnumerable<string>> versions=()=>entries.Children.OfType<TextBlock>().Select(item=>item.Text)
+                    Func<IEnumerable<string>> versions=()=>entries.Children.OfType<TextBlock>().Select(HeadingText)
                         .Where(label=>label.StartsWith("v0.",StringComparison.Ordinal));
                     var expand=(Button)window.FindName("ExpandHistoryButton");
                     Check(versions().SequenceEqual(new[]{"v0.3.3-beta.2","v0.3.2","v0.3.1"})&&expand.IsVisible,
@@ -205,6 +211,9 @@ namespace Tappo {
             const string future="0.2.4";
             var source=new ReleaseNotesFeed(store);
             var fallback=Notes.Single(item=>item.version==current);
+            store.Write("release-notes-cache-0.2.2.json",new {version="0.2.2",body="旧缓存"});
+            var legacy=source.WithCache(new ReleaseNote {version="0.2.2",date="2025-12-31",body="内嵌"});
+            Check(legacy.date=="2025-12-31"&&legacy.body=="旧缓存","legacy cache lost date or revised body");
             var markdown=Section(current,"### 分类\r\n- 改进说明\r\n<!-- internal -->\r\n"+
                 "<!-- release-only -->\r\n### 下载说明\r\n<!-- /release-only -->\r\n<!-- en\n### Category\n- Improved notes\n-->")+
                 Section(beta,"- 测试版说明")+Section("0.2.2","- 修订历史")+Section(future,"- 未来版本");
@@ -218,7 +227,7 @@ namespace Tappo {
             pending.SetResult(ReleaseNotesFeed.Check(remote,CancellationToken.None).GetAwaiter().GetResult());
             var notes=first.GetAwaiter().GetResult();
             var note=notes[current];
-            Check(remote.url.AbsoluteUri==ReleaseNotesFeed.Url&&note.body=="### 分类\n- 改进说明"&&note.bodyEn=="### Category\n- Improved notes",
+            Check(note.date=="2026-01-01"&&remote.url.AbsoluteUri==ReleaseNotesFeed.Url&&note.body=="### 分类\n- 改进说明"&&note.bodyEn=="### Category\n- Improved notes",
                 "raw endpoint, language extraction or release-only filtering failed");
             Check(ReferenceEquals(first,source.Refresh(current,wait,11000,CancellationToken.None))&&requests==1,
                 "rapid reopening issued a duplicate changelog request");
@@ -274,11 +283,14 @@ namespace Tappo {
                 panel.E<ComboBox>("LanguageSelect").SelectedIndex=1;
                 Check(((TextBlock)entries.Children[0]).Text=="Remote revision","language switch used stale embedded content");
                 panel.ShowReleaseNotes("0.2.3",Notes,manual:true);
-                Check(window.Title=="Release notes"&&((TextBlock)entries.Children[0]).Text=="v0.2.3"&&((TextBlock)entries.Children[1]).Text=="Remote revision"&&
-                    entries.Children.OfType<TextBlock>().Select(row=>row.Text).Intersect(new[]{"v0.2.1","Revised history"}).Count()==2,
+                var versionRow=(TextBlock)entries.Children[0];
+                var date=versionRow.Inlines.LastInline as System.Windows.Documents.Run;
+                Check(date!=null&&date.Text.Trim()=="2026-01-01","missing release date: "+versionRow.Text+" / "+(date==null?"null":date.Text));
+                Check(window.Title=="Release notes"&&HeadingText((TextBlock)entries.Children[0])=="v0.2.3"&&((TextBlock)entries.Children[1]).Text=="Remote revision"&&
+                    entries.Children.OfType<TextBlock>().Select(HeadingText).Intersect(new[]{"v0.2.1","Revised history"}).Count()==2,
                     "manual review did not expand the open startup window or lost the current remote text");
                 var expand=(Button)window.FindName("ExpandHistoryButton");
-                Func<IEnumerable<string>> headings=()=>entries.Children.OfType<TextBlock>().Select(row=>row.Text).Where(label=>label.StartsWith("v0."));
+                Func<IEnumerable<string>> headings=()=>entries.Children.OfType<TextBlock>().Select(HeadingText).Where(label=>label.StartsWith("v0."));
                 Check(expand.IsVisible&&headings().SequenceEqual(new[]{"v0.2.3","v0.2.2","v0.2.1"}),"manual review did not start with three stable releases");
                 expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(!expand.IsVisible&&headings().SequenceEqual(new[]{"v0.2.3","v0.2.2","v0.2.2-beta.1","v0.2.1","v0.2.0"})&&
@@ -376,7 +388,7 @@ namespace Tappo {
                     var english=locale==1;
                     var intro=(TextBlock)preview.Window.FindName("BetaNotice");
                     var entries=(StackPanel)preview.Window.FindName("Entries");
-                    Check(intro.IsVisible&&intro.Text==(english?"This is a public beta.":"这是公开测试版。")&&
+                    Check(intro.IsVisible&&intro.Text==(english?"Public beta":"公开测试版")&&
                         ((TextBlock)entries.Children[0]).Text==(english?"Panels and appearance":"面板与个性化")&&
                         preview.Window.Title==(english?"v0.3.3-beta.1 Release notes":"v0.3.3-beta.1 更新内容"),
                         "theme or language change did not reach the beta title and content");

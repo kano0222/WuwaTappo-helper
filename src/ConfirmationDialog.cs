@@ -57,10 +57,30 @@ namespace Tappo {
             };
             return dialog;
         }
-        internal static ConfirmationDialog ForPending(Window owner,bool synthesis=false) {
-            return new ConfirmationDialog(owner,"上次操作核对好了吗？",
-                synthesis?"若仍无法核实合成结果，确认后会归档记录并关闭自动升阶合成。不会重复合成。\n如果后台已退出，请手动启动。":
-                "确认后会保留原记录，不会重发上次操作。\n如果后台已退出，请手动启动。","已核对");
+        internal static string PendingTime(Journal journal) {
+            DateTimeOffset at;
+            return DateTimeOffset.TryParse(journal.at,out at)?at.ToLocalTime().ToString("MM-dd HH:mm:ss"):"";
+        }
+        internal static string PendingSubject(Journal journal) {
+            var action=journal.action;
+            if(action==null)return UiText.Get("上次操作");
+            if(action.kind=="claim-pair")return UiText.Get("双箱领取");
+            if(action.kind=="claim")return UiText.Get(action.side=="left"?"宝箱一":action.side=="right"?"宝箱二":"宝箱领取");
+            if(action.kind=="boost")return action.delta>0?UiText.Format("补充 {0} 次",action.delta):UiText.Get("次数补充");
+            return UiText.Get(action.kind==SynthesisPlan.Upgrade?"升阶合成":action.kind=="same-tier-synthesis"?"平阶合成":"上次操作");
+        }
+        internal static ConfirmationDialog ForPending(Window owner,Journal journal,string instance,bool stopped) {
+            var kind=journal.action==null?null:journal.action.kind;
+            var synthesis=SynthesisPlan.IsPendingKind(kind);
+            var claim=kind=="claim"||kind=="claim-pair";
+            var title=synthesis?"确认合成结果":claim?"确认领取结果":kind=="boost"?"确认补充结果":"确认操作结果";
+            return new ConfirmationDialog(owner,title,null,"已核对",()=>{
+                var time=PendingTime(journal);
+                var context=(string.IsNullOrEmpty(instance)?"":instance+" · ")+PendingSubject(journal)+(time==""?"":" · "+time);
+                var effect=synthesis?"若仍无法核实合成结果，确认后会归档记录并关闭自动升阶合成。不会重复合成。":
+                    claim?"确认后会保留原记录，不会重复领取。":kind=="boost"?"确认后会保留原记录，不会重复补充。":"确认后会保留原记录，不会重发上次操作。";
+                return context+"\n"+UiText.Get(effect)+(stopped?"\n"+UiText.Get("后台已停止，如需继续请手动启动。"):"");
+            });
         }
         ConfirmationDialog(Window owner,string title,string message,string primary,Func<string> messageText=null) {
             var theme=UiTheme.For(owner);
@@ -87,7 +107,7 @@ namespace Tappo {
   <Border Background='White' BorderBrush='#DDD7CE' BorderThickness='1' CornerRadius='16' Padding='18,15,18,17'>
     <StackPanel>
       <DockPanel x:Name='TitleGrip' Background='Transparent'>
-        <Button x:Name='CancelButton' DockPanel.Dock='Right' Content='×' Width='24' Height='24' Padding='0' Background='Transparent' BorderThickness='0' FontSize='17' FontWeight='Normal' AutomationProperties.Name='关闭弹窗'/>
+        <Button x:Name='CancelButton' DockPanel.Dock='Right' Content='×' Width='30' Height='30' Padding='0' Background='Transparent' BorderThickness='0' FontSize='20' FontWeight='Normal' AutomationProperties.Name='关闭弹窗'/>
         <TextBlock x:Name='Heading' TextWrapping='Wrap' FontSize='16' FontWeight='{DynamicResource UiHeadingWeight}' VerticalAlignment='Center'/>
       </DockPanel>
       <TextBlock x:Name='Message' Foreground='#655A4E' TextWrapping='Wrap' LineHeight='22' Margin='0,10,0,17'/>
@@ -111,7 +131,7 @@ namespace Tappo {
         <TextBlock x:Name='AdditionError' Visibility='Collapsed' Margin='0,6,0,0' Foreground='#A35243' TextWrapping='Wrap'/>
       </StackPanel>
       <UniformGrid Columns='2' HorizontalAlignment='Right'>
-        <Button x:Name='SecondaryButton' MinWidth='76' Margin='0,0,4,0' Background='#F7F6F2'/>
+        <Button x:Name='SecondaryButton' MinWidth='76' Margin='0,0,4,0' Background='#F7F6F2' BorderBrush='{DynamicResource AccentEdge}'/>
         <Button x:Name='PrimaryButton' MinWidth='76' Margin='4,0,0,0' Background='{DynamicResource AccentFill}' BorderBrush='{DynamicResource AccentEdge}' Foreground='{DynamicResource AccentOnFill}'/>
       </UniformGrid>
     </StackPanel>

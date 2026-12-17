@@ -1068,7 +1068,8 @@
                   <TextBlock x:Name="DetailMessage" LineHeight="18" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,3,0,0"/>
                 </StackPanel>
                 <StackPanel x:Name="PendingGuidance" MinHeight="95" Margin="0,10,0,0" Visibility="{Binding Visibility, ElementName=ResetPendingButton}">
-                  <TextBlock x:Name="PendingContext" FontWeight="{DynamicResource UiLabelEmphasis}" Margin="0,0,0,6" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="PendingContext" FontWeight="{DynamicResource UiHeadingWeight}" Margin="0,0,0,4" TextWrapping="Wrap"/>
+                  <TextBlock x:Name="PendingTime" TextWrapping="Wrap" Style="{StaticResource SecondaryText}" Margin="0,0,0,6"/>
                   <TextBlock x:Name="PendingInstruction" TextWrapping="Wrap" LineHeight="18" LineStackingStrategy="BlockLineHeight"/>
                   <TextBlock x:Name="PendingConsequence" TextWrapping="Wrap" LineHeight="16" LineStackingStrategy="BlockLineHeight"
                              Style="{StaticResource SecondaryText}" Margin="0,4,0,0"/>
@@ -1151,7 +1152,12 @@
                     <DockPanel>
                       <Image x:Name="LilyCardButterfly" DockPanel.Dock="Right" Width="20" Height="17" RenderTransformOrigin="0.5,0.5" RenderTransform="1.23,0,0,1.23,0,0" IsHitTestVisible="False"
                              Visibility="{DynamicResource LilyDecoration}" RenderOptions.BitmapScalingMode="HighQuality"/>
-                      <TextBlock x:Name="AvailableCaption" Text="可用次数" Foreground="{DynamicResource Muted}"/>
+                      <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="可用次数" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+                        <Border x:Name="HistoryTag" CornerRadius="7" Margin="7,0,0,0" Padding="6,1" Background="#EAE7E1" Visibility="Collapsed">
+                          <TextBlock Text="上次记录" FontSize="11" Foreground="{DynamicResource Muted}"/>
+                        </Border>
+                      </StackPanel>
                     </DockPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,0">
                       <TextBlock x:Name="AvailableValue" Text="—" FontFamily="Bahnschrift" Foreground="{DynamicResource AccentInk}">
@@ -1831,6 +1837,7 @@
               <TextBlock x:Name="MiniDetailMessage" LineHeight="17" Style="{StaticResource SecondaryText}" TextWrapping="Wrap" Margin="0,3,0,0"/>
               <StackPanel x:Name="MiniPendingGuidance" Margin="0,6,0,0" Visibility="{Binding Visibility, ElementName=MiniResetPendingButton}">
                 <TextBlock Text="{Binding Text, ElementName=PendingContext}" Visibility="{Binding Visibility, ElementName=PendingContext}" Margin="0,0,0,3" TextWrapping="Wrap"/>
+                <TextBlock TextWrapping="Wrap" Text="{Binding Text, ElementName=PendingTime}" Visibility="{Binding Visibility, ElementName=PendingTime}" Style="{StaticResource SecondaryText}"/>
                 <TextBlock Text="{Binding Text, ElementName=PendingInstruction}" TextWrapping="Wrap"/>
                 <TextBlock x:Name="MiniPendingConsequence" Visibility="{Binding Visibility, ElementName=PendingConsequence}" Text="{Binding Text, ElementName=PendingConsequence}" TextWrapping="Wrap"
                            Style="{StaticResource SecondaryText}" Margin="0,2,0,0"/>
@@ -1844,7 +1851,7 @@
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="1.35*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <StackPanel Margin="0,0,10,0">
-                <TextBlock Style="{StaticResource MiniStatLabel}" Text="{Binding Text, ElementName=AvailableCaption}"/>
+                <TextBlock x:Name="AvailableCaption" Style="{StaticResource MiniStatLabel}" Text="可用次数"/>
                 <TextBlock x:Name="MiniAvailableValue" Style="{StaticResource MiniStatValue}" Text="{Binding Text, ElementName=AvailableValue}" Foreground="{DynamicResource AccentInk}"/>
               </StackPanel>
               <Border Grid.Column="1" BorderBrush="#ECE6DF" BorderThickness="1,0,0,0" Padding="10,0">
@@ -1882,6 +1889,8 @@
 
       <Button x:Name="MiniAnnouncementButton" Grid.Row="2" Height="28" Margin="0,0,0,10" Padding="10,0" FontSize="11"
               Style="{StaticResource ButtonBase}" HorizontalAlignment="Center" Visibility="Collapsed" Content="有未读公告"/>
+      <Border x:Name="NotesShade" Grid.RowSpan="3" Panel.ZIndex="9" Background="#1F302C28" Opacity="0.7"
+              CornerRadius="{Binding CornerRadius, ElementName=RootSurface}" IsHitTestVisible="False" Visibility="Collapsed"/>
       <Border x:Name="ModalShade" Grid.RowSpan="3" Panel.ZIndex="10" Background="#1F302C28"
               CornerRadius="{Binding CornerRadius, ElementName=RootSurface}" IsHitTestVisible="False" Visibility="Collapsed"/>
     </Grid>

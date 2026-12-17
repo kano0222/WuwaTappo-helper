@@ -1,5 +1,29 @@
 # 更新日志
 
+## [0.3.6-beta.4] - 2026-12-17
+
+### 测试版 · 运行总览与操作核对
+
+- 最近活动会合并同一原因的连续重连提示，显示最近时间和重试次数。只能确定次数下限时会标明「至少」。运行记录仍逐条显示。
+- 待核对的领取、补充和合成会显示操作类型、时间及后台停止状态。确认弹窗补充实例名称，旧的平阶合成记录也能正确识别。
+- 总览用「上次记录」标记历史可用次数。切换到未配置实例时，标签和数字颜色会一并重置。
+- 更新内容窗口新增测试版标识和版本日期，统一弹窗按钮高度，改善中英文提示和小窗口排版。
+
+<!-- en
+### Beta · Overview and action review
+
+- Recent activity groups consecutive reconnect attempts with the same cause and shows the latest time and retry count. Partial counts are marked “at least”. The activity log still lists individual attempts.
+- Pending claims, refills, and synthesis now show the action, time, and whether the worker has stopped. The confirmation dialog identifies the pet, and older Same-Tier Synthesis records are labeled correctly.
+- A “Last record” badge identifies historical click balances. The badge and number color reset when switching to an unconfigured pet.
+- Release notes now show a beta badge and release dates. Dialog buttons have consistent heights, with clearer prompts and improved layout in small windows.
+-->
+
+<!-- release-only -->
+### 安装测试版
+
+请先处理待确认操作，退出助手及其后台，再将 Windows x64 ZIP 解压到原助手目录并覆盖同名文件。保留 `config.local.json` 和整个 `runtime/` 目录。正式版用户不会自动更新到此测试版。
+<!-- /release-only -->
+
 ## [0.3.6-beta.3] - 2026-12-16
 
 ### 测试版 · 莉莉主题与操作确认

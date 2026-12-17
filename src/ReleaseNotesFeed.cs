@@ -11,7 +11,7 @@ namespace Tappo {
     internal sealed class ReleaseNotesFeed {
         internal const string Url="https://raw.githubusercontent.com/kano0222/WuwaTappo-helper/main/CHANGELOG.md";
         const int ReuseMilliseconds=2000;
-        static readonly Regex Section=new Regex(@"^## \[(\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?)\] - \d{4}-\d{2}-\d{2}[^\S\n]*\n(.*?)(?=^## |\z)",
+        static readonly Regex Section=new Regex(@"^## \[(\d+\.\d+\.\d+(?:-beta\.[1-9]\d*)?)\] - (\d{4}-\d{2}-\d{2})[^\S\n]*\n(.*?)(?=^## |\z)",
             RegexOptions.Multiline|RegexOptions.Singleline);
         static readonly Regex ReleaseOnly=new Regex(@"<!--\s*release-only\s*-->.*?<!--\s*/release-only\s*-->",RegexOptions.Singleline);
         static readonly Regex ReleaseOnlyMarker=new Regex(@"<!--\s*/?release-only\b");
@@ -39,7 +39,10 @@ namespace Tappo {
             return null;
         }
         internal ReleaseNote WithCache(ReleaseNote fallback) {
-            return ReleaseNotes.Valid(fallback.version)?ReadCache(fallback.version)??fallback:fallback;
+            var cached=ReleaseNotes.Valid(fallback.version)?ReadCache(fallback.version):null;
+            if(cached==null)return fallback;
+            if(string.IsNullOrEmpty(cached.date))cached.date=fallback.date;
+            return cached;
         }
 
         internal Task<Dictionary<string,ReleaseNote>> Refresh(string version,Func<CancellationToken,Task<string>> fetch,long now,CancellationToken token) {
@@ -65,7 +68,7 @@ namespace Tappo {
             foreach(var note in notes.Values) {
                 if(ReleaseNotes.Compare(note.version,version)>0)continue;
                 var cached=ReadCache(note.version);
-                if(cached!=null&&cached.body==note.body&&cached.bodyEn==note.bodyEn)continue;
+                if(cached!=null&&cached.body==note.body&&cached.bodyEn==note.bodyEn&&cached.date==note.date)continue;
                 try {install.Write(CacheFile(note.version),note);}
                 catch(IOException) { }
                 catch(UnauthorizedAccessException) { }
@@ -86,13 +89,13 @@ namespace Tappo {
                 var version=section.Groups[1].Value;
                 if(!ReleaseNotes.Valid(version))continue;
                 if(!seen.Add(version))throw new InvalidOperationException("Duplicate release notes version.");
-                var body=ReleaseOnly.Replace(section.Groups[2].Value,"");
+                var body=ReleaseOnly.Replace(section.Groups[3].Value,"");
                 var translations=English.Matches(body);
                 if(ReleaseOnlyMarker.IsMatch(body)||translations.Count>1)continue;
                 var primary=StripComments(English.Replace(body,""));
                 var english=translations.Count==0?"":StripComments(translations[0].Groups[1].Value);
                 if(!string.IsNullOrEmpty(primary)&&english!=null)
-                    notes.Add(version,new ReleaseNote {version=version,body=primary,bodyEn=english});
+                    notes.Add(version,new ReleaseNote {version=version,date=section.Groups[2].Value,body=primary,bodyEn=english});
             }
             return notes;
         }

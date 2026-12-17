@@ -670,8 +670,8 @@ namespace Tappo {
         }
         void RefreshUnconfigured() {
             foreach(var name in new[]{"AvailableValue","ClaimsValue","TotalValue","LeftTime","RightTime"})Text(name,"—");
-            Text("AvailableCaption","可用次数");Text("ClaimsCaption","本次运行领取");
-            foreach(var name in new[]{"ReserveCaption","CountCaption","ClaimsHint"})Text(name,"");
+            HistoricalNumbers(null,false);
+            Text("CountCaption","");
             ShowHarvest(null);
             E<ItemsControl>("ActivityRecords").ItemsSource=null;
             Text("SnapshotLabel","等待配置");Text("StatusLabel","未配置");
@@ -1276,6 +1276,8 @@ namespace Tappo {
         void HistoricalNumbers(Status status,bool history,bool? balanceHistory=null) {
             var oldBalance=balanceHistory??history;
             Text("AvailableCaption",oldBalance?"可用次数 · 上次记录":"可用次数");
+            E<Border>("HistoryTag").Visibility=oldBalance?Visibility.Visible:Visibility.Collapsed;
+            E<TextBlock>("AvailableValue").SetResourceReference(TextBlock.ForegroundProperty,oldBalance?"Muted":"AccentInk");
             Text("ClaimsCaption",status!=null&&history?status.running?"领取数 · 上次记录":"上次运行领取":"本次运行领取");
             Text("ClaimsHint",history?"记录于 "+RecordTime(status==null?null:status.at):"");
             var sampleAt=status==null?null:status.at;
@@ -2167,13 +2169,14 @@ namespace Tappo {
             try {
                 var status=ReadStatus();
                 if(!store.Exists("pending.json")) {SetNotice("当前没有待确认操作。",true);return;}
-                if(Alive(status)&&(!status.paused||status.fault==null||status.recovering&&status.recoveryStage=="synthesis-receipt"))
+                var alive=Alive(status);
+                if(alive&&(!status.paused||status.fault==null||status.recovering&&status.recoveryStage=="synthesis-receipt"))
                     throw new InvalidOperationException("操作仍在确认中，请等待完成后再处理。");
                 var hash=store.PendingHash();
                 var journal=ReadPendingGuidance();
                 if(journal==null)throw new InvalidOperationException(PendingReadError);
-                var synthesis=journal.action!=null&&SynthesisPlan.IsPendingKind(journal.action.kind);
-                var confirmed=ConfirmReset!=null?ConfirmReset():ConfirmationDialog.ForPending(Window,synthesis).Show()==ConfirmationChoice.Primary;
+                var entry=managed?Instances.Managed(install).FirstOrDefault(item=>item.id==(store.InstanceId??"")):null;
+                var confirmed=ConfirmReset!=null?ConfirmReset():ConfirmationDialog.ForPending(Window,journal,entry==null?"":entry.DisplayName,!alive).Show()==ConfirmationChoice.Primary;
                 if(confirmed) await Act("reset",hash);
             } catch(Exception error) {SetNotice(error.Message);}
             finally {Refresh();}
@@ -2238,9 +2241,12 @@ namespace Tappo {
                 var pending=runtime.pending;
                 var canConfirm=pending&&(!alive||!stale&&s.paused&&s.fault!=null&&!s.recovering);
                 var journal=canConfirm?ReadPendingGuidance():null;
-                // Only replace the standard startup notice. Preserve independent failures and connection hints.
+                // Fold only known journal notices into the guidance. Preserve independent failures.
                 var pendingNotice=canConfirm&&s!=null&&s.fault!=null&&s.fault==Worker.PendingMessage(journal);
-                if(canConfirm)ShowPendingGuidance(journal);
+                var missingProof=journal!=null&&journal.action!=null&&(journal.action.kind=="claim"||journal.action.kind=="claim-pair")&&
+                    s!=null&&s.fault=="缺少原始领取证据。请核对桌宠结果，再确认并继续。";
+                pendingNotice|=missingProof;
+                if(canConfirm)ShowPendingGuidance(journal,missingProof,!alive&&!unknown&&s!=null&&!s.running);
                 var pathUnavailable=runtime.pathUnavailable;
                 if(noticeActionFailure&&unconfirmedCommand==null&&!history&&s!=null&&s.at!=noticeStatusAt&&!pending&&s.fault==null&&!s.readRetryAt.HasValue&&!s.paused)SetNotice(null);
                 string label="未运行",color="#EAE7E1",message="",detail="";
@@ -2378,7 +2384,8 @@ namespace Tappo {
             catch(FormatException) {} catch(OverflowException) {} catch(InvalidCastException) {}
             return null;
         }
-        void ShowPendingGuidance(Journal journal) {
+        void ShowPendingGuidance(Journal journal,bool missingProof,bool stopped) {
+            E<TextBlock>("PendingTime").Visibility=Visibility.Collapsed;
             E<TextBlock>("PendingConsequence").Visibility=journal==null?Visibility.Collapsed:Visibility.Visible;
             if(journal==null) {
                 E<TextBlock>("PendingContext").Visibility=Visibility.Collapsed;
@@ -2389,24 +2396,21 @@ namespace Tappo {
             var kind=action==null?null:action.kind;
             var instruction="上次操作尚未确认，请在桌宠中核对结果。";
             var consequence="确认后会保留原记录，不会重发上次操作。";
-            var subject="";
             if(kind=="claim"||kind=="claim-pair") {
-                subject=kind=="claim-pair"?"双箱领取":action.side=="left"?"宝箱一":action.side=="right"?"宝箱二":"";
-                instruction="上次领取结果尚未确认，请检查桌宠中的奖励是否到账。";
+                instruction=missingProof?"领取记录不完整，请核对奖励是否到账。":"请检查桌宠中的奖励是否到账。";
                 consequence="确认后会保留原记录，不会重复领取。";
             } else if(kind=="boost") {
-                if(action.delta>0)subject=UiText.Format("补充 {0} 次",action.delta);
-                instruction="上次补充结果尚未确认，请检查桌宠中的可用次数。";
+                instruction="请检查桌宠中的可用次数。";
                 consequence="确认后会保留原记录，不会重复补充。";
             } else if(SynthesisPlan.IsPendingKind(kind)) {
-                if(kind==SynthesisPlan.Upgrade)subject="升阶合成";
-                instruction="上次合成尚未确认，请查看桌宠中的物品变化。";
+                instruction="请查看上次合成后桌宠中的物品变化。";
             }
-            DateTimeOffset at;
-            var time=DateTimeOffset.TryParse(journal.at,out at)?at.ToLocalTime().ToString("MM-dd HH:mm:ss"):"";
-            var context=string.Join(" · ",new[]{time,UiText.Get(subject)}.Where(x=>x.Length>0));
-            Text("PendingContext",context);
-            E<TextBlock>("PendingContext").Visibility=context.Length==0?Visibility.Collapsed:Visibility.Visible;
+            var time=ConfirmationDialog.PendingTime(journal);
+            if(stopped)time+=(time==""?"":" · ")+UiText.Get("后台已停止");
+            Text("PendingTime",time);
+            E<TextBlock>("PendingTime").Visibility=time.Length==0?Visibility.Collapsed:Visibility.Visible;
+            Text("PendingContext",UiText.Format("{0}结果待确认",ConfirmationDialog.PendingSubject(journal)));
+            E<TextBlock>("PendingContext").Visibility=Visibility.Visible;
             Text("PendingInstruction",instruction);
             Text("PendingConsequence",consequence);
         }
@@ -2449,7 +2453,7 @@ namespace Tappo {
                     ShowLogEntries();
                 return;
             }
-            var entries=activityLog.Recent.ToList();
+            var entries=activityLog.OverviewRows.ToList();
             DateTimeOffset at;
             if(status!=null) {
                 if(!DateTimeOffset.TryParse(status.at,out at))at=DateTimeOffset.FromUnixTimeMilliseconds(ReadClock());
@@ -2458,10 +2462,10 @@ namespace Tappo {
                 } else if(!status.running&&string.IsNullOrWhiteSpace(status.fault)&&(status.petClosed||status.stoppedWithoutClose))entries.Add(new ActivityRecord {at=at,message=status.petClosed?"后台和桌宠已关闭":"后台已停止，未关闭桌宠"});
             }
             if(activityLog.ReadError!=null)entries.Insert(0,new ActivityRecord {at=DateTimeOffset.FromUnixTimeMilliseconds(ReadClock()),message="运行记录暂时无法读取，请稍后重试。",error=true});
-            var shown=entries.OrderByDescending(entry=>entry.at).Take(30).ToArray();
+            var shown=ActivityLog.Overview(entries.OrderByDescending(entry=>entry.at)).Take(ActivityLog.OverviewLimit).ToArray();
             var list=E<ItemsControl>("ActivityRecords");
             var current=list.ItemsSource as ActivityRecord[];
-            if(current==null||current.Length!=shown.Length||current.Where((entry,index)=>entry.at!=shown[index].at||entry.Message!=shown[index].Message).Any())
+            if(current==null||current.Length!=shown.Length||current.Where((entry,index)=>entry.at!=shown[index].at||entry.Message!=shown[index].Message||entry.Marker!=shown[index].Marker).Any())
                 list.ItemsSource=shown;
             E<FrameworkElement>("ActivityEmpty").Visibility=shown.Length==0?Visibility.Visible:Visibility.Collapsed;
         }

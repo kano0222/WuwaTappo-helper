@@ -12,6 +12,10 @@ namespace Tappo {
         public bool confirming,resolvesPending;
         bool accountSync;
         public bool error;
+        internal string reconnectKind,retryTitle,retryReason;
+        internal int attempt;
+        internal bool partialRetry;
+        internal bool waitingForPet;
         public string Level {get {return error?"WARN":"INFO";}}
         internal static string FormatTime(DateTime local) {return local.ToString("MM-dd HH:mm:ss");}
         public string Time {get {return FormatTime(at.LocalDateTime);}}
@@ -30,9 +34,12 @@ namespace Tappo {
             }
             return true;
         }
-        public string Message {get {return UiText.Display(accountSync?
+        public string Message {get {
+            if(retryTitle!=null&&UiText.Language=="en")
+                return UiText.Get(retryTitle)+": "+UiText.Display(retryReason);
+            return UiText.Display(accountSync?
             message.Substring(0,message.Length-"确认中".Length)+"奖励已到账，等待账号同步":message);}}
-        public System.Windows.Media.Brush Marker {get {return error?System.Windows.Media.Brushes.IndianRed:
+        public System.Windows.Media.Brush Marker {get {return waitingForPet?System.Windows.Media.Brushes.Peru:error?System.Windows.Media.Brushes.IndianRed:
             confirming||Module=="次数补充"?System.Windows.Media.Brushes.Peru:
             Module=="领取核验"?System.Windows.Media.Brushes.SeaGreen:System.Windows.Media.Brushes.DarkGray;}}
         public string Line { get {return at.ToLocalTime().ToString("MM-dd HH:mm:ss")+"    "+Message.Replace('\r',' ').Replace('\n',' ');} }
@@ -43,12 +50,49 @@ namespace Tappo {
         readonly int capacity;
         long length=-1;DateTime written;
         public List<ActivityRecord> Recent=new List<ActivityRecord>();
+        internal const int OverviewLimit=30;
+        internal const int ScanLimit=1024;
+        internal List<ActivityRecord> OverviewRows=new List<ActivityRecord>();
         public string ReadError;
         public ActivityLog(string path,int capacity=3) {this.path=path;this.capacity=capacity;}
         internal bool NeedsRead() {
             var info=new FileInfo(path);
             return ReadError!=null||(info.Exists?info.Length!=length||info.LastWriteTimeUtc!=written:
                 length!=-1||Directory.Exists(path));
+        }
+        // The overview compacts consecutive retries only. Keep the original rows for search and export.
+        static bool SameRetry(ActivityRecord newer,ActivityRecord older) {
+            return newer.reconnectKind!=null&&newer.reconnectKind==older.reconnectKind&&newer.message==older.message&&
+                (newer.attempt==0||older.attempt==0||newer.attempt==older.attempt+1);
+        }
+        static bool NeedsOlderRows(List<ActivityRecord> rows) {
+            int groups=1;
+            for(int i=1;i<rows.Count;i++)
+                if(!SameRetry(rows[i-1],rows[i])&&++groups>=OverviewLimit)return false;
+            return true;
+        }
+        internal static IEnumerable<ActivityRecord> Overview(IEnumerable<ActivityRecord> rows) {
+            ActivityRecord latest=null,previous=null;
+            int count=0;
+            foreach(var row in rows) {
+                if(latest!=null&&!SameRetry(previous,row)) {
+                    yield return RetrySummary(latest,count,previous.partialRetry);
+                    latest=null;
+                }
+                if(row.reconnectKind==null)yield return row;
+                else if(latest==null) {latest=row;count=1;}
+                else count++;
+                previous=row;
+            }
+            if(latest!=null)yield return RetrySummary(latest,count,previous.partialRetry);
+        }
+        static ActivityRecord RetrySummary(ActivityRecord row,int count,bool partial) {
+            var waiting=row.reconnectKind=="main-not-ready"||
+                (row.reconnectKind=="debug-unavailable"||row.reconnectKind=="")&&row.retryReason=="所选桌宠尚未运行。";
+            var title=waiting?UiText.Get(row.reconnectKind=="main-not-ready"?"正在等待桌宠启动":"等待桌宠启动"):row.Message;
+            return new ActivityRecord {at=row.at,loggedAt=row.loggedAt,Module=row.Module,error=row.error,waitingForPet=waiting,
+                message=partial?UiText.Format("{0} · 至少重试 {1} 次",title,count):
+                    count==1?title:UiText.Format("{0} · 重试 {1} 次",title,count)};
         }
         internal sealed class ReadResult {
             internal List<ActivityRecord> records;
@@ -59,7 +103,10 @@ namespace Tappo {
         public void Refresh() {Publish(Read());}
         internal bool Publish(ReadResult snapshot) {
             if(snapshot==null)return false;
-            if(snapshot.records!=null)Recent=snapshot.records;
+            if(snapshot.records!=null) {
+                OverviewRows=snapshot.records;
+                Recent=OverviewRows.Count<=capacity?OverviewRows:OverviewRows.GetRange(0,capacity);
+            }
             ReadError=snapshot.error;
             if(ReadError==null) {length=snapshot.length;written=snapshot.written;}
             return true;
@@ -76,18 +123,33 @@ namespace Tappo {
                 var recent=new List<ActivityRecord>();
                 var seenClaims=new HashSet<string>();
                 bool pendingResolved=false;
+                int limit=capacity;
+                bool reachedStart=true,truncated=false;
                 foreach(var row in Rows(path)) {
                     ActivityRecord record;
                     try {record=Parse(row);}catch {continue;}
                     if(record==null)continue;
                     // Confirmation is appended later but the activity keeps the original claim time.
-                    if(recent.Count==capacity&&record.loggedAt<=recent[capacity-1].at)break;
+                    if(recent.Count==limit&&record.loggedAt<=recent[limit-1].at) {
+                        // Look beyond the log page only when retries crowd out the overview.
+                        if(limit<OverviewLimit||limit>=ScanLimit||!NeedsOlderRows(recent)) {
+                            reachedStart=false;
+                            truncated=SameRetry(recent[limit-1],record);
+                            break;
+                        }
+                        limit=Math.Min(limit*2,ScanLimit);
+                    }
                     if(!string.IsNullOrEmpty(record.operationId)&&!seenClaims.Add(record.operationId))continue;
                     if(record.resolvesPending)pendingResolved=true;
                     if(record.confirming&&pendingResolved)record.message=record.message.Replace("确认中","结果未确认");
-                    int index=recent.FindIndex(item=>item.at<record.at);
+                    int index=recent.Count==0||recent[recent.Count-1].at>=record.at?-1:recent.FindIndex(item=>item.at<record.at);
                     recent.Insert(index<0?recent.Count:index,record);
-                    if(recent.Count>capacity)recent.RemoveAt(capacity);
+                    if(recent.Count>limit)recent.RemoveAt(limit);
+                }
+                // attempt spans different causes. It can detect a missing prefix but cannot supply a group count.
+                if(recent.Count>0) {
+                    var oldest=recent[recent.Count-1];
+                    oldest.partialRetry=truncated||reachedStart&&oldest.attempt>1;
                 }
                 return new ReadResult {records=recent,length=info.Length,written=info.LastWriteTimeUtc};
             } catch(Exception error) {
@@ -100,6 +162,8 @@ namespace Tappo {
         internal static ActivityRecord Parse(string row) {
             var ev=Json.Decode<Dictionary<string,object>>(row);var name=Field(ev,"event");string text=null;bool error=false;
             var reason=Field(ev,"message");var stage=Field(ev,"stage");var kind=Field(ev,"errorType");
+            string reconnect=null,retryTitle=null;
+            int attempt=0;
             bool confirming=name=="claim-received"||name=="claim-pair-slot"&&Field(ev,"outcome")=="success";
             bool claim=confirming||name=="claim-confirmed";
             bool synthesis=name!=null&&name.StartsWith("synthesis-",StringComparison.Ordinal);
@@ -134,8 +198,12 @@ namespace Tappo {
                 ?"已归档合成记录，已关闭自动升阶合成":"已保留记录，未重发上次操作";
             else if(name=="read-query-retry") {
                 error=true;text=Connection.RetryMessage(stage,Field(ev,"connectionFailure"));
+                if(stage=="connect"||Field(ev,"connectionFailure")!=null) {
+                    reconnect=Field(ev,"connectionFailure")??"";
+                    int.TryParse(Field(ev,"attempt"),out attempt);
+                }
                 var operation=Field(ev,"operation");
-                if(!string.IsNullOrWhiteSpace(reason))text+="："+reason;
+                if(!string.IsNullOrWhiteSpace(reason)) {retryTitle=text;text+="："+reason;}
                 else if(!string.IsNullOrWhiteSpace(operation))text+="（"+operation+"）";
             }
             else if(name=="operation-state"&&!string.IsNullOrEmpty(kind)) {
@@ -154,7 +222,7 @@ namespace Tappo {
             var module=resolvedAction=="boost"?"次数补充":SynthesisPlan.IsPendingKind(resolvedAction)||synthesis?"合成":claim||name=="pending-resolved"?"领取核验":
                 name.StartsWith("boost-",StringComparison.Ordinal)?"次数补充":
                 name.StartsWith("read-query-",StringComparison.Ordinal)||name=="connection-restored"?"桌宠连接":"运行控制";
-            return new ActivityRecord {at=at,loggedAt=loggedAt,message=text,Module=module,error=error,operationId=operationId,
+            return new ActivityRecord {at=at,loggedAt=loggedAt,reconnectKind=reconnect,attempt=attempt,retryTitle=retryTitle,retryReason=reason,message=text,Module=module,error=error,operationId=operationId,
                 confirming=confirming,resolvesPending=name=="pending-resolved"};
         }
         static IEnumerable<string> Rows(string path) {

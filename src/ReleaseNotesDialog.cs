@@ -27,30 +27,32 @@ namespace Tappo {
     <Style TargetType='Button'>
       <Setter Property='Background' Value='{DynamicResource AccentFill}'/><Setter Property='Foreground' Value='{DynamicResource AccentOnFill}'/>
       <Setter Property='BorderBrush' Value='{DynamicResource AccentEdge}'/><Setter Property='BorderThickness' Value='1'/>
-      <Setter Property='Padding' Value='18,0'/><Setter Property='Height' Value='40'/>
+      <Setter Property='Padding' Value='18,0'/><Setter Property='Height' Value='32'/>
       <Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>
 "+UiTheme.DialogButtonTemplate+@"
     </Style>
   </Window.Resources>
-  <Border Background='#F7F6F2' BorderBrush='#DDD7CE' BorderThickness='1' CornerRadius='18' Padding='24,16,24,24'>
+  <Border Background='White' BorderBrush='#DDD7CE' BorderThickness='1' CornerRadius='16' Padding='20,15,20,18'>
     <Grid>
       <Grid.RowDefinitions><RowDefinition Height='Auto'/><RowDefinition Height='*'/><RowDefinition Height='Auto'/></Grid.RowDefinitions>
       <Grid x:Name='TitleGrip' Background='Transparent' Margin='0,0,0,14'>
         <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
-        <StackPanel Margin='0,0,8,0' VerticalAlignment='Center'>
-          <TextBlock x:Name='Heading' FontSize='21' FontWeight='{DynamicResource UiHeadingWeight}' TextWrapping='Wrap'/>
-          <TextBlock x:Name='BetaNotice' Foreground='{DynamicResource Muted}' Text='这是公开测试版。' Margin='0,5,0,0' TextWrapping='Wrap' Visibility='Collapsed'/>
-        </StackPanel>
+        <WrapPanel Margin='0,0,8,0' VerticalAlignment='Center'>
+          <TextBlock x:Name='Heading' VerticalAlignment='Center' FontSize='17' FontWeight='{DynamicResource UiHeadingWeight}' TextWrapping='Wrap'/>
+          <Border Background='#EAE7E1' Padding='8,2' CornerRadius='9' Margin='10,0,0,0' VerticalAlignment='Center' x:Name='BetaPill' Visibility='Collapsed'>
+            <TextBlock x:Name='BetaNotice' Foreground='{DynamicResource Muted}' Text='公开测试版' FontSize='11'/>
+          </Border>
+        </WrapPanel>
         <Button x:Name='CloseButton' Grid.Column='1' Content='×' VerticalAlignment='Top' Width='30' Height='30' Padding='0' Background='Transparent' Foreground='{DynamicResource Ink}' BorderThickness='0' FontSize='20' AutomationProperties.Name='关闭更新内容'/>
       </Grid>
       <ScrollViewer x:Name='NotesScroll' Grid.Row='1'>
-        <StackPanel x:Name='Entries'/>
+        <StackPanel x:Name='Entries' Margin='0,0,12,0'/>
       </ScrollViewer>
-      <DockPanel Grid.Row='2' Margin='0,20,0,0'>
-        <Button x:Name='DismissButton' DockPanel.Dock='Right' Content='知道了' Width='112' VerticalAlignment='Center'/>
+      <DockPanel Grid.Row='2' Margin='0,16,0,0'>
+        <Button x:Name='DismissButton' DockPanel.Dock='Right' Content='知道了' MinWidth='104' VerticalAlignment='Center'/>
         <StackPanel Margin='0,0,12,0' VerticalAlignment='Center'>
           <Button x:Name='ExpandHistoryButton' Content='查看更早版本' HorizontalAlignment='Left' Height='32' Padding='10,0'
-                  Background='{DynamicResource AccentTint}' BorderBrush='{DynamicResource AccentOutline}' Foreground='{DynamicResource AccentInk}'
+                  Background='#F7F6F2' BorderBrush='{DynamicResource AccentEdge}' Foreground='{DynamicResource Ink}'
                   Visibility='Collapsed'>
             <Button.Style>
               <Style TargetType='Button' BasedOn='{StaticResource {x:Type Button}}'>
@@ -68,9 +70,17 @@ namespace Tappo {
             Window.MaxHeight=Math.Min(560,SystemParameters.WorkArea.Height-40);
             Window.WindowStartupLocation=WindowStartupLocation.CenterOwner;
             Window.Owner=owner;
+            // Release notes are modeless. Dim the owner only while the notes have focus.
+            var shade=owner.FindName("NotesShade") as Border;
+            if(shade!=null) {
+                Window.Activated+=(s,e)=>shade.Visibility=Visibility.Visible;
+                Window.Deactivated+=(s,e)=>shade.Visibility=Visibility.Collapsed;
+                Window.IsVisibleChanged+=(s,e)=>{if(!Window.IsVisible)shade.Visibility=Visibility.Collapsed;};
+                Window.Closed+=(s,e)=>shade.Visibility=Visibility.Collapsed;
+            }
             Window.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)]=owner.FindResource(typeof(System.Windows.Controls.Primitives.ScrollBar));
             ((ScrollViewer)Window.FindName("NotesScroll")).Style=(Style)owner.FindResource("RecordScroll");
-            if(version.Contains("-beta."))((TextBlock)Window.FindName("BetaNotice")).Visibility=Visibility.Visible;
+            if(version.Contains("-beta."))((Border)Window.FindName("BetaPill")).Visibility=Visibility.Visible;
             theme.Localize(Window,RenderNotes);
             ((Button)Window.FindName("CloseButton")).Click+=(s,e)=>Window.Close();
             ((Button)Window.FindName("DismissButton")).Click+=(s,e)=>Window.Close();
@@ -111,7 +121,7 @@ namespace Tappo {
             for(int index=0;index<notes.Length;index++) {
                 ReleaseNote revision;
                 if(!revisions.TryGetValue(notes[index].version,out revision))continue;
-                changed|=!Lines(notes[index],english).SequenceEqual(Lines(revision,english));
+                changed|=notes[index].date!=revision.date||!Lines(notes[index],english).SequenceEqual(Lines(revision,english));
                 notes[index]=revision;
             }
             if(!changed)return;
@@ -123,27 +133,41 @@ namespace Tappo {
         static void RenderEntries(StackPanel entries,string version,ReleaseNote[] notes,bool english) {
             entries.Children.Clear();
             foreach(var note in notes) {
-                if(note.version!=version)AddHeading(entries,"v"+note.version,15,16);
+                if(note.version!=version) {
+                    if(entries.Children.Count>0) {
+                        var divider=new Border {Height=1,SnapsToDevicePixels=true,Margin=new Thickness(0,10,0,14)};
+                        divider.SetResourceReference(Border.BackgroundProperty,"Line");
+                        entries.Children.Add(divider);
+                    }
+                    var heading=AddHeading(entries,"v"+note.version,15,0);
+                    heading.SetResourceReference(TextBlock.ForegroundProperty,"AccentInk");
+                    if(!string.IsNullOrEmpty(note.date)) {
+                        var date=new System.Windows.Documents.Run("   "+note.date) {FontSize=11,FontWeight=FontWeights.Normal};
+                        date.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty,"Muted");
+                        heading.Inlines.Add(date);
+                    }
+                }
                 foreach(var line in Lines(note,english)) {
                     if(line.StartsWith("### ",StringComparison.Ordinal)) {
-                        AddHeading(entries,line.Substring(4),14,entries.Children.Count==0?0:8);
+                        AddHeading(entries,line.Substring(4),14,entries.Children.Count==0?0:3);
                     } else if(line.StartsWith("- ",StringComparison.Ordinal)) {
-                        var row=new DockPanel {Margin=new Thickness(0,0,0,5)};
-                        var bullet=new TextBlock {Text="•",Width=15};
+                        var row=new DockPanel {Margin=new Thickness(0,0,0,8)};
+                        var bullet=new TextBlock {Text="•",Width=15,LineHeight=21};
                         bullet.SetResourceReference(TextBlock.ForegroundProperty,"AccentFocus");
                         row.Children.Add(bullet);
                         row.Children.Add(new TextBlock {Text=line.Substring(2),TextWrapping=TextWrapping.Wrap,LineHeight=21});
                         entries.Children.Add(row);
                     } else {
-                        entries.Children.Add(new TextBlock {Text=line,TextWrapping=TextWrapping.Wrap,LineHeight=21,Margin=new Thickness(0,0,0,5)});
+                        entries.Children.Add(new TextBlock {Text=line,TextWrapping=TextWrapping.Wrap,LineHeight=21,Margin=new Thickness(0,0,0,8)});
                     }
                 }
             }
         }
-        static void AddHeading(StackPanel entries,string text,int size,int top) {
+        static TextBlock AddHeading(StackPanel entries,string text,int size,int top) {
             var heading=new TextBlock {Text=text,FontSize=size,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,top,0,6)};
             heading.SetResourceReference(TextBlock.FontWeightProperty,"UiHeadingWeight");
             entries.Children.Add(heading);
+            return heading;
         }
     }
 }

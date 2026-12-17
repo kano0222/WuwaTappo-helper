@@ -300,9 +300,56 @@ namespace Tappo {
             for(int index=0;index<35;index++)store.Log("boost-confirmed",new {delta=index});
             using(var panel=new Panel(store,preview:true)) {
                 Check(panel.E<ItemsControl>("ActivityRecords").Items.Count==30,"overview did not cap recent activities");
+                for(int i=0;i<33;i++)store.Log("read-query-retry",new {stage="connect",connectionFailure="debug-unavailable",message="所选桌宠尚未运行。"});
+                panel.Refresh();
+                var items=panel.E<ItemsControl>("ActivityRecords").Items.Cast<ActivityRecord>().ToArray();
+                Check(items.Length==30&&items[0].Message=="等待桌宠启动 · 重试 33 次"&&items[0].Marker==Brushes.Peru&&
+                    items[1].Module=="次数补充","consecutive reconnects hid older activity");
+                store.Log("read-query-retry",new {stage="connect",message="连接失败"});
+                store.Log("read-query-retry",new {stage="connect",connectionFailure="debug-unavailable",message="所选桌宠尚未运行。"});
+                panel.Refresh();
+                items=panel.E<ItemsControl>("ActivityRecords").Items.Cast<ActivityRecord>().ToArray();
+                Check(items[0].Message=="等待桌宠启动"&&items[1].Marker==Brushes.IndianRed&&items[2].Message.Contains("33 次"),
+                    "merged different retry causes");
                 panel.E<ListBox>("Navigation").SelectedValue="ActivityPage";
-                Check(panel.E<ItemsControl>("LogEntries").Items.Count==35,"overview cap incorrectly reduced the log page");
+                Check(panel.E<ItemsControl>("LogEntries").Items.Count==70,"overview cap incorrectly reduced the log page");
             }
+            var time=DateTimeOffset.UtcNow.AddHours(-3);
+            Func<int,string,string,string> retry=(attempt,kind,reason)=>Json.Encode(new {
+                at=time.AddSeconds(attempt).ToString("o"),@event="read-query-retry",stage="connect",connectionFailure=kind,message=reason,attempt});
+            Func<int,string> waiting=index=>retry(index,"main-not-ready","桌宠还未启动完成，请稍候。");
+            var path=store.FilePath("events.jsonl");
+            File.WriteAllLines(path,new[]{Json.Encode(new {at=time.ToString("o"),@event="started"})}
+                .Concat(Enumerable.Range(1,500).Select(waiting)));
+            using(var panel=new Panel(store,preview:true)) {
+                Func<ActivityRecord[]> rows=()=>panel.E<ItemsControl>("ActivityRecords").Items.Cast<ActivityRecord>().ToArray();
+                Check(rows().Length==2&&rows()[0].Message=="正在等待桌宠启动 · 重试 500 次"&&rows()[0].Marker==Brushes.Peru&&
+                    rows()[1].Message=="后台已连接","long startup retries hid earlier events or counted only the log page");
+                const string ambiguous="所选桌宠尚未运行，或无法确认唯一实例。";
+                RuntimeStore.Append(path,retry(501,"debug-unavailable",ambiguous)+"\n"+retry(502,"debug-unavailable",ambiguous)+"\n");
+                panel.Refresh();
+                Check(rows()[0].Message.Contains("重试 2 次")&&rows()[0].Marker==Brushes.IndianRed&&rows()[1].Message.Contains("500 次"),
+                    "attempt total crossed retry reasons or hid an ambiguous pet");
+                panel.E<ComboBox>("LanguageSelect").SelectedIndex=1;
+                Check(rows()[0].Message.Contains("uniquely identified")&&rows()[0].Message.EndsWith("Retry count: 2")&&
+                    rows()[1].Message.Contains("Retry count: 500"),"retry grouping lost translation");
+                panel.E<ComboBox>("LanguageSelect").SelectedIndex=0;
+                Check(rows()[0].Message.Contains(ambiguous),"retry translation did not switch back");
+                panel.E<ListBox>("Navigation").SelectedValue="ActivityPage";
+                Check(panel.E<ItemsControl>("LogEntries").Items.Count==120,"expanded overview changed log capacity");
+            }
+            var log=new ActivityLog(path,120);
+            File.WriteAllLines(path,Enumerable.Range(1,ActivityLog.ScanLimit+1).Select(waiting));
+            log.Refresh();
+            Check(ActivityLog.Overview(log.OverviewRows).Single().Message.Contains("至少重试 "+ActivityLog.ScanLimit+" 次"),
+                "scan limit presented as exact retry count");
+            var previousRun=new[]{waiting(50),waiting(51)};
+            time=time.AddMinutes(1);
+            File.WriteAllLines(path,previousRun.Concat(new[]{waiting(1),waiting(2)}));
+            log.Refresh();
+            var groups=ActivityLog.Overview(log.OverviewRows).ToArray();
+            Check(groups.Length==2&&groups[0].Message=="正在等待桌宠启动 · 重试 2 次"&&groups[1].Message.Contains("至少重试 2 次"),
+                "retry counter restart merged separate runs or hid a truncated prefix");
         }
         static void HarvestPagination(string root,string output) {
             var primary=Instances.Open(root,null);
@@ -1151,7 +1198,15 @@ namespace Tappo {
                 journal.action=new Plan {kind="claim-pair"};
                 store.Write("pending.json",journal);status.fault="缺少原始领取证据。请核对桌宠结果，再确认并继续。";panel.Refresh();
                 Check(panel.E<TextBlock>("PendingContext").Text.Contains("双箱领取")&&instruction.Text.Contains("奖励是否到账")&&
-                    panel.E<TextBlock>("DetailMessage").Text=="缺少原始领取证据。","missing receipt lost its reason or duplicated instructions");
+                    instruction.Text.Contains("领取记录不完整")&&panel.E<TextBlock>("StatusLabel").Text=="需处理","missing receipt lost its reason or duplicated instructions");
+                status.running=false;
+                foreach(var kind in new[]{"claim","claim-pair","boost",SynthesisPlan.Upgrade,"same-tier-synthesis"}) {
+                    journal.action=new Plan {kind=kind,side="left",delta=100};
+                    store.Write("pending.json",journal);status.fault=Worker.PendingMessage(journal);panel.Refresh();
+                    Check(panel.E<TextBlock>("PendingTime").Text.Contains("后台已停止"),"stopped worker hidden for "+kind);
+                }
+                Check(panel.E<TextBlock>("PendingContext").Text=="平阶合成结果待确认","legacy synthesis title missing");
+                status.running=true;
                 status.fault=new string('字',400);
                 panel.Render(Path.Combine(output,"pending-long.png"),760,724);
                 Check(viewport.ScrollableHeight>0,"long failure lost its scroll fallback");
@@ -1288,6 +1343,14 @@ namespace Tappo {
                 panel.SelectInstance(id);
                 Check(button.IsEnabled&&(string)button.ToolTip=="导出日志"&&panel.E<TextBox>("LogSearch").IsEnabled&&
                     panel.E<CheckBox>("AutoRunCheckBox").IsEnabled,"configured instance did not restore its controls");
+                panel.ReadStatus=()=>new Status {running=false,state=new Snapshot {available=123}};
+                panel.Refresh();
+                Check(panel.E<Border>("HistoryTag").Visibility==Visibility.Visible&&panel.E<TextBlock>("AvailableValue").Foreground==panel.Window.FindResource("Muted"),
+                    "historical value not marked in full overview");
+                panel.SelectInstance("");
+                Check(panel.E<Border>("HistoryTag").Visibility==Visibility.Collapsed&&panel.E<TextBlock>("AvailableValue").Foreground==panel.Window.FindResource("AccentInk")&&
+                    panel.E<TextBlock>("AvailableCaption").Text=="可用次数","unconfigured instance inherited historical presentation");
+                panel.SelectInstance(id);
                 var output=Path.Combine(root,"logs, fixture.zip");
                 File.WriteAllText(output,"prior contents");
                 string revealed=null;
@@ -1496,7 +1559,7 @@ namespace Tappo {
                     var hwnd=new WindowInteropHelper(window).Handle;
                     var release=new ReleaseNotesDialog(window,"0.3.3",new[]{new ReleaseNote {version="0.3.3",body="Version notes"}});
                     release.Window.ShowActivated=false;release.Window.Opacity=0;release.Window.Show();
-                    var confirmation=ConfirmationDialog.ForPending(window);
+                    var confirmation=ConfirmationDialog.ForPending(window,new Journal(),"",true);
                     const string removalName="Desktop pet 02 (evening)";
                     var removal=ConfirmationDialog.ForRemoval(window,removalName);
                     removal.Window.ShowActivated=false;removal.Window.Opacity=0;removal.Window.Show();

@@ -5,7 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace Tappo {
-    internal sealed class ReleaseNote { public string version,body,bodyEn; }
+    internal sealed class ReleaseNote { public string version,body,bodyEn,date; }
     internal sealed class ReleaseNotesRead { public string version; }
     internal sealed class ReleaseNotesUpgrade { public string from,to; public long completed; }
     internal sealed class ReleaseNotes : IDisposable {

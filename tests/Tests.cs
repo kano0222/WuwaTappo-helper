@@ -1051,7 +1051,7 @@ namespace Tappo {
                     "offline reset button is not visible and clickable");
                 bool accepted=false;
                 var confirm=panel.Window.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>{
-                    var dialog=panel.Window.OwnedWindows.Cast<Window>().FirstOrDefault(window=>window.Title=="上次操作核对好了吗？");
+                    var dialog=panel.Window.OwnedWindows.Cast<Window>().FirstOrDefault(window=>window.Title=="确认操作结果");
                     if(dialog==null)return;
                     var primary=dialog.FindName("PrimaryButton") as Button;
                     if(primary==null){dialog.Close();return;}
@@ -1075,9 +1075,14 @@ namespace Tappo {
                 store.Write("pending.json",new Journal {id="synthesis",action=new Plan {kind=SynthesisPlan.Upgrade}});
                 panel.Refresh();
                 Check(reset.IsEnabled&&panel.E<TextBlock>("PendingConsequence").Visibility==Visibility.Visible,"repaired journal remained blocked");
-                var synthesisDialog=ConfirmationDialog.ForPending(panel.Window,true);
+                var synthesisDialog=ConfirmationDialog.ForPending(panel.Window,new Journal {action=new Plan {kind=SynthesisPlan.Upgrade}},"桌宠 2",true);
                 Check(((TextBlock)synthesisDialog.Window.FindName("Message")).Text.Contains("关闭自动升阶合成"),"missing synthesis reset warning");
                 synthesisDialog.Window.Close();
+                var legacy=ConfirmationDialog.ForPending(panel.Window,new Journal {action=new Plan {kind="same-tier-synthesis"}},"桌宠 2",true);
+                var legacyMessage=((TextBlock)legacy.Window.FindName("Message")).Text;
+                Check(legacyMessage.Contains("桌宠 2 · 平阶合成")&&legacyMessage.Contains("后台已停止")&&legacyMessage.Contains("关闭自动升阶合成"),
+                    "legacy synthesis confirmation lost action or consequences");
+                legacy.Window.Close();
             }
             store=Store();File.WriteAllText(store.FilePath("pending.json"),"{}");
             using(var panel=new Panel(store)) {

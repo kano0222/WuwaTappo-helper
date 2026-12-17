@@ -668,3 +668,21 @@ GitHub 暂时限流，{0} 后重试	GitHub temporarily rate-limited requests. Re
 用户取消了系统权限确认。	The Windows permission prompt was cancelled.
 拒绝访问。	Access denied.
 拒绝访问	Access denied.
+上次记录	Last record
+等待桌宠启动	Waiting for the desktop pet to start
+{0} · 重试 {1} 次	{0} · Retry count: {1}
+确认领取结果	Confirm claim result
+确认合成结果	Confirm synthesis result
+确认补充结果	Confirm refill result
+确认操作结果	Confirm action result
+上次操作	Last action
+宝箱领取	Chest claim
+后台已停止，如需继续请手动启动。	The worker is stopped. Start it manually to continue.
+{0}结果待确认	{0} · Check result
+请检查桌宠中的奖励是否到账。	Check your desktop pet rewards.
+领取记录不完整，请核对奖励是否到账。	Incomplete record. Check rewards.
+请检查桌宠中的可用次数。	Check available clicks in the desktop pet.
+请查看上次合成后桌宠中的物品变化。	Check the items after synthesis in the desktop pet.
+若仍无法核实合成结果，确认后会归档记录并关闭自动升阶合成。不会重复合成。	If still unverified, confirming archives the record and disables automatic Enhance Synthesis. Synthesis will not be repeated.
+公开测试版	Public beta
+{0} · 至少重试 {1} 次	{0} · At least {1} retries
