@@ -109,10 +109,13 @@ namespace Tappo {
                 Check(timing.result=="server-total-behind"&&timing.decisionAt==1400L&&timing.snapshotAt==1350L&&timing.queryAt==null&&
                     timing.queryBehind==true&&timing.reportEvidenceUsable==false&&timing.timing.firstNativeSuccessAt==1200L&&
                     timing.timing.listenerAt==1300L&&timing.timing.evidenceLostReason==null,"startup timing lost event order, decision, or sanitization");
+                store.Log("claim-review",new {stage="verify",waitReason="reward-verify",outcome="verification-timeout",
+                    evidence=new {attempts=5,assetId=123,quantityBefore=1,quantityAfter=1,accountKey="PRIVATE-ACCOUNT"}});
                 session.Tick();
                 var bundle=Path.Combine(store.Root,"stages.zip");session.Export(bundle);
                 var text=Bundle(bundle);
                 Check(text.Contains("operation-waiting")&&text.Contains("read-server")&&text.Contains("70006")&&text.Contains("503"),"ZIP cannot identify stage/business error category");
+                Check(text.Contains("verification-timeout")&&text.Contains("\"quantityAfter\":1"),"review evidence missing from ZIP");
                 Check(text.Contains("consumption.cooldown.cumulative"),"ZIP omitted the claim wait conditions");
                 Check(text.Contains("claim-startup-timing")&&text.Contains("firstNativeSuccessAt"),"ZIP omitted startup timing");
                 Check(!text.Contains("PRIVATE-SECRET")&&!text.Contains("PRIVATE-ACCOUNT")&&!text.Contains(store.Root)&&!text.Contains("C:\\\\Users"),"export leaked a credential, account or personal path");

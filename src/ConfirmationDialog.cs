@@ -78,6 +78,7 @@ namespace Tappo {
                 var time=PendingTime(journal);
                 var context=(string.IsNullOrEmpty(instance)?"":instance+" · ")+PendingSubject(journal)+(time==""?"":" · "+time);
                 var effect=synthesis?"若仍无法核实合成结果，确认后会归档记录并关闭自动升阶合成。不会重复合成。":
+                    claim&&journal.review!=null&&journal.review.held?"确认后会保留原记录，不会重复领取。未核实的奖励不计入统计。":
                     claim?"确认后会保留原记录，不会重复领取。":kind=="boost"?"确认后会保留原记录，不会重复补充。":"确认后会保留原记录，不会重发上次操作。";
                 return context+"\n"+UiText.Get(effect)+(stopped?"\n"+UiText.Get("后台已停止，如需继续请手动启动。"):"");
             });

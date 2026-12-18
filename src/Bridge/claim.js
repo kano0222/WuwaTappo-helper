@@ -31,7 +31,26 @@
   if(__RECOVER__&&matches){
     if(!tx.busy&&tx.sent&&!tx.reward&&tx.rejection===null)return missing();
     const observed=answer(tx);
-    if(tx.sent&&!tx.busy&&Date.now()>=(tx.nextRetryAt??0)&&!['confirmed','rejected','skipped'].includes(tx.result?.outcome)){tx.result=null;tx.start();}
+    if(!tx.sent||tx.busy||Date.now()<(tx.nextRetryAt??0)||['confirmed','rejected','skipped'].includes(observed.outcome))return observed;
+    // A surviving page may still run the previous helper's tx.start closure.
+    // Classify only completed, receipt-backed observations using fields shared by both versions.
+    const failed=observed.outcome==='unknown'&&!tx.error&&tx.receipt&&tx.reward&&tx.observedServer&&
+      (tx.stage==='verify'||(tx.stage==='reward-verify'&&tx.waitReason==='reward'&&
+        tx.reward.quantityAfter<=tx.reward.quantityBefore));
+    if(failed)observed.verificationFailed=true;
+    const finalCheck=failed&&saved?.reviewDue;
+    tx.result=null;
+    // The cached result can predate this poll by a full retry interval. Only stop
+    // on a failed check started after the deadline, never on the cached result.
+    if(finalCheck&&tx.task&&tx.reviewTask===tx.task){
+      tx.reviewTask=null;
+      return {...observed,verificationStopped:true};
+    }
+    tx.start();
+    if(finalCheck){
+      tx.reviewTask=tx.task;
+      return answer(tx);
+    }
     return observed;
   }
   if(__RECOVER__&&(!saved?.reward||!(saved.clickNum>=baseline.total)||!(saved.receivedAt>0)||tx?.busy))return missing();

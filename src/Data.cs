@@ -46,6 +46,7 @@ namespace Tappo {
         public ServerState observedServer;
         public long? serverObservedAt, receiptCooldown, clickNum, reportedClickTotal, claimReceivedAt;
         public long? bagSatisfiedAt, accountSatisfiedAt;
+        public bool verificationFailed, verificationStopped;
         public RewardReceipt reward; public bool rewardVerified,uiRefreshRequested;
         public string nativeCooldownProbe;
         public ClickReportTiming clickReportTiming;
@@ -144,6 +145,7 @@ namespace Tappo {
         public Dictionary<string,PairResult> recovered;
         public int retryAfterMs, requiredRetryAfterMs, httpStatus;
         public PairVerificationTiming timing;
+        public long? leftQuantity, rightQuantity;
     }
     internal sealed class PairVerificationTiming {
         public long? queryStartedAt, requestStartedAt, queryFinishedAt, leftWrittenAt, rightWrittenAt, bagStartedAt, bagFinishedAt;
@@ -152,7 +154,17 @@ namespace Tappo {
         public bool? awaitingDebit, awaitingTotal, leftEligible, rightEligible;
         public string errorType;
     }
+    internal sealed class ClaimReview {
+        public long startedAt;
+        public int attempts;
+        public string firstStage;
+        public long? firstQuantity, secondQuantity;
+        public bool held,manuallyPaused;
+        // Include the observation about to be delivered. Never count polling or transport errors.
+        internal bool Due(long now) {return attempts>=2&&now-startedAt>=300000;}
+    }
     internal sealed class Journal {
+        public ClaimReview review;
         public string id, at;
         public Plan action;
         public Snapshot before;

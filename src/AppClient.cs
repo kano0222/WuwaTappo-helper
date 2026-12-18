@@ -325,6 +325,7 @@ namespace Tappo {
             return Script("claim",journal.before).Replace("__SIDE__",Json.Encode(journal.action.side))
                 .Replace("__CLAIM_SERVER__",Json.Encode(journal.server))
                 .Replace("__CLAIM_RECOVERY__",Json.Encode(recover?new {reward=journal.singleReward, journal.clickNum,
+                    reviewDue=journal.review!=null&&journal.review.Due(RuntimeStore.Now),
                     receivedAt=journal.claimReceipt==null?(long?)null:journal.claimReceipt.receivedAt,cooldown=journal.receiptCooldown}:null))
                 .Replace("__RECOVER__",recover?"true":"false");
         }

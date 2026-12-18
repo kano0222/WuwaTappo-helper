@@ -1074,14 +1074,18 @@
                   <TextBlock x:Name="PendingConsequence" TextWrapping="Wrap" LineHeight="16" LineStackingStrategy="BlockLineHeight"
                              Style="{StaticResource SecondaryText}" Margin="0,4,0,0"/>
                 </StackPanel>
-                <Button x:Name="ResetPendingButton" Style="{StaticResource PrimaryAction}" Height="32" Padding="13,0" Margin="0,12,0,0"
-                        HorizontalAlignment="Left" Visibility="Collapsed" ToolTip="确认" AutomationProperties.Name="确认">
-                  <StackPanel Orientation="Horizontal">
-                    <Path Data="M1,5 L4,8 L10,2" Stretch="Uniform" Width="11" Height="9" StrokeThickness="1.5"
-                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,6,0"/>
-                    <TextBlock Text="确认" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                  </StackPanel>
-                </Button>
+                <WrapPanel>
+                  <Button x:Name="RecheckButton" Style="{StaticResource ButtonBase}" Content="重新核对" Height="32" Padding="10,0" Margin="0,12,8,0"
+                          IsEnabled="{Binding IsEnabled, ElementName=ResetPendingButton}" Visibility="Collapsed"/>
+                  <Button x:Name="ResetPendingButton" Style="{StaticResource PrimaryAction}" Height="32" Padding="13,0" Margin="0,12,0,0"
+                          HorizontalAlignment="Left" Visibility="Collapsed" ToolTip="确认" AutomationProperties.Name="确认">
+                    <StackPanel Orientation="Horizontal">
+                      <Path Data="M1,5 L4,8 L10,2" Stretch="Uniform" Width="11" Height="9" StrokeThickness="1.5"
+                            Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,6,0"/>
+                      <TextBlock Text="确认" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                    </StackPanel>
+                  </Button>
+                </WrapPanel>
               </StackPanel>
             </app:FrostedBorder>
                   <Border x:Name="FullChestHost" Grid.Row="2" MinHeight="169">
@@ -1842,9 +1846,13 @@
                 <TextBlock x:Name="MiniPendingConsequence" Visibility="{Binding Visibility, ElementName=PendingConsequence}" Text="{Binding Text, ElementName=PendingConsequence}" TextWrapping="Wrap"
                            Style="{StaticResource SecondaryText}" Margin="0,2,0,0"/>
               </StackPanel>
-              <Button x:Name="MiniResetPendingButton" Style="{StaticResource PrimaryAction}" Content="确认" Height="30" Padding="10,0" Margin="0,7,0,0"
-                      HorizontalAlignment="Left" IsEnabled="{Binding IsEnabled, ElementName=ResetPendingButton}"
-                      Visibility="Collapsed"/>
+              <WrapPanel>
+                <Button x:Name="MiniRecheckButton" Style="{StaticResource ButtonBase}" Content="重新核对" Height="30" Padding="10,0" Margin="0,7,8,0"
+                        IsEnabled="{Binding IsEnabled, ElementName=ResetPendingButton}" Visibility="{Binding Visibility, ElementName=RecheckButton}"/>
+                <Button x:Name="MiniResetPendingButton" Style="{StaticResource PrimaryAction}" Content="确认" Height="30" Padding="10,0" Margin="0,7,0,0"
+                        HorizontalAlignment="Left" IsEnabled="{Binding IsEnabled, ElementName=ResetPendingButton}"
+                        Visibility="Collapsed"/>
+              </WrapPanel>
             </StackPanel>
           </app:FrostedBorder>
           <app:FrostedBorder x:Name="MiniStatsCard" Style="{StaticResource Card}" Padding="11,8" Margin="0,0,0,8">

@@ -299,6 +299,10 @@ Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 请在桌宠中登录	Sign in from the desktop pet
 上次操作尚未确认，请在桌宠中核对结果。	Last action unconfirmed. Check the result in the desktop pet.
 上次领取结果尚未确认，请检查桌宠中的奖励是否到账。	Claim unconfirmed. Check for rewards in the desktop pet.
+重新核对	Recheck
+长时间未能确认宝箱领取结果。	Chest verification timed out.
+核对超时，请检查桌宠中的奖励是否到账。	Verification timed out. Check the reward in the pet app.
+确认后会保留原记录，不会重复领取。未核实的奖励不计入统计。	The record will be kept without repeating the claim. Unverified rewards will not count toward totals.
 确认后会保留原记录，不会重复领取。	Confirming keeps the record without repeating the claim.
 上次补充结果尚未确认，请检查桌宠中的可用次数。	Refill unconfirmed. Check available clicks in the desktop pet.
 确认后会保留原记录，不会重复补充。	Confirming keeps the record without repeating the refill.

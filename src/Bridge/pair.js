@@ -147,7 +147,8 @@
       try{bag=await finalClaimBag(evidence,readBag,qualifies,bagAttempt,server.observedAt);}
       finally{timing.bagFinishedAt=Date.now();}
       if(!qualifies(bag))
-        return answer('pending',stage,{server,state:synced});
+        return answer('pending',stage,{server,state:synced,leftQuantity:bag.quantities[selected[0].assetId]??0,
+          rightQuantity:selected.length===2?(bag.quantities[selected[1].assetId]??0):null});
       let final=snapshot();
       const reconcile={};
       if(!context()||!spendClear()||final.consumed!==server.consumed)return answer('unknown','local-sync',{server});

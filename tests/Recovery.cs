@@ -15,9 +15,108 @@ namespace Tappo {
             if(journal.action.side=="left")after.left=900000;else after.right=900000;
             after.confirmedServer=Server(after);client.State=Tests.Copy(after);return after;
         }
+        static async Task ReviewTimeout(string root,bool pair) {
+            var store=new RuntimeStore(Path.Combine(root,pair?"pair-review":"single-review"));
+            var client=new FakeClient();
+            long now=100000;
+            var journal=store.Begin(new Plan {kind=pair?"claim-pair":"claim",side="left"},Tests.Copy(client.State),Server(client.State));
+            journal.clickNum=4000;
+            journal.singleReward=new RewardReceipt {assetId=123,quantityBefore=1};
+            if(pair) {
+                journal.bagBefore=new System.Collections.Generic.Dictionary<string,long>{{"123",1}};
+                journal.left=new PairSlot {id=journal.id,outcome="success",assetId=123,cost=1000,clickNum=4000,sentAt=1,receivedAt=2};
+                journal.right=new PairSlot {id="right",outcome="success",assetId=123,cost=1000,clickNum=4000,sentAt=3,receivedAt=4};
+            }
+            store.Write("pending.json",journal);
+            int calls=0,loops=0;
+            if(pair)client.PairResult=(j,command)=>{
+                calls++;
+                return new PairResult {operationId=j.id,accountKey=j.before.accountKey,server=Server(j.before),
+                    outcome="pending",stage=command=="observe"?"reward-verify":"unexpected",leftQuantity=2,rightQuantity=2};
+            };
+            else client.RecoveryResult=j=>{
+                calls++;
+                var conflict=calls>=5;
+                return new Snapshot {operationId=j.id,accountKey=j.before.accountKey,observedServer=Server(j.before),
+                    claimReceivedAt=90000,reward=new RewardReceipt {assetId=123,quantityBefore=1,quantityAfter=1},
+                    outcome=calls==2?"pending":"unknown",failureStage=conflict?"verify":"reward-verify",
+                    httpStatus=calls==3?429:0,verificationFailed=calls!=2,verificationStopped=j.review!=null&&j.review.Due(now)};
+            };
+            Worker worker=null;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                now+=pair?75000:150000;
+                if(++loops==1)store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="pause",action="pause"});
+                if(loops==7)worker.RequestDisconnect();
+                return Task.FromResult(0);
+            },()=>now);
+            await worker.Run();
+            var held=store.Read<Journal>("pending.json");
+            Check(held.review!=null&&held.review.held&&held.review.attempts==(pair?5:3)&&calls==5,"review counted a wait, retried a hold or reset on stage change");
+            var events=File.ReadAllLines(store.FilePath("events.jsonl")).Where(line=>line.Contains("claim-review")).ToArray();
+            Check(events.Length==1&&events[0].Contains("quantityAfter")&&events[0].Contains("reward-verify"),"missing or repeated review evidence");
+            loops=0;
+            client.RecoveryResult=j=>{
+                calls++;
+                return new Snapshot {operationId=j.id,accountKey=j.before.accountKey,outcome="pending",
+                    failureStage="verify",waitReason="cumulative",observedServer=Server(j.before)};
+            };
+            bool restored=false,paused=false;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                now+=ms;
+                loops++;
+                if(loops==1)restored=worker.Status.manuallyPaused&&worker.Status.recoveryStage=="verification-timeout"&&!worker.Status.recovering;
+                if(loops<=3)store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="cmd"+loops,
+                    action=loops==1?"pause":pair?"reset":"recheck",pendingHash=loops==2?"stale":store.PendingHash()});
+                if(loops==4) {paused=worker.Status.manuallyPaused;worker.RequestDisconnect();}
+                return Task.FromResult(0);
+            },()=>now);
+            await worker.Run();
+            if(!pair) {
+                Check(store.Exists("pending.json")&&calls==6&&paused,"recheck did not wait for the original claim");
+                // Restart before the recheck completes. Let the scheduler run after confirmation.
+                client.RecoveryResult=j=>{calls++;return Confirm(client,j);};
+                loops=0;
+                worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                    now+=ms;
+                    if(++loops>=3)worker.RequestDisconnect();
+                    return Task.FromResult(0);
+                },()=>now);
+                await worker.Run();
+                Check(worker.Status.manuallyPaused&&client.Boosts==0&&client.Claims==0,
+                    "restart during recheck lost manual stop or resumed automation");
+            }
+            Check(restored&&paused&&!store.Exists("pending.json")&&calls==(pair?5:7)&&client.Claims==0&&client.Boosts==0,
+                "restart, stale command, manual pause or review replayed a claim");
+            Check(new ClaimHistory(store,null).Total==(pair?0:1),"review counted an archive or lost a verified claim");
+        }
+        static async Task LateSync(string root) {
+            var store=new RuntimeStore(Path.Combine(root,"delayed-sync"));
+            var client=new FakeClient();
+            var journal=store.Begin(new Plan {kind="claim",side="left"},Tests.Copy(client.State),Server(client.State));
+            journal.review=new ClaimReview {startedAt=1,firstStage="reward-verify",attempts=3};
+            store.Write("pending.json",journal);
+            client.RecoveryResult=j=>client.Recoveries==4?Confirm(client,j):new Snapshot {
+                operationId=j.id,accountKey=j.before.accountKey,outcome="pending",failureStage="verify",
+                observedServer=Server(j.before),waitReason="cumulative",claimReceivedAt=99900,
+                reward=new RewardReceipt {assetId=123,quantityAfter=1},clickNum=4000};
+            Worker worker=null;
+            long now=400000;
+            int loops=0;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                now+=ms;
+                if(++loops>=6||!store.Exists("pending.json"))worker.RequestDisconnect();
+                return Task.FromResult(0);
+            },()=>now);
+            await worker.Run();
+            Check(client.Recoveries==4&&client.Claims==0&&!store.Exists("pending.json")&&new ClaimHistory(store,null).Total==1,
+                "an expired review window interrupted normal cumulative sync");
+        }
         public static async Task<int> Run() {
             checks=0;var root=Path.Combine(Path.GetTempPath(),"tappo-recovery-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
             try {
+                await LateSync(root);
+                await ReviewTimeout(root,false);
+                await ReviewTimeout(root,true);
                 foreach(var scenario in new[]{"query","post-query","save","disconnect","manual-pause","account","slot","wrong-id","receipt-lost","restart","startup-disconnect"}) {
                     var store=new RuntimeStore(Path.Combine(root,scenario));var old=new FakeClient();var fresh=new FakeClient();long now=100000;int loops=0,reconnections=0;
                     old.State.left=4000;old.State.time=7000;old.State.appVersion="1.0.2";fresh.State=Tests.Copy(old.State);
@@ -90,18 +189,30 @@ namespace Tappo {
                     Worker worker=null;
                     long now=100000;
                     int loops=0;
+                    bool actionable=false;
                     worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
                         now+=ms;
                         loops++;
+                        if(loops==1) {
+                            var held=store.Read<Status>("status.json");
+                            held.at=DateTimeOffset.UtcNow.AddMinutes(-1).ToString("o");
+                            store.Write("status.json",held);
+                        }
                         if(loops==1&&manuallyPaused)
                             store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="pause",action="pause"});
-                        if(loops==4)
+                        if(loops==4) {
+                            var held=store.Read<Status>("status.json");
+                            actionable=(DateTimeOffset.UtcNow-DateTimeOffset.Parse(held.at)).TotalSeconds<45&&
+                                held.paused&&held.manuallyPaused==manuallyPaused&&!held.recovering&&held.fault!=null&&
+                                held.recoveryStage=="receipt-missing";
                             store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="archive",
                                 action="reset",pendingHash=store.PendingHash()});
+                        }
                         if(loops>=7||client.Boosts>0||client.Claims>0)worker.RequestDisconnect();
                         return Task.FromResult(0);
                     },()=>now);
                     await worker.Run();
+                    Check(actionable,"held claim lost its actionable status before confirmation");
                     var expectedClaims=nextAction=="claim"?1:0;
                     Check(client.Recoveries==1&&client.Claims==expectedClaims&&new ClaimHistory(store,null).Total==expectedClaims,
                         "archive of unknown claim polled, resent, or created a ledger entry");

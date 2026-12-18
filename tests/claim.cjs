@@ -182,7 +182,56 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
   {
     const f=fixture('bag-unchanged');await f.evaluate();const result=await f.settle();assert.equal(result.outcome,'unknown');
     f.advance(70000);await f.evaluate(true);await drain();const unverified=await f.evaluate(true);
-    assert.equal(unverified.outcome,'unknown');assert.equal(unverified.failureStage,'reward-verify');assert.equal(unverified.waitReason,'reward');assert.equal(f.stats().calls,1);assert.equal(f.stats().emits,0);checks++;
+    assert.equal(unverified.outcome,'unknown');assert.equal(unverified.failureStage,'reward-verify');assert.equal(unverified.waitReason,'reward');
+    await drain();
+    const before=f.stats(),checking=await f.evaluate(true,'op-1',{reviewDue:true});
+    assert.equal(checking.outcome,'pending');
+    await drain();
+    const held=await f.evaluate(true,'op-1',{reviewDue:true});
+    await drain();
+    assert.equal(held.verificationFailed,true);assert.equal(held.verificationStopped,true);
+    assert.equal(f.stats().reads,before.reads+1);assert.equal(f.stats().bagReads,before.bagReads+1);
+    await f.evaluate(true);await drain();assert.equal(f.stats().reads,before.reads+2);
+    assert.equal(f.stats().calls,1);assert.equal(f.stats().emits,0);checks++;
+  }
+  {
+    const f=fixture('bag-unchanged');await f.evaluate();await f.settle();await drain();
+    f.advance(60000);
+    let deliver,requests=0;
+    f.context.api.bag=()=>new Promise(resolve=>{requests++;deliver=resolve;});
+    const due=()=>f.evaluate(true,'op-1',{reviewDue:true});
+    assert.equal((await due()).outcome,'pending');await drain();
+    assert.equal((await due()).outcome,'pending');
+    deliver({code:0,data:[{asset_id:123,quantity:6}]});await drain();
+    const late=await due();
+    assert.equal(late.outcome,'confirmed');assert.equal(late.reward.quantityAfter,6);
+    assert.equal(requests,1);assert.equal(f.stats().calls,1);assert.equal(f.stats().emits,1);checks++;
+  }
+  {
+    const f=fixture('bag-unchanged');await f.evaluate();await f.settle();await drain();
+    f.advance(60000);
+    f.context.api.bag=async()=>{throw Object.assign(Error('rate limited'),{status:429,retryAfterMs:60000});};
+    const due=()=>f.evaluate(true,'op-1',{reviewDue:true});
+    assert.equal((await due()).outcome,'pending');await drain();
+    const limited=await due(),reads=f.stats().reads;
+    assert.equal(limited.httpStatus,429);assert.equal(limited.verificationStopped,undefined);
+    f.advance(30000);await due();await drain();
+    assert.equal(f.stats().reads,reads);assert.equal(f.stats().calls,1);checks++;
+  }
+  for(const kind of ['bag-unchanged','other']){
+    const f=fixture(kind);await f.evaluate();await f.settle();await drain();
+    // A surviving pre-upgrade page never sets verificationFailed on tx.result.
+    const tx=f.context.__TAPPO_HELPER_TX__;
+    const strip=()=>{if(tx.result)delete tx.result.verificationFailed;};
+    strip();
+    const start=tx.start;
+    tx.start=()=>{start();tx.task.then(strip);};
+    const old=await f.evaluate(true);
+    assert.equal(old.verificationFailed,true);await drain();
+    assert.equal((await f.evaluate(true,'op-1',{reviewDue:true})).outcome,'pending');await drain();
+    const held=await f.evaluate(true,'op-1',{reviewDue:true});await drain();
+    assert.equal(held.verificationStopped,true);assert.equal(held.verificationFailed,true);
+    assert.equal(tx.busy,false);assert.equal(f.stats().calls,1);checks++;
   }
   for(const [kind,wait] of [['cooldown-first','consumption'],['bag-delayed','reward']]){
     const f=fixture(kind);await f.evaluate();await drain();

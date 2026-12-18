@@ -130,7 +130,19 @@ namespace Tappo {
                     Check(command==null&&!panel.E<Button>("StartButton").IsEnabled,"single button bypassed pending confirmation");
                     status.fault=Worker.PendingMessage(store.Read<Journal>("pending.json"));panel.Refresh();
                     Check(panel.E<Button>("ResetPendingButton").Visibility==Visibility.Visible&&panel.E<Button>("ResetPendingButton").IsEnabled,"blocked verification lacks a manual confirmation entry");
+                    store.Write("pending.json",new Journal {action=new Plan {kind="claim",side="left"},review=new ClaimReview {held=true}});
+                    status.recoveryStage="verification-timeout";status.fault="长时间未能确认宝箱领取结果。";
+                    panel.Refresh();panel.Window.UpdateLayout();
+                    foreach(var name in new[]{"RecheckButton","MiniRecheckButton"}) {
+                        var recheck=panel.E<Button>(name);
+                        Check(recheck.Visibility==Visibility.Visible&&recheck.IsEnabled&&panel.E<TextBlock>("PendingInstruction").Text.Contains("核对超时"),"manual review unavailable");
+                        command=null;recheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Check(command=="recheck","wrong review command");
+                    }
                     status.recovering=true;panel.Refresh();
+                    Check(panel.E<Button>("RecheckButton").Visibility==Visibility.Collapsed,"automatic verification permits recheck");
+                    store.Write("pending.json",new {historical=true});status.recoveryStage=null;
+                    status.fault=Worker.PendingMessage(store.Read<Journal>("pending.json"));panel.Refresh();
                     Check(panel.E<TextBlock>("StatusLabel").Text=="检查中"&&
                         panel.E<Button>("ResetPendingButton").Visibility==Visibility.Collapsed&&
                         panel.E<Button>("MiniResetPendingButton").Visibility==Visibility.Collapsed&&
@@ -919,6 +931,16 @@ namespace Tappo {
                 int prompts=0;panel.ConfirmReset=()=>{prompts++;return true;};
                 confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(command=="reset"&&prompts==1&&store.Exists("pending.json"),"mini confirmation bypasses the existing confirmation path");
+                store.Write("pending.json",new Journal {action=new Plan {kind="claim-pair"},review=new ClaimReview {held=true}});
+                status.recoveryStage="verification-timeout";status.fault="长时间未能确认宝箱领取结果。";
+                RenderMini(panel,output,"verification-timeout");
+                var recheck=panel.E<Button>("MiniRecheckButton");
+                Check(recheck.IsVisible&&recheck.IsEnabled&&confirm.IsVisible&&
+                    recheck.TranslatePoint(new Point(0,recheck.ActualHeight),viewport).Y<=viewport.ViewportHeight&&
+                    confirm.TranslatePoint(new Point(confirm.ActualWidth,confirm.ActualHeight),viewport).X<=viewport.ViewportWidth,
+                    "mini review actions are clipped");
+                recheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(command=="recheck"&&prompts==1,"rechecking a pair opened the archive dialog");
                 store.ClearPending();
 
                 window.Hide();

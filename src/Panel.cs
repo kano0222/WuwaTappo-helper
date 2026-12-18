@@ -317,6 +317,12 @@ namespace Tappo {
                 E<Button>(name).Click+=async(s,e)=>{if(E<Button>("StartButton").IsEnabled) {if(runAction=="choose")await ChooseProgram();else await UserAction(runAction);}};
             foreach(var name in new[]{"ResetPendingButton","MiniResetPendingButton"})
                 E<Button>(name).Click+=async(s,e)=>await ResetPending();
+            foreach(var name in new[]{"RecheckButton","MiniRecheckButton"})
+                E<Button>(name).Click+=async(s,e)=>{
+                    if(Busy)return;
+                    try {await Act("recheck",store.PendingHash());}
+                    catch(Exception error) {SetNotice(error.Message);}
+                };
             E<Button>("BrowseAppButton").Click+=async(s,e)=>await ChooseProgram();
             E<Button>("AddInstanceButton").Click+=async(s,e)=>await ChooseProgram(additional:true);
             foreach(var name in new[]{"RemoveFirstInstance","RemoveSecondInstance"})
@@ -682,6 +688,7 @@ namespace Tappo {
             E<Button>("BrowseAppButton").IsEnabled=true;
             runAction="choose";E<Button>("StartButton").Content=UiText.Get("选择程序");E<Button>("StartButton").Tag=runAction;E<Button>("StartButton").IsEnabled=!startingInstances;
             E<Button>("ResetPendingButton").Visibility=Visibility.Collapsed;
+            E<Button>("RecheckButton").Visibility=Visibility.Collapsed;
             E<Border>("StatusPill").Background=theme.Brush("#EAE7E1");
             E<Border>("LeftFill").Width=E<Border>("RightFill").Width=0;
             E<ItemsControl>("LogEntries").ItemsSource=null;
@@ -2118,7 +2125,7 @@ namespace Tappo {
                         displayedResumeStage=status.message;
                         Refresh();
                     }
-                    if(action=="reset"&&status.resetCommandId==commandId) {
+                    if((action=="reset"||action=="recheck")&&status.resetCommandId==commandId) {
                         if(status.resetError!=null) throw new InvalidOperationException(status.resetError);
                         return;
                     }
@@ -2245,7 +2252,10 @@ namespace Tappo {
                 var pendingNotice=canConfirm&&s!=null&&s.fault!=null&&s.fault==Worker.PendingMessage(journal);
                 var missingProof=journal!=null&&journal.action!=null&&(journal.action.kind=="claim"||journal.action.kind=="claim-pair")&&
                     s!=null&&s.fault=="缺少原始领取证据。请核对桌宠结果，再确认并继续。";
-                pendingNotice|=missingProof;
+                var timedOut=journal!=null&&journal.review!=null&&journal.review.held;
+                E<Button>("RecheckButton").Visibility=timedOut&&alive&&s.recoveryStage=="verification-timeout"?
+                    Visibility.Visible:Visibility.Collapsed;
+                pendingNotice|=missingProof||timedOut&&s!=null&&s.fault=="长时间未能确认宝箱领取结果。";
                 if(canConfirm)ShowPendingGuidance(journal,missingProof,!alive&&!unknown&&s!=null&&!s.running);
                 var pathUnavailable=runtime.pathUnavailable;
                 if(noticeActionFailure&&unconfirmedCommand==null&&!history&&s!=null&&s.at!=noticeStatusAt&&!pending&&s.fault==null&&!s.readRetryAt.HasValue&&!s.paused)SetNotice(null);
@@ -2397,7 +2407,7 @@ namespace Tappo {
             var instruction="上次操作尚未确认，请在桌宠中核对结果。";
             var consequence="确认后会保留原记录，不会重发上次操作。";
             if(kind=="claim"||kind=="claim-pair") {
-                instruction=missingProof?"领取记录不完整，请核对奖励是否到账。":"请检查桌宠中的奖励是否到账。";
+                instruction=journal.review!=null&&journal.review.held?"核对超时，请检查桌宠中的奖励是否到账。":missingProof?"领取记录不完整，请核对奖励是否到账。":"请检查桌宠中的奖励是否到账。";
                 consequence="确认后会保留原记录，不会重复领取。";
             } else if(kind=="boost") {
                 instruction="请检查桌宠中的可用次数。";

@@ -1,5 +1,29 @@
 # 更新日志
 
+## [0.3.6-beta.5] - 2026-12-18
+
+### 测试版 · 宝箱领取核对
+
+- 修复单箱或双箱领取后，奖励数量或账号状态持续不符时一直显示「检查中」的问题。首次异常核验满 5 分钟且至少 3 次核验异常后，助手会提示「需处理」。单箱转人工前会再查一次，避免漏掉刚到账的奖励。
+- 在完整面板或 Mini 中点「重新核对」，可继续查询原操作，不会再次领取。也可以在桌宠中核实后点「确认」归档。未核实的奖励不计入统计。
+- 修复领取回执缺失时，等待一段时间后无法点击「确认」的问题。手动停止后重新核对，即使中途重启助手，核对完成后也会保持停止。
+- 导出的诊断日志增加核验阶段、重试次数和奖励数量变化，方便排查领取异常。
+
+<!-- en
+### Beta · Chest claim verification
+
+- Fixed single and double chest claims getting stuck on “Verifying” when inventory or account data stays inconsistent. The helper asks for review after at least three failed checks spanning five minutes. For a single chest, it checks once more for a late reward first.
+- Use “Recheck” in the full panel or Mini to verify the original claim without sending it again. You can also check the reward in the pet app and select “Confirm” to archive the record. Unverified rewards do not count toward totals.
+- Fixed “Confirm” becoming unavailable while waiting for a missing receipt. If you manually stopped automation before rechecking, it stays stopped even if you restart the helper during verification.
+- Exported diagnostics now include verification stages, retry counts, and changes in reward quantities.
+-->
+
+<!-- release-only -->
+### 安装测试版
+
+退出助手及其后台，再将 Windows x64 ZIP 解压到原助手目录并覆盖同名文件。保留 `config.local.json` 和整个 `runtime/` 目录。若仍有待核对的领取，请保留 `pending.json`，使用原账号启动后台继续核对。正式版用户不会自动更新到此测试版。
+<!-- /release-only -->
+
 ## [0.3.6-beta.4] - 2026-12-17
 
 ### 测试版 · 运行总览与操作核对

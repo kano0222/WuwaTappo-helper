@@ -189,6 +189,7 @@ namespace Tappo {
                 var after=ev.ContainsKey("after")?Json.Convert<Snapshot>(ev["after"]):null;
                 text=after!=null&&after.boostOverwritten?"本次补数被旧上报覆盖，按最新计数继续":"已补充 "+ev["delta"]+" 次";
             }
+            else if(name=="claim-review") {error=true;text="长时间未能确认宝箱领取结果。";}
             else if(name=="manual-paused")text="手动停止运行";
             else if(name=="manual-resumed")text="手动恢复运行";
             else if(name=="paused-on-error") {error=true;text="异常暂停："+(reason??"旧记录未保存具体原因");}
@@ -219,7 +220,7 @@ namespace Tappo {
             if((claim||synthesis)&&long.TryParse(Field(ev,"receivedAt"),out receivedAt)&&receivedAt>0&&receivedAt<=loggedAt.ToUnixTimeMilliseconds())
                 at=DateTimeOffset.FromUnixTimeMilliseconds(receivedAt);
             var resolvedAction=name=="pending-resolved"?Field(ev,"action"):null;
-            var module=resolvedAction=="boost"?"次数补充":SynthesisPlan.IsPendingKind(resolvedAction)||synthesis?"合成":claim||name=="pending-resolved"?"领取核验":
+            var module=resolvedAction=="boost"?"次数补充":SynthesisPlan.IsPendingKind(resolvedAction)||synthesis?"合成":claim||name=="claim-review"||name=="pending-resolved"?"领取核验":
                 name.StartsWith("boost-",StringComparison.Ordinal)?"次数补充":
                 name.StartsWith("read-query-",StringComparison.Ordinal)||name=="connection-restored"?"桌宠连接":"运行控制";
             return new ActivityRecord {at=at,loggedAt=loggedAt,reconnectKind=reconnect,attempt=attempt,retryTitle=retryTitle,retryReason=reason,message=text,Module=module,error=error,operationId=operationId,

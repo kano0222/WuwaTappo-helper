@@ -104,6 +104,7 @@ function fixture(kind,receiptFields={}){
     }
     if(both){
       assert.equal(result.outcome,'pending');assert.equal(result.stage,'reward-verify');
+      assert.equal(result.leftQuantity,2);assert.equal(result.rightQuantity,f.bag[kind==='same-asset'?42:43]??0);
       assert.equal(f.store.userInfo.right_treasure_chest,1802000);
       if(kind==='same-asset')f.bag[42]=3;else f.bag[43]=2;
       result=await f.execute('observe');
