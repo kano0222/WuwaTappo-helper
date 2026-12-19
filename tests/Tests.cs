@@ -44,7 +44,20 @@ namespace Tappo {
         static void Check(bool value,string message) {if(!value) throw new Exception(message);checks++;}
         static void Reject(Action action,string message) {bool rejected=false;try{action();}catch{rejected=true;}Check(rejected,message);}
         static RuntimeStore Store() {return new RuntimeStore(Path.Combine(root,Guid.NewGuid().ToString("N")));}
+        internal static void Stage(string name) {Console.WriteLine("[test] "+name);}
+        static void FailCallback(Exception error) {
+            Console.Error.WriteLine("Unhandled test callback: "+error);
+            Environment.Exit(1);
+        }
         [STAThread] public static int Main(string[] args) {
+            // Configure every fixture entry point before creating controls or pumping messages.
+            System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.CatchException);
+            System.Windows.Forms.Application.ThreadException+=(sender,evt)=>FailCallback(evt.Exception);
+            Dispatcher.CurrentDispatcher.UnhandledException+=(sender,evt)=>FailCallback(evt.Exception);
+            try {return Run(args);}
+            catch(Exception error) {Console.Error.WriteLine(error);return 1;}
+        }
+        static int Run(string[] args) {
             if(args.Length==2&&args[0]=="--update-retry-fixture") {
                 using(var release=EventWaitHandle.OpenExisting(args[1]))return release.WaitOne(15000)?1:2;
             }
@@ -106,30 +119,69 @@ namespace Tappo {
             var suite=args.Length==0?"All":args.Length==2&&args[0]=="--suite"?args[1]:null;
             suite=new[]{"All","Worker","Panel","Platform","ClaimPresentation"}.FirstOrDefault(value=>string.Equals(value,suite,StringComparison.OrdinalIgnoreCase));
             if(suite==null) {Console.Error.WriteLine("Use --suite All|Worker|Panel|Platform|ClaimPresentation");return 1;}
-            // An unattended test runner cannot dismiss the default WinForms exception dialog.
-            System.Windows.Forms.Application.ThreadException+=(sender,evt)=>{
-                Console.Error.WriteLine("Unhandled test callback: "+evt.Exception);
-                Environment.Exit(1);
-            };
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)) {AutoFlush=true});
+            Console.SetError(new StreamWriter(Console.OpenStandardError(),new UTF8Encoding(false)) {AutoFlush=true});
             root=Path.Combine(Path.GetTempPath(),"tappo-native-tests-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
             try {
                 if(suite=="All"||suite=="Worker") {
-                    Policies();Files();checks+=ClaimHistoryChecks.Run();checks+=SynthesisChecks.Run();checks+=DiagnosticEvidenceChecks.Run();Clocks().GetAwaiter().GetResult();Workers().GetAwaiter().GetResult();WakeReplenishment().GetAwaiter().GetResult();BoostObservations().GetAwaiter().GetResult();Resets().GetAwaiter().GetResult();QueryRetries().GetAwaiter().GetResult();Connections().GetAwaiter().GetResult();
-                    ServerChestConfirmation().GetAwaiter().GetResult();WaitForServerClaimBalance().GetAwaiter().GetResult();VersionPreflight().GetAwaiter().GetResult();
-                    StartupChestClock().GetAwaiter().GetResult();PendingChestClock().GetAwaiter().GetResult();
-                    FixedPairWorker().GetAwaiter().GetResult();
-                    PairScheduling().GetAwaiter().GetResult();
-                    checks+=ConnectionChecks.Run().GetAwaiter().GetResult();checks+=RetryChecks.Run().GetAwaiter().GetResult();checks+=ResumeChecks.Run().GetAwaiter().GetResult();checks+=RecoveryChecks.Run().GetAwaiter().GetResult();checks+=CapabilityChecks.Run().GetAwaiter().GetResult();
+                    Stage("Policies");Policies();
+                    Stage("Files");Files();
+                    Stage("ClaimHistoryChecks");checks+=ClaimHistoryChecks.Run();
+                    Stage("SynthesisChecks");checks+=SynthesisChecks.Run();
+                    Stage("DiagnosticEvidenceChecks");checks+=DiagnosticEvidenceChecks.Run();
+                    Stage("Clocks");Clocks().GetAwaiter().GetResult();
+                    Stage("Workers");Workers().GetAwaiter().GetResult();
+                    Stage("WakeReplenishment");WakeReplenishment().GetAwaiter().GetResult();
+                    Stage("BoostObservations");BoostObservations().GetAwaiter().GetResult();
+                    Stage("Resets");Resets().GetAwaiter().GetResult();
+                    Stage("QueryRetries");QueryRetries().GetAwaiter().GetResult();
+                    Stage("Connections");Connections().GetAwaiter().GetResult();
+                    Stage("ServerChestConfirmation");ServerChestConfirmation().GetAwaiter().GetResult();
+                    Stage("WaitForServerClaimBalance");WaitForServerClaimBalance().GetAwaiter().GetResult();
+                    Stage("VersionPreflight");VersionPreflight().GetAwaiter().GetResult();
+                    Stage("StartupChestClock");StartupChestClock().GetAwaiter().GetResult();
+                    Stage("PendingChestClock");PendingChestClock().GetAwaiter().GetResult();
+                    Stage("FixedPairWorker");FixedPairWorker().GetAwaiter().GetResult();
+                    Stage("PairScheduling");PairScheduling().GetAwaiter().GetResult();
+                    Stage("ConnectionChecks");checks+=ConnectionChecks.Run().GetAwaiter().GetResult();
+                    Stage("RetryChecks");checks+=RetryChecks.Run().GetAwaiter().GetResult();
+                    Stage("ResumeChecks");checks+=ResumeChecks.Run().GetAwaiter().GetResult();
+                    Stage("RecoveryChecks");checks+=RecoveryChecks.Run().GetAwaiter().GetResult();
+                    Stage("CapabilityChecks");checks+=CapabilityChecks.Run().GetAwaiter().GetResult();
                 }
-                if(suite=="All"||suite=="Panel") {ResetPanels();Layouts();ClaimActivities();CloseBehavior();Lifecycle();checks+=ConnectionChecks.Panels();UpdatePanels();StartupPanels();TrayRunControls();checks+=ConsoleUiChecks.Run();checks+=PanelMessagingChecks.Run();checks+=PanelLifetimeChecks.Run();checks+=DiagnosticChecks.Run();checks+=AutoRunChecks.Run();checks+=ReleaseNotesChecks.Run();}
-                if(suite=="All"||suite=="Panel"||suite=="ClaimPresentation") ClaimPresentation();
-                if(suite=="All"||suite=="Platform") {checks+=StartupChecks.Run();checks+=PetLifecycleChecks.Run();checks+=TransportChecks.Run().GetAwaiter().GetResult();checks+=Task.Run(() => UpdateChecks.Run()).GetAwaiter().GetResult();checks+=InstallerChecks.Run().GetAwaiter().GetResult();}
-                Console.WriteLine("PASS: "+checks+" native checks ("+suite+"); no account mutations, app restarts, or system policy changes.");return 0;
-            } catch(Exception error) {Console.Error.WriteLine(error);return 1;}
-            finally {
+                if(suite=="All"||suite=="Panel") {
+                    Stage("ResetPanels");ResetPanels();
+                    Stage("Layouts");Layouts();
+                    Stage("ClaimActivities");ClaimActivities();
+                    Stage("CloseBehavior");CloseBehavior();
+                    Stage("Lifecycle");Lifecycle();
+                    Stage("ConnectionChecks.Panels");checks+=ConnectionChecks.Panels();
+                    Stage("UpdatePanels");UpdatePanels();
+                    Stage("StartupPanels");StartupPanels();
+                    Stage("TrayRunControls");TrayRunControls();
+                    Stage("ConsoleUiChecks");checks+=ConsoleUiChecks.Run();
+                    Stage("PanelMessagingChecks");checks+=PanelMessagingChecks.Run();
+                    Stage("PanelLifetimeChecks");checks+=PanelLifetimeChecks.Run();
+                    Stage("DiagnosticChecks");checks+=DiagnosticChecks.Run();
+                    Stage("AutoRunChecks");checks+=AutoRunChecks.Run();
+                    Stage("ReleaseNotesChecks");checks+=ReleaseNotesChecks.Run();
+                }
+                if(suite=="All"||suite=="Panel"||suite=="ClaimPresentation") {
+                    Stage("ClaimPresentation");ClaimPresentation();
+                }
+                if(suite=="All"||suite=="Platform") {
+                    Stage("StartupChecks");checks+=StartupChecks.Run();
+                    Stage("PetLifecycleChecks");checks+=PetLifecycleChecks.Run();
+                    Stage("TransportChecks");checks+=TransportChecks.Run().GetAwaiter().GetResult();
+                    Stage("UpdateChecks");checks+=Task.Run(() => UpdateChecks.Run()).GetAwaiter().GetResult();
+                    Stage("InstallerChecks");checks+=InstallerChecks.Run().GetAwaiter().GetResult();
+                }
+                Stage("Cleanup");
+            } finally {
                 var target=Path.GetFullPath(root);var temp=Path.GetFullPath(Path.GetTempPath());
                 if(target.StartsWith(temp,StringComparison.OrdinalIgnoreCase)&&Path.GetFileName(target).StartsWith("tappo-native-tests-")) Directory.Delete(target,true);
             }
+            Console.WriteLine("PASS: "+checks+" native checks ("+suite+"); no account mutations, app restarts, or system policy changes.");return 0;
         }
         internal static string ActivitySummary(Panel panel) {
             return string.Join("\n",panel.E<ItemsControl>("ActivityRecords").Items.Cast<ActivityRecord>().Select(entry=>entry.Line));

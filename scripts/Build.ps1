@@ -71,10 +71,11 @@ $configuration='<?xml version="1.0"?><configuration><startup><supportedRuntime v
 Write-Output ('Built: '+(Join-Path $OutputDirectory 'WuwaTappoHelper.exe'))
 if ($Test) {
     $testArguments=@($arguments | Where-Object { $_ -notlike '/main:*' -and $_ -notlike '/out:*' -and $_ -notlike '/target:*' })
-    $testArguments+=@('/target:exe','/main:Tappo.Tests',('/out:'+(Join-Path $OutputDirectory 'Tests.exe')))
+    # The update fixture copies this image into both the updater and the installed helper.
+    # Match the shipped GUI subsystem so ShellExecute doesn't create consoles for them.
+    $testArguments+=@('/target:winexe','/main:Tappo.Tests',('/out:'+(Join-Path $OutputDirectory 'Tests.exe')))
     $testSources=@(Get-ChildItem -LiteralPath (Join-Path $root 'tests') -Filter '*.cs' | ForEach-Object { $_.FullName })
     & $compiler @testArguments @sources @testSources
     if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed.' }
-    & (Join-Path $OutputDirectory 'Tests.exe') --suite $TestSuite
-    if ($LASTEXITCODE -ne 0) { throw 'C# checks failed.' }
+    & (Join-Path $PSScriptRoot 'RunTestProcess.ps1') -Executable (Join-Path $OutputDirectory 'Tests.exe') -Arguments "--suite $TestSuite" -Suite $TestSuite
 }
