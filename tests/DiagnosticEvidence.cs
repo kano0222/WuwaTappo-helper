@@ -24,6 +24,7 @@ namespace Tappo {
             checks=0;var root=Path.Combine(Path.GetTempPath(),"tappo-evidence-"+Guid.NewGuid().ToString("N"));
             try {
                 Stages(new RuntimeStore(Path.Combine(root,"stages"))).GetAwaiter().GetResult();
+                ReadDuringReplace(new RuntimeStore(Path.Combine(root,"replace")));
                 BlockedWorker(new RuntimeStore(Path.Combine(root,"blocked-worker"))).GetAwaiter().GetResult();
                 Exit(new RuntimeStore(Path.Combine(root,"exit")));
                 WriteFailure(new RuntimeStore(Path.Combine(root,"write-failure"))).GetAwaiter().GetResult();
@@ -31,6 +32,26 @@ namespace Tappo {
                 Retention(new RuntimeStore(Path.Combine(root,"retention")));
             } finally {Directory.Delete(root,true);}
             return checks;
+        }
+        static void ReadDuringReplace(RuntimeStore store) {
+            var path=store.FilePath("health.json");
+            Check(DiagnosticSession.ReadBounded<DiagnosticState>(path)==null,"missing health file was treated as a sample");
+            var sample=new DiagnosticState {phase="read-snapshot"};
+            RuntimeStore.AtomicWrite(path,sample);
+            var writer=Task.Run(()=>{
+                for(int i=1;i<=60;i++) {sample.phaseElapsedMs=i;RuntimeStore.AtomicWrite(path,sample);}
+            });
+            try {
+                do {
+                    var observed=DiagnosticSession.ReadBounded<DiagnosticState>(path);
+                    if(observed!=null&&observed.phase!="read-snapshot")throw new Exception("partial health snapshot");
+                } while(!writer.IsCompleted);
+            } finally {writer.GetAwaiter().GetResult();}
+            Check(DiagnosticSession.ReadBounded<DiagnosticState>(path).phaseElapsedMs==60,"last heartbeat lost");
+            using(var file=File.Create(path))file.SetLength(DiagnosticSession.MaxFileBytes+1);
+            bool refused=false;
+            try {DiagnosticSession.ReadBounded<DiagnosticState>(path);}catch(IOException) {refused=true;}
+            Check(refused,"oversized health file accepted");
         }
         static async Task BlockedWorker(RuntimeStore store) {
             var previous=RuntimeIdentity.Create(store,"worker");previous.processCreated--;

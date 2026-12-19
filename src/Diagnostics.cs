@@ -273,9 +273,22 @@ namespace Tappo {
         static bool ValidSession(string value) {Guid id;return value!=null&&value.Length==32&&Guid.TryParseExact(value,"N",out id);}
         static bool SafeFile(string path) {return (File.GetAttributes(path)&FileAttributes.ReparsePoint)==0;}
         internal static T ReadBounded<T>(string path) where T:class {
-            if(!File.Exists(path))return null;
-            if(!SafeFile(path)||new FileInfo(path).Length>MaxFileBytes)throw new IOException("Diagnostic file is unavailable or exceeds the size limit.");
-            return Json.Decode<T>(RuntimeStore.ReadText(path));
+            // AtomicWrite can briefly hide the name or deny sharing during File.Replace.
+            // Check the length and read from the same open version of the file.
+            for(int attempt=0;;attempt++) {
+                try {
+                    if(!SafeFile(path))throw new IOException("Diagnostic file is unavailable.");
+                    using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)) {
+                        if(stream.Length>MaxFileBytes)throw new IOException("Diagnostic file exceeds the size limit.");
+                        using(var reader=new StreamReader(stream,Encoding.UTF8,true))return Json.Decode<T>(reader.ReadToEnd());
+                    }
+                } catch(DirectoryNotFoundException) {return null;}
+                  catch(FileNotFoundException) {if(attempt>=3)return null;}
+                  catch(IOException error) {
+                    if(error.HResult!=unchecked((int)0x80070020)||attempt>=3)throw; // ERROR_SHARING_VIOLATION
+                }
+                Thread.Sleep(2<<attempt);
+            }
         }
         static IEnumerable<DirectoryInfo> Sessions(RuntimeStore store) {
             var root=Path.Combine(store.Runtime,"diagnostics");
