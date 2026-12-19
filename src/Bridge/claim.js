@@ -34,8 +34,16 @@
     if(!tx.sent||tx.busy||Date.now()<(tx.nextRetryAt??0)||['confirmed','rejected','skipped'].includes(observed.outcome))return observed;
     // A surviving page may still run the previous helper's tx.start closure.
     // Classify only completed, receipt-backed observations using fields shared by both versions.
+    // syncSlots returns null when local spending blocks a write. Do not count
+    // an incomplete server projection, an in-flight read or a cached error.
+    const server=tx.observedServer;
+    const localConflict=tx.stage==='local-sync'&&tx.applied&&tx.initial&&server&&
+      server.accountKey===expectedAccount&&server.consumed===tx.initial.consumed+1000&&
+      server[side]>tx.initial[side]&&server[other]===tx.initial[other]&&server.total>=tx.clickNum&&
+      !tx.bagTask&&Date.now()>=(tx.bagRetryAt??0)&&
+      (hasUnsettledSpend()||observed.consumed!==server.consumed);
     const failed=observed.outcome==='unknown'&&!tx.error&&tx.receipt&&tx.reward&&tx.observedServer&&
-      (tx.stage==='verify'||(tx.stage==='reward-verify'&&tx.waitReason==='reward'&&
+      (localConflict||tx.stage==='verify'||(tx.stage==='reward-verify'&&tx.waitReason==='reward'&&
         tx.reward.quantityAfter<=tx.reward.quantityBefore));
     if(failed)observed.verificationFailed=true;
     const finalCheck=failed&&saved?.reviewDue;

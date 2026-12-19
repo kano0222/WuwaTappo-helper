@@ -250,7 +250,9 @@ namespace Tappo {
             }
             if(recovery&&after.verificationFailed&&after.outcome=="unknown"&&after.errorType==null&&
                after.httpStatus==0&&after.retryAfterMs==0&&after.requiredRetryAfterMs==0&&
-               (after.failureStage=="reward-verify"||after.failureStage=="verify")&&journal.singleReward!=null&&
+               (after.failureStage=="reward-verify"||after.failureStage=="verify"||
+                 after.failureStage=="local-sync"&&after.claimReceivedAt>0&&after.loggedIn&&!after.locked)&&
+               journal.singleReward!=null&&
                after.reward!=null&&after.reward.assetId==journal.singleReward.assetId&&after.operationId==journal.id&&
                journal.server!=null&&journal.server.accountKey==before.accountKey&&after.accountKey==before.accountKey&&
                observed!=null&&observed.accountKey==before.accountKey&&

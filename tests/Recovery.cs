@@ -15,8 +15,8 @@ namespace Tappo {
             if(journal.action.side=="left")after.left=900000;else after.right=900000;
             after.confirmedServer=Server(after);client.State=Tests.Copy(after);return after;
         }
-        static async Task ReviewTimeout(string root,bool pair) {
-            var store=new RuntimeStore(Path.Combine(root,pair?"pair-review":"single-review"));
+        static async Task ReviewTimeout(string root,bool pair,bool localSync=false) {
+            var store=new RuntimeStore(Path.Combine(root,pair?"pair-review":localSync?"local-sync-review":"single-review"));
             var client=new FakeClient();
             long now=100000;
             var journal=store.Begin(new Plan {kind=pair?"claim-pair":"claim",side="left"},Tests.Copy(client.State),Server(client.State));
@@ -37,9 +37,11 @@ namespace Tappo {
             else client.RecoveryResult=j=>{
                 calls++;
                 var conflict=calls>=5;
-                return new Snapshot {operationId=j.id,accountKey=j.before.accountKey,observedServer=Server(j.before),
+                var observed=Server(j.before);
+                if(localSync) {observed.consumed+=1000;observed.left=900000;}
+                return new Snapshot {operationId=j.id,accountKey=j.before.accountKey,observedServer=observed,loggedIn=true,
                     claimReceivedAt=90000,reward=new RewardReceipt {assetId=123,quantityBefore=1,quantityAfter=1},
-                    outcome=calls==2?"pending":"unknown",failureStage=conflict?"verify":"reward-verify",
+                    outcome=calls==2?"pending":"unknown",failureStage=localSync?"local-sync":conflict?"verify":"reward-verify",
                     httpStatus=calls==3?429:0,verificationFailed=calls!=2,verificationStopped=j.review!=null&&j.review.Due(now)};
             };
             Worker worker=null;
@@ -53,7 +55,7 @@ namespace Tappo {
             var held=store.Read<Journal>("pending.json");
             Check(held.review!=null&&held.review.held&&held.review.attempts==(pair?5:3)&&calls==5,"review counted a wait, retried a hold or reset on stage change");
             var events=File.ReadAllLines(store.FilePath("events.jsonl")).Where(line=>line.Contains("claim-review")).ToArray();
-            Check(events.Length==1&&events[0].Contains("quantityAfter")&&events[0].Contains("reward-verify"),"missing or repeated review evidence");
+            Check(events.Length==1&&events[0].Contains("quantityAfter")&&events[0].Contains(localSync?"local-sync":"reward-verify"),"missing or repeated review evidence");
             loops=0;
             client.RecoveryResult=j=>{
                 calls++;
@@ -448,6 +450,7 @@ namespace Tappo {
                     foreach(var claim in new[]{false,true})await ArchiveSync(root,mode,claim);
                 await LateSync(root);
                 await ReviewTimeout(root,false);
+                await ReviewTimeout(root,false,localSync:true);
                 await ReviewTimeout(root,true);
                 foreach(var scenario in new[]{"query","post-query","save","disconnect","manual-pause","account","slot","wrong-id","receipt-lost","restart","startup-disconnect"}) {
                     var store=new RuntimeStore(Path.Combine(root,scenario));var old=new FakeClient();var fresh=new FakeClient();long now=100000;int loops=0,reconnections=0;

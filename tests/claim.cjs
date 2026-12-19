@@ -219,6 +219,43 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
     f.advance(30000);await due();await drain();
     assert.equal(f.stats().reads,reads);assert.equal(f.stats().calls,1);checks++;
   }
+  for(const side of ['left','right']){
+    const f=fixture('spend-before-sync',side);
+    await f.evaluate();await drain();
+    const due=()=>f.evaluate(true,'op-1',{reviewDue:true});
+    // No account progress means normal synchronization, even with a blocked local update.
+    f.reflectCooldown(0);
+    await f.evaluate(true);await drain();
+    assert.equal((await f.evaluate(true)).verificationFailed,undefined);
+    await drain();f.reflectCooldown(9000);
+    await f.evaluate(true);await drain();
+    for(let i=0;i<11;i++){
+      f.advance(31000);
+      const conflict=await f.evaluate(true);
+      assert.equal(conflict.failureStage,'local-sync');
+      assert.equal(conflict.verificationFailed,true);
+      assert.equal(conflict.verificationStopped,undefined);
+      await drain();
+    }
+    const reads=f.stats().reads;
+    assert.equal((await due()).outcome,'pending');await drain();
+    const held=await due();await drain();
+    assert.equal(held.verificationStopped,true);
+    assert.equal(f.stats().reads,reads+1);
+    assert.equal(f.store.serverClickSpend,10);
+    f.store.serverClickSpend=0;
+    assert.equal((await f.settle()).outcome,'confirmed');
+    assert.equal(f.stats().calls,1);checks++;
+  }
+  {
+    const f=fixture('spend-before-sync');
+    await f.evaluate();await drain();f.advance(310000);
+    f.store.serverClickSpend=0;
+    const late=await f.evaluate(true,'op-1',{reviewDue:true});await drain();
+    assert.equal(late.verificationStopped,undefined);
+    assert.equal((await f.evaluate(true)).outcome,'confirmed');
+    assert.equal(f.stats().calls,1);checks++;
+  }
   for(const kind of ['bag-unchanged','other']){
     const f=fixture(kind);await f.evaluate();await f.settle();await drain();
     // A surviving pre-upgrade page never sets verificationFailed on tx.result.
