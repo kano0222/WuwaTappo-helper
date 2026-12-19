@@ -20,7 +20,8 @@ namespace Tappo {
         internal const string PackageName="WuwaTappoHelper-win-x64.zip";
         internal static readonly string[] Files={"WuwaTappoHelper.exe","WuwaTappoHelper.exe.config","README.md","config.example.json","LICENSE"};
         const long MaxPackage=16*1024*1024,MaxExpanded=32*1024*1024;
-        // The compiler erases this hook when the test-only implementation is absent.
+        // The compiler erases these hooks when the test-only implementations are absent.
+        static partial void ConfigureFixtureLaunch(ProcessStartInfo info);
         static partial void ObserveRestart(Process process,string root);
         static string Key(string root) {return Panel.InstanceKey(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar));}
         internal static string EventName(string root) {return "Local\\TappoUpdate-"+Key(root);}
@@ -161,7 +162,9 @@ namespace Tappo {
                     UpdateEvidence.Record(root,stage,phase,"source-missing",error);
                 }
                 phase="start-updater";
-                var process=Process.Start(new ProcessStartInfo(runner,"--apply-update \""+stage+"\"") {UseShellExecute=true,WorkingDirectory=stage});
+                var start=new ProcessStartInfo(runner,"--apply-update \""+stage+"\"") {UseShellExecute=true,WorkingDirectory=stage};
+                ConfigureFixtureLaunch(start);
+                var process=Process.Start(start);
                 if(process==null)throw new InvalidOperationException("更新程序未能启动，请重试。");
                 UpdateEvidence.Record(root,stage,phase,"spawned",processId:process.Id);
                 return process;
@@ -229,7 +232,8 @@ namespace Tappo {
                 throw new IOException("更新失败，已恢复旧版。",error);
             }
         }
-        internal static int Apply(string stage) {
+        internal static int Apply(string stage,Action<string,string> reportError=null) {
+            if(reportError==null)reportError=(message,title)=>MessageBox.Show(message,title,MessageBoxButton.OK,MessageBoxImage.Error);
             UpdatePlan plan=null;var restart=new List<RuntimeStore>();bool reopen=false;
             var root=StageRoot(stage);var phase="validate-apply-plan";int result=0;
             try {
@@ -268,10 +272,12 @@ namespace Tappo {
             } catch(Exception error) {
                 result=1;
                 UpdateEvidence.Record(root,stage,phase,"aborted",error);
-                MessageBox.Show(UiText.Display(error.Message),UiText.Get("更新未完成"),MessageBoxButton.OK,MessageBoxImage.Error);
+                reportError(UiText.Display(error.Message),UiText.Get("更新未完成"));
             }
             if(reopen&&restart.Count!=0)try {
-                using(var process=Process.Start(new ProcessStartInfo(Path.Combine(plan.root,Files[0])) {UseShellExecute=true,WorkingDirectory=plan.root})) {
+                var start=new ProcessStartInfo(Path.Combine(plan.root,Files[0])) {UseShellExecute=true,WorkingDirectory=plan.root};
+                ConfigureFixtureLaunch(start);
+                using(var process=Process.Start(start)) {
                     if(process==null)throw new InvalidOperationException(UiText.Get("助手未能启动。"));
                     UpdateEvidence.Record(root,stage,"restart","spawned",processId:process.Id);
                     ObserveRestart(process,plan.root);
@@ -279,7 +285,7 @@ namespace Tappo {
             } catch(Exception error) {
                 result=1;
                 UpdateEvidence.Record(root,stage,"restart","failed",error);
-                MessageBox.Show(UiText.Format("请手动打开助手：{0}",error.Message),UiText.Get("重新打开助手失败"),MessageBoxButton.OK,MessageBoxImage.Error);
+                reportError(UiText.Format("请手动打开助手：{0}",error.Message),UiText.Get("重新打开助手失败"));
             }
             return result;
         }

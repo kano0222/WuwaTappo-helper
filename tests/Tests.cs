@@ -50,6 +50,7 @@ namespace Tappo {
             Environment.Exit(1);
         }
         [STAThread] public static int Main(string[] args) {
+            FixtureRestart.ConfigureErrorMode();
             // Configure every fixture entry point before creating controls or pumping messages.
             System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.CatchException);
             System.Windows.Forms.Application.ThreadException+=(sender,evt)=>FailCallback(evt.Exception);
@@ -64,10 +65,7 @@ namespace Tappo {
             if(args.Length==2&&args[0]=="--diagnostic-process")return DiagnosticEvidenceChecks.Fixture(args[1]);
             if(args.Length>=2&&args[0]=="--hosted-webview-fixture")return HostedWebViewChecks.Fixture(args);
             if(args.Length>=2&&args[0]=="--pet-fixture")return PetLifecycleChecks.Fixture(args[1]);
-            if(args.Length==2&&args[0]=="--apply-update") {
-                if(File.Exists(Path.Combine(args[1],"observe-process")))return FixtureRestart.Apply(args[1]);
-                return UpdateInstaller.Apply(args[1]);
-            }
+            if(args.Length==2&&args[0]=="--apply-update")return FixtureRestart.Apply(args[1]);
             if(args.Length==2&&args[0]=="--update-participant") {
                 var isolatedRoot=AppDomain.CurrentDomain.BaseDirectory;
                 var isolatedStore=Instances.Open(isolatedRoot,args[1]=="primary"?null:args[1]);

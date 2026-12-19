@@ -12,6 +12,11 @@ using System.Text;
 
 namespace Tappo {
     internal static partial class UpdateInstaller {
+        static partial void ConfigureFixtureLaunch(ProcessStartInfo info) {
+            // ShellExecute can reset the error mode before the new image reaches Main.
+            info.UseShellExecute=false;
+            info.CreateNoWindow=true;
+        }
         static partial void ObserveRestart(Process process,string root) {FixtureRestart.Publish(process,root);}
     }
 
@@ -49,9 +54,19 @@ namespace Tappo {
         [DllImport("kernel32.dll",SetLastError=true)] static extern uint GetProcessId(SafeProcessHandle process);
         [DllImport("kernel32.dll",SetLastError=true)] static extern uint WaitForSingleObject(SafeProcessHandle process,uint milliseconds);
         [DllImport("kernel32.dll",SetLastError=true)] static extern bool GetExitCodeProcess(SafeProcessHandle process,out int code);
+        [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)]
+        static extern bool QueryFullProcessImageName(SafeProcessHandle process,uint flags,StringBuilder name,ref int size);
+        [DllImport("kernel32.dll",SetLastError=true)] static extern bool TerminateProcess(SafeProcessHandle process,uint code);
         [DllImport("kernel32.dll")] static extern uint GetErrorMode();
         [DllImport("kernel32.dll")] static extern uint SetErrorMode(uint mode);
         [DllImport("kernel32.dll")] static extern uint GetConsoleCP();
+
+        internal const uint UnattendedMode=0x0001|0x0002|0x8000; // FAILCRITICALERRORS, NOGPFAULTERRORBOX, NOOPENFILEERRORBOX
+        static uint initialErrorMode;
+        internal static void ConfigureErrorMode() {
+            initialErrorMode=GetErrorMode();
+            SetErrorMode(initialErrorMode|UnattendedMode);
+        }
 
         internal static object LaunchContext() {
             var hashes=new Dictionary<string,string>();
@@ -66,19 +81,14 @@ namespace Tappo {
             using(var process=Process.GetCurrentProcess())
                 return new {pid=process.Id,created=process.StartTime.ToUniversalTime().ToString("o"),sessionId=process.SessionId,
                     environmentHashes=hashes,workingDirectory=Environment.CurrentDirectory,baseDirectory=AppDomain.CurrentDomain.BaseDirectory,
-                    interactive=Environment.UserInteractive,consoleCodePage=GetConsoleCP(),errorMode=GetErrorMode(),
+                    interactive=Environment.UserInteractive,consoleCodePage=GetConsoleCP(),initialErrorMode,errorMode=GetErrorMode(),
                     osVersion=Environment.OSVersion.Version.ToString(),is64Bit=Environment.Is64BitProcess};
         }
 
         internal static int Apply(string stage) {
-            // Only this isolated updater uses an inheritable error mode to avoid blocking critical-error dialogs.
-            const uint failCriticalErrors=1;
-            var mode=GetErrorMode();
-            SetErrorMode(mode|failCriticalErrors);
-            try {
-                RuntimeStore.AtomicWrite(Path.Combine(stage,"updater-launch-context.json"),LaunchContext());
-                return UpdateInstaller.Apply(stage);
-            } finally {SetErrorMode(mode);}
+            RuntimeStore.AtomicWrite(Path.Combine(stage,"updater-launch-context.json"),LaunchContext());
+            return UpdateInstaller.Apply(stage,(message,title)=>
+                RuntimeStore.Append(Path.Combine(stage,"fixture-errors.log"),title+" "+message+"\n"));
         }
 
         internal FixtureRestart(string root,string image) {
@@ -147,6 +157,16 @@ namespace Tappo {
             if(result==0)return true;
             if(result==258)return false;
             throw new Win32Exception();
+        }
+
+        internal bool StopStalledFixture() {
+            // Only the original process handle, inside this marked test installation. Never look up a PID to kill.
+            if(WaitForExit(0)||!File.Exists(Path.Combine(root,"update-test-mode")))return false;
+            int size=32768;
+            var path=new StringBuilder(size);
+            if(!QueryFullProcessImageName(handle,0,path,ref size)||
+                !string.Equals(path.ToString(),Path.Combine(root,"WuwaTappoHelper.exe"),StringComparison.OrdinalIgnoreCase))return false;
+            return TerminateProcess(handle,1460); // ERROR_TIMEOUT, not a natural exit code
         }
 
         internal int ExitCode {

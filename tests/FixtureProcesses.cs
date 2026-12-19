@@ -49,7 +49,7 @@ namespace Tappo {
                 pid=restart.Pid,parentPid=restart.UpdaterPid});
         }
 
-        internal bool WaitForRestartExit(int milliseconds,string phase) {
+        internal bool WaitForRestartExit(int milliseconds,string phase,bool forced=false) {
             if(restartExitRecorded)return true;
             if(!restart.WaitForExit(milliseconds)) {
                 Record(new {eventName="restart-wait-timeout",at=DateTime.UtcNow,phase,waitMs=milliseconds,path=restart.Image,pid=restart.Pid});
@@ -57,7 +57,7 @@ namespace Tappo {
             }
             int code=restart.ExitCode;
             Record(new {eventName="exited",at=restart.ExitTime,observedAt=DateTime.UtcNow,phase,path=restart.Image,
-                arguments=restart.Arguments,pid=restart.Pid,exitCode=code,exitHex="0x"+unchecked((uint)code).ToString("X8"),forced=false});
+                arguments=restart.Arguments,pid=restart.Pid,exitCode=code,exitHex="0x"+unchecked((uint)code).ToString("X8"),forced});
             restartExitRecorded=true;
             return true;
         }
@@ -98,7 +98,12 @@ namespace Tappo {
                 try {
                     if(!restart.Read&&restart.Published)AttachRestart();
                     // Keep the validated handle through a bounded grace period without overwriting the child's natural exit code.
-                    if(!restart.Observed||!WaitForRestartExit(passed?3000:10000,"cleanup")) {
+                    if(restart.Observed&&!WaitForRestartExit(passed?3000:10000,"cleanup")) {
+                        bool forced=restart.StopStalledFixture();
+                        if(forced)failures.Add(new TimeoutException("restart fixture required termination: "+restart.Pid));
+                        WaitForRestartExit(forced?3000:0,"final",forced);
+                    }
+                    if(!restartExitRecorded) {
                         Record(new {eventName="exit-unobserved",at=DateTime.UtcNow,path=restart.Image,pid=restart.Pid,
                             reason=restart.Observed?"still-running":"handle-unavailable"});
                         if(passed)failures.Add(new InvalidOperationException("restart fixture exit was not observed"));
