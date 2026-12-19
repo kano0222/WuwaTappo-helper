@@ -1,5 +1,37 @@
 # 更新日志
 
+## [0.3.6-beta.6] - 2026-12-19
+
+### 测试版 · 领取核对与运行状态
+
+- 修复部分领取长时间停在「检查中」的问题。单箱领取后服务器已扣除次数但桌宠本地状态迟迟未同步、双箱冷却冲突，或领取被拒绝后扣数或冷却异常时，助手会继续核对。从首次异常起满 5 分钟且至少 3 次有效核对仍不符时，助手会提示「需处理」。点「重新核对」只查原操作，不会再次领取。
+- 领取或补数待确认时，切换账号会保留原记录。请切回原账号再处理。核对期间手动停止运行，重启后台后仍会保持停止。
+- 服务器查询失败时，总览会显示原因和重试倒计时。最近活动合并连续重试，运行记录仍可逐条查看。双桌宠的状态指示和托盘统计也会区分正常核对与需要处理的异常。
+
+### 问题反馈
+
+- 点击运行总览右上角的对话气泡，或打开「全局设置 → 问题反馈」，可查看已有反馈、报告问题或提出建议。问题表单会预填助手版本，以及能确认的桌宠版本和区服。浏览器打不开时可复制链接。
+- 「生成并复制」会将诊断 ZIP 保存到本地并复制到剪贴板，不会自动上传。如果剪贴板中的日志属于另一个桌宠，切换时会显示提醒。GitHub 附件公开，请检查后再粘贴。提出建议无需日志。
+
+<!-- en
+### Beta · Claim verification and status
+
+- Fixed cases where claims stayed on “Verifying” because local spending had not synced after a single chest debit, double chest cooldowns conflicted, or a rejected claim left inconsistent balances or cooldowns. After at least three failed checks spanning five minutes, the helper shows “Action required”. “Recheck” verifies the original claim without sending it again.
+- Switching accounts keeps pending claims and click refills on record. Switch back to the original account to review them. If you stop automation during verification, it stays stopped after a worker restart.
+- Overview shows the cause of server query failures and a retry countdown. Recent activity groups consecutive retries while the full log keeps individual entries. Pet indicators and tray counts distinguish normal verification from issues requiring attention.
+
+### Feedback
+
+- Use the speech bubble in Overview or “Report an issue” in Settings to view issues, report a problem or suggest a feature. Bug reports include the helper version and, when verified, the pet version and region. If the browser fails to open, you can copy the link.
+- “Generate and copy” saves a diagnostic ZIP locally and copies it to the clipboard without uploading it. A warning appears if the copied ZIP belongs to another pet. Review attachments before pasting them into a public GitHub issue. Suggestions need no logs.
+-->
+
+<!-- release-only -->
+### 安装测试版
+
+退出助手及其后台，将 Windows x64 ZIP 解压到原助手目录并覆盖同名文件。保留 `config.local.json` 和整个 `runtime/` 目录。若有待核对的操作，请保留 `pending.json`，使用原账号启动后台继续核对。正式版用户不会自动更新到此测试版。
+<!-- /release-only -->
+
 ## [0.3.6-beta.5] - 2026-12-18
 
 ### 测试版 · 宝箱领取核对
