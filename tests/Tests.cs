@@ -961,12 +961,15 @@ namespace Tappo {
             }
         }
         static async Task QueryRetries() {
-            foreach(var scenario in new[]{"recover","manual-pause","disconnect","persistent","snapshot","invalid-state"}) {
+            foreach(var scenario in new[]{"recover","bridge-switch","manual-pause","disconnect","persistent","snapshot","invalid-state"}) {
                 var store=Store();var client=new FakeClient();long now=100000;int loops=0,snapshots=0;bool pauseSent=false;
                 client.State.left=client.State.right=900000;
                 store.Write("preferences.json",new Preference {mode="clicker"});
                 if(scenario!="snapshot") client.State.available=0;
                 client.ServerResult=()=> {
+                    if(scenario=="bridge-switch"&&client.Reads<=2)throw new AppQueryException(new QueryReply {errorType="AccountChanged"});
+                    if(scenario=="recover"&&client.Reads==1)throw new AppQueryException(new QueryReply {errorType="TimeoutError"});
+                    if(scenario=="recover"&&client.Reads==2)return new ServerState {accountKey="different-account"};
                     if(scenario!="snapshot"&&scenario!="invalid-state"&&(client.Reads<=2||scenario=="persistent")) throw new InvalidOperationException("query unavailable");
                     return new ServerState {accountKey="test-key",total=scenario=="invalid-state"?null:client.State.cumulative,consumed=client.State.consumed,left=client.State.left,right=client.State.right};
                 };
@@ -974,6 +977,10 @@ namespace Tappo {
                 Worker worker=null;
                 worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=> {
                     now+=ms;loops++;
+                    if(scenario=="recover"&&worker.Status.readRetryCount==1&&worker.Status.readRetryQueryMessage!="服务器状态查询超时")
+                        throw new Exception("server timeout classification missing");
+                    if((scenario=="recover"||scenario=="bridge-switch")&&worker.Status.readRetryCount==2&&worker.Status.readRetryQueryMessage!="查询期间账号已变化")
+                        throw new Exception("account change hidden by query retry");
                     if(worker.Status.readRetryCount>0&&scenario=="manual-pause"&&!pauseSent) {store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="pause-test",action="pause"});pauseSent=true;}
                     if(worker.Status.readRetryCount>0&&scenario=="disconnect") store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="disconnect-test",action="disconnect"});
                     if(client.Boosts>0||worker.Status.fault!=null||scenario=="persistent"&&worker.Status.readRetryCount==6||
@@ -984,10 +991,10 @@ namespace Tappo {
                 Check(loops<=260,scenario+" retry did not terminate");
                 var log=RuntimeStore.ReadText(store.FilePath("events.jsonl"));
                 var retries=log.Split('\n').Where(l=>l.Contains("\"read-query-retry\"")).Select(l=>Json.Decode<Dictionary<string,object>>(l)).ToArray();
-                if(scenario=="recover"||scenario=="manual-pause") {
+                if(scenario=="recover"||scenario=="bridge-switch"||scenario=="manual-pause") {
                     Check(retries.Length==2&&Convert.ToInt32(retries[0]["backoffSeconds"])==5&&Convert.ToInt32(retries[1]["backoffSeconds"])==10,scenario+" backoff sequence");
-                    Check(log.Contains("read-query-recovered")&&worker.Status.fault==null&&worker.Status.readRetryAt==null,scenario+" did not recover");
-                    Check(client.Boosts==(scenario=="recover"?1:0)&&client.Claims==0,scenario+" manual pause overridden");
+                    Check(log.Contains("read-query-recovered")&&worker.Status.fault==null&&worker.Status.readRetryAt==null&&worker.Status.readRetryQueryMessage==null,scenario+" did not recover");
+                    Check(client.Boosts==(scenario=="manual-pause"?0:1)&&client.Claims==0,scenario+" manual pause overridden");
                     Check(worker.Status.paused==(scenario=="manual-pause"),scenario+" pause intent lost");
                 } else if(scenario=="persistent") {
                     Check(string.Join(",",retries.Select(r=>r["backoffSeconds"].ToString()))=="5,10,20,40,60,60","retry delay not capped");
@@ -1121,6 +1128,11 @@ namespace Tappo {
                 Check(panel.E<Button>("StartButton").IsEnabled&&(string)panel.E<Button>("StartButton").Content=="停止运行","running controls");
                 status.readRetryAt=RuntimeStore.Now+10000;status.readRetryError="读取服务器状态失败";panel.Refresh();
                 Check(panel.E<TextBlock>("StatusLabel").Text=="等待重试"&&panel.E<TextBlock>("DetailMessage").Text.Contains("秒后重试"),"retry status missing");
+                status.readRetryStage="query";status.readRetryQueryMessage="服务器状态查询超时";panel.Refresh();
+                Check(panel.E<TextBlock>("MainMessage").Text=="服务器状态查询超时"&&
+                    panel.E<TextBlock>("DetailMessage").Text.EndsWith("秒后自动重试")&&
+                    Convert.ToString(panel.E<TextBlock>("MiniStatusLabel").ToolTip).Contains("服务器状态查询超时"),"query cause or countdown missing");
+                status.readRetryStage=status.readRetryQueryMessage=null;
                 Check(panel.Window.FindName("RetryButton")==null,"removed retry entry is still present");
                 string retryAction=null;panel.DispatchOverride=action=>retryAction=action;
                 panel.E<Button>("StartButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

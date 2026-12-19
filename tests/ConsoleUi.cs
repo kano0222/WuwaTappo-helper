@@ -32,6 +32,7 @@ namespace Tappo {
                 ManagedRegions(Path.Combine(root,"managed-regions"),output);
                 HarvestPagination(Path.Combine(root,"harvest-pagination"),output);
                 RecentActivityLimit(new RuntimeStore(Path.Combine(root,"recent-limit")));
+                QueryActivity(new RuntimeStore(Path.Combine(root,"query-activity")));
                 var context=System.Threading.SynchronizationContext.Current;
                 try {
                     System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
@@ -319,6 +320,55 @@ namespace Tappo {
                 }
             } finally {Directory.Delete(root,true);}
             return checks;
+        }
+        static void QueryActivity(RuntimeStore store) {
+            Func<string,int,string> cause=(kind,http)=>Connection.QueryFailure("query","读取服务器状态",null,kind,http);
+            Check(cause("TimeoutError",0)=="服务器状态查询超时"&&cause("NetworkError",0)=="无法连接服务器"&&
+                cause("Error",0)=="服务器状态查询失败"&&cause("TypeError",0)=="服务器状态查询失败"&&cause(null,0)==null,
+                "ambiguous query failure misclassified");
+            Check(cause("Error",401).Contains("登录")&&cause("Error",403).Contains("拒绝")&&cause("Error",429)=="请求过于频繁"&&
+                cause("Error",502)=="服务器暂时不可用"&&cause("Error",404).Contains("HTTP 404"),"HTTP failure classification");
+            Check(Connection.QueryFailure("verify","读取服务器状态",null,"TimeoutError",0)==null&&
+                Connection.QueryFailure("query","读取桌宠状态",null,"TimeoutError",0)==null&&
+                Connection.QueryFailure("query","读取服务器状态","debug-unavailable","TimeoutError",0)==null,"query presentation leaked into other retries");
+            var start=DateTimeOffset.UtcNow.AddHours(-1);
+            Func<int,int,string,int,string> retry=(seconds,attempt,errorType,httpStatus)=>Json.Encode(new {
+                at=start.AddSeconds(seconds).ToString("o"),@event="read-query-retry",stage="query",operation="读取服务器状态",
+                attempt,errorType,httpStatus,message="服务器状态查询失败"});
+            var path=store.FilePath("events.jsonl");
+            File.WriteAllLines(path,new[]{0,12,31,60,109,178}.Select((s,i)=>retry(s,i+1,i==1?"Error":"TimeoutError",0)));
+            using(var panel=new Panel(store,preview:true)) {
+                Func<ActivityRecord[]> rows=()=>panel.E<ItemsControl>("ActivityRecords").Items.Cast<ActivityRecord>().ToArray();
+                var summary=rows().Single();
+                Check(summary.Message=="服务器状态查询异常 · 重试 6 次"&&summary.at==start.AddSeconds(178)&&summary.Marker==Brushes.Peru,
+                    "alternating query failures flooded overview or lost last failure time");
+                panel.E<ComboBox>("LanguageSelect").SelectedIndex=1;
+                Check(rows().Single().Message=="Server status check failed · Retry count: 6","query summary not translated");
+                panel.E<ComboBox>("LanguageSelect").SelectedIndex=0;
+                store.Log("read-query-recovered",new {attempts=6});panel.Refresh();
+                Check(rows().Length==2&&rows()[0].Message=="状态查询已恢复","query recovery hidden");
+                panel.E<ListBox>("Navigation").SelectedValue="ActivityPage";
+                Check(panel.LogList.Items.Count==7,"summary replaced original query events");
+                panel.E<TextBox>("LogSearch").Text="超时";
+                Check(panel.LogList.Items.Count==5&&panel.LogList.Items.Cast<ActivityRecord>().All(r=>r.Level=="WARN"),"query detail search lost timeouts");
+            }
+            var log=new ActivityLog(path,120);
+            File.WriteAllLines(path,new[]{retry(0,1,"TimeoutError",0),retry(1,2,"TimeoutError",0),retry(2,3,"Error",429),
+                retry(3,4,"Error",429),retry(4,5,"Error",403),retry(5,1,"Error",403)});
+            log.Refresh();
+            var groups=ActivityLog.Overview(log.OverviewRows).ToArray();
+            Check(groups.Length==4&&groups[0].Message=="服务器拒绝了本次查询"&&groups[0].Marker==Brushes.IndianRed&&
+                groups[2].Message=="请求过于频繁 · 重试 2 次"&&groups[2].Marker==Brushes.Peru&&groups[3].Message=="服务器状态查询超时 · 重试 2 次",
+                "query grouping crossed an HTTP or attempt boundary");
+            var changed=retry(1,2,"InvalidOperationException",0).Replace("服务器状态查询失败","查询期间账号已变化");
+            File.WriteAllLines(path,new[]{retry(0,1,"TimeoutError",0),changed,retry(2,3,"TimeoutError",0)});
+            log.Refresh();
+            groups=ActivityLog.Overview(log.OverviewRows).ToArray();
+            Check(groups.Length==3&&groups[1].Message=="查询期间账号已变化"&&groups[1].Marker==Brushes.IndianRed&&
+                log.Recent[1].Message==groups[1].Message,"account change lost between timeouts");
+            Check(cause("InvalidOperationException",0)==null&&
+                ActivityLog.Parse(retry(0,1,"Error",0).Replace("服务器状态查询失败","服务端状态格式异常")).Message.Contains("服务端状态格式异常"),
+                "specific query reason replaced by generic error");
         }
         static void RecentActivityLimit(RuntimeStore store) {
             for(int index=0;index<35;index++)store.Log("boost-confirmed",new {delta=index});

@@ -107,7 +107,7 @@ namespace Tappo {
             try {
                 result=await client.Server().ConfigureAwait(false);
                 if(Status.state==null||string.IsNullOrEmpty(Status.state.accountKey)||result.accountKey!=Status.state.accountKey)
-                    throw new InvalidOperationException("查询期间账号已变化");
+                    throw new InvalidOperationException(Connection.QueryAccountChanged);
             }
             catch(Exception error) {throw new ReadQueryException("读取服务器状态",error);}
             AcceptServer(result);synthesisNeedsServerSync=false;return result;
@@ -123,7 +123,7 @@ namespace Tappo {
                server.accountKey==journal.before.accountKey&&Status.state!=null&&Status.state.accountKey==server.accountKey)
                 AcceptServer(server);
         }
-        void ResetRetry() {Status.readRetryAt=null;Status.readRetryNotBefore=null;Status.readRetryCount=0;Status.readRetryError=null;Status.readRetryStage=null;}
+        void ResetRetry() {Status.readRetryAt=null;Status.readRetryNotBefore=null;Status.readRetryCount=0;Status.readRetryError=null;Status.readRetryStage=null;Status.readRetryQueryMessage=null;}
         void ConnectionFailed(Exception error) {
             Status.connectionFailure=Connection.Classify(error);
             if(!Status.disconnectedSince.HasValue) Status.disconnectedSince=now();
@@ -131,12 +131,14 @@ namespace Tappo {
         void Retry(string operation,string stage,string errorType,int code=0,int httpStatus=0,int minimumMs=0,int requiredMs=-1,Exception failure=null) {
             Status.readRetryCount++;
             Status.readRetryStage=stage;
+            var reason=failure==null?null:failure.GetBaseException().Message;
+            Status.readRetryQueryMessage=Connection.QueryFailure(stage,operation,Status.connectionFailure,errorType,httpStatus,reason);
             var seconds=Math.Min(60,5*(1<<Math.Min(4,Status.readRetryCount-1)));
             var jitter=random.Next(0,1001);var milliseconds=seconds==60?60000-jitter:seconds*1000+jitter;
             milliseconds=Math.Max(milliseconds,Math.Max(minimumMs,(httpStatus==403||httpStatus==429)?60000:0));
             Status.readRetryAt=now()+milliseconds;Status.readRetryError=operation+"，等待自动重试";
             Status.readRetryNotBefore=now()+Math.Max(requiredMs<0?minimumMs:requiredMs,(httpStatus==403||httpStatus==429)?60000:0);
-            store.Log("read-query-retry",new {operation=operation,stage=stage,errorType=errorType,connectionFailure=Status.connectionFailure,code=code,httpStatus=httpStatus,attempt=Status.readRetryCount,backoffSeconds=seconds,retryAfterSeconds=(milliseconds+999)/1000,retryDelayMs=milliseconds,message=failure==null?null:failure.GetBaseException().Message,detail=failure==null?null:failure.ToString()});
+            store.Log("read-query-retry",new {operation=operation,stage=stage,errorType=errorType,connectionFailure=Status.connectionFailure,code=code,httpStatus=httpStatus,attempt=Status.readRetryCount,backoffSeconds=seconds,retryAfterSeconds=(milliseconds+999)/1000,retryDelayMs=milliseconds,message=reason,detail=failure==null?null:failure.ToString()});
             Publish(Status.readRetryError);
         }
         void BoundAccount(Journal journal,Snapshot after,ServerState server) {
@@ -260,6 +262,7 @@ namespace Tappo {
             if(after.errorType!=null||after.outcome=="unknown")Retry("核对领取结果",after.failureStage,after.errorType??"Unverifiable",after.code,after.httpStatus,Math.Max(after.retryAfterMs,after.outcome=="unknown"?30000:0));
             else {
                 Status.claimSync=SingleClaimSync(journal,after);
+                Status.readRetryQueryMessage=null;
                 Status.readRetryAt=now()+1000;Status.readRetryError="正在核对领取结果";Publish("正在核对领取结果");
             }
         }

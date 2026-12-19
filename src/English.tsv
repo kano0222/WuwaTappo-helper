@@ -453,6 +453,15 @@ v{0} 更新内容	v{0} Release notes
 所选桌宠尚未运行。	The selected desktop pet is not running.
 所选桌宠已退出。	The selected desktop pet has exited.
 服务器状态查询失败	Could not read server status.
+服务器状态查询超时	Server status check timed out
+服务器状态查询异常	Server status check failed
+无法连接服务器	Could not connect to the server
+身份验证失败，请检查桌宠登录状态	Authentication failed. Check your desktop pet sign-in.
+服务器拒绝了本次查询	The server denied this status check
+请求过于频繁	Too many requests
+服务器暂时不可用	Server temporarily unavailable
+服务器状态查询失败（HTTP {0}）	Server status check failed (HTTP {0})
+约 {0} 秒后自动重试	Retrying automatically in about {0} s
 未确认领取结果，不自动重试	Claim unconfirmed. No automatic retry.
 桌宠调试端口已变化。	The desktop pet debug port changed.
 桌宠调试端口已变化，请重新连接。	The desktop pet debug port changed. Reconnect to continue.

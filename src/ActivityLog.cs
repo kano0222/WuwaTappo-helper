@@ -15,7 +15,8 @@ namespace Tappo {
         internal string reconnectKind,retryTitle,retryReason;
         internal int attempt;
         internal bool partialRetry;
-        internal bool waitingForPet;
+        internal int? queryHttpStatus;
+        internal bool automaticWait;
         public string Level {get {return error?"WARN":"INFO";}}
         internal static string FormatTime(DateTime local) {return local.ToString("MM-dd HH:mm:ss");}
         public string Time {get {return FormatTime(at.LocalDateTime);}}
@@ -39,7 +40,7 @@ namespace Tappo {
                 return UiText.Get(retryTitle)+": "+UiText.Display(retryReason);
             return UiText.Display(accountSync?
             message.Substring(0,message.Length-"确认中".Length)+"奖励已到账，等待账号同步":message);}}
-        public System.Windows.Media.Brush Marker {get {return waitingForPet?System.Windows.Media.Brushes.Peru:error?System.Windows.Media.Brushes.IndianRed:
+        public System.Windows.Media.Brush Marker {get {return automaticWait?System.Windows.Media.Brushes.Peru:error?System.Windows.Media.Brushes.IndianRed:
             confirming||Module=="次数补充"?System.Windows.Media.Brushes.Peru:
             Module=="领取核验"?System.Windows.Media.Brushes.SeaGreen:System.Windows.Media.Brushes.DarkGray;}}
         public string Line { get {return at.ToLocalTime().ToString("MM-dd HH:mm:ss")+"    "+Message.Replace('\r',' ').Replace('\n',' ');} }
@@ -62,6 +63,9 @@ namespace Tappo {
         }
         // The overview compacts consecutive retries only. Keep the original rows for search and export.
         static bool SameRetry(ActivityRecord newer,ActivityRecord older) {
+            // A timeout and an unclassified failure may alternate in one run. Keep HTTP responses distinct.
+            if(newer.queryHttpStatus.HasValue)
+                return newer.queryHttpStatus==older.queryHttpStatus&&older.attempt>0&&newer.attempt==older.attempt+1;
             return newer.reconnectKind!=null&&newer.reconnectKind==older.reconnectKind&&newer.message==older.message&&
                 (newer.attempt==0||older.attempt==0||newer.attempt==older.attempt+1);
         }
@@ -74,23 +78,26 @@ namespace Tappo {
         internal static IEnumerable<ActivityRecord> Overview(IEnumerable<ActivityRecord> rows) {
             ActivityRecord latest=null,previous=null;
             int count=0;
+            bool mixed=false;
             foreach(var row in rows) {
                 if(latest!=null&&!SameRetry(previous,row)) {
-                    yield return RetrySummary(latest,count,previous.partialRetry);
+                    yield return RetrySummary(latest,count,previous.partialRetry,mixed);
                     latest=null;
                 }
-                if(row.reconnectKind==null)yield return row;
-                else if(latest==null) {latest=row;count=1;}
-                else count++;
+                if(row.reconnectKind==null&&!row.queryHttpStatus.HasValue)yield return row;
+                else if(latest==null) {latest=row;count=1;mixed=false;}
+                else {count++;mixed|=row.message!=latest.message;}
                 previous=row;
             }
-            if(latest!=null)yield return RetrySummary(latest,count,previous.partialRetry);
+            if(latest!=null)yield return RetrySummary(latest,count,previous.partialRetry,mixed);
         }
-        static ActivityRecord RetrySummary(ActivityRecord row,int count,bool partial) {
+        static ActivityRecord RetrySummary(ActivityRecord row,int count,bool partial,bool mixed) {
             var waiting=row.reconnectKind=="main-not-ready"||
                 (row.reconnectKind=="debug-unavailable"||row.reconnectKind=="")&&row.retryReason=="所选桌宠尚未运行。";
             var title=waiting?UiText.Get(row.reconnectKind=="main-not-ready"?"正在等待桌宠启动":"等待桌宠启动"):row.Message;
-            return new ActivityRecord {at=row.at,loggedAt=row.loggedAt,Module=row.Module,error=row.error,waitingForPet=waiting,
+            if(mixed)title=UiText.Get("服务器状态查询异常");
+            var automatic=row.queryHttpStatus.HasValue&&row.queryHttpStatus!=401&&row.queryHttpStatus!=403;
+            return new ActivityRecord {at=row.at,loggedAt=row.loggedAt,Module=row.Module,error=row.error,automaticWait=waiting||automatic,
                 message=partial?UiText.Format("{0} · 至少重试 {1} 次",title,count):
                     count==1?title:UiText.Format("{0} · 重试 {1} 次",title,count)};
         }
@@ -163,6 +170,7 @@ namespace Tappo {
             var ev=Json.Decode<Dictionary<string,object>>(row);var name=Field(ev,"event");string text=null;bool error=false;
             var reason=Field(ev,"message");var stage=Field(ev,"stage");var kind=Field(ev,"errorType");
             string reconnect=null,retryTitle=null;
+            int? queryHttpStatus=null;
             int attempt=0;
             bool confirming=name=="claim-received"||name=="claim-pair-slot"&&Field(ev,"outcome")=="success";
             bool claim=confirming||name=="claim-confirmed";
@@ -199,13 +207,18 @@ namespace Tappo {
                 ?"已归档合成记录，已关闭自动升阶合成":"已保留记录，未重发上次操作";
             else if(name=="read-query-retry") {
                 error=true;text=Connection.RetryMessage(stage,Field(ev,"connectionFailure"));
-                if(stage=="connect"||Field(ev,"connectionFailure")!=null) {
-                    reconnect=Field(ev,"connectionFailure")??"";
-                    int.TryParse(Field(ev,"attempt"),out attempt);
-                }
+                if(stage=="connect"||Field(ev,"connectionFailure")!=null)reconnect=Field(ev,"connectionFailure")??"";
                 var operation=Field(ev,"operation");
-                if(!string.IsNullOrWhiteSpace(reason)) {retryTitle=text;text+="："+reason;}
+                int httpStatus;
+                int.TryParse(Field(ev,"httpStatus"),out httpStatus);
+                var query=Connection.QueryFailure(stage,operation,Field(ev,"connectionFailure"),kind,httpStatus,reason);
+                if(query!=null) {
+                    text=query;
+                    if(query!=Connection.QueryAccountChanged)queryHttpStatus=httpStatus;
+                }
+                else if(!string.IsNullOrWhiteSpace(reason)) {retryTitle=text;text+="："+reason;}
                 else if(!string.IsNullOrWhiteSpace(operation))text+="（"+operation+"）";
+                if(reconnect!=null||query!=null)int.TryParse(Field(ev,"attempt"),out attempt);
             }
             else if(name=="operation-state"&&!string.IsNullOrEmpty(kind)) {
                 error=true;text=stage=="local-save"?"计数保存失败，正在重试":stage=="request"?"领取结果尚未确认，正在核对":stage=="verify"?"领取结果查询失败，正在重试":"领取结果仍在核对中";
@@ -223,7 +236,7 @@ namespace Tappo {
             var module=resolvedAction=="boost"?"次数补充":SynthesisPlan.IsPendingKind(resolvedAction)||synthesis?"合成":claim||name=="claim-review"||name=="pending-resolved"?"领取核验":
                 name.StartsWith("boost-",StringComparison.Ordinal)?"次数补充":
                 name.StartsWith("read-query-",StringComparison.Ordinal)||name=="connection-restored"?"桌宠连接":"运行控制";
-            return new ActivityRecord {at=at,loggedAt=loggedAt,reconnectKind=reconnect,attempt=attempt,retryTitle=retryTitle,retryReason=reason,message=text,Module=module,error=error,operationId=operationId,
+            return new ActivityRecord {at=at,loggedAt=loggedAt,reconnectKind=reconnect,queryHttpStatus=queryHttpStatus,attempt=attempt,retryTitle=retryTitle,retryReason=reason,message=text,Module=module,error=error,operationId=operationId,
                 confirming=confirming,resolvesPending=name=="pending-resolved"};
         }
         static IEnumerable<string> Rows(string path) {

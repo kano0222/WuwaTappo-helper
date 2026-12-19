@@ -997,7 +997,7 @@ namespace Tappo {
                 indicator.ToolTip=detail==message||string.IsNullOrWhiteSpace(detail)?null:UiText.Display(detail);
                 return;
             }
-            indicator.ToolTip=waiting&&!alert?UiText.Get(message)+(string.IsNullOrWhiteSpace(detail)||detail==message?"":"\n"+UiText.Display(detail)):null;
+            indicator.ToolTip=waiting&&!alert?UiText.Display(message)+(string.IsNullOrWhiteSpace(detail)||detail==message?"":"\n"+UiText.Display(detail)):null;
             var heading=E<TextBlock>("MiniAlertMessage");
             var explanation=E<TextBlock>("MiniDetailMessage");
             heading.Text=UiText.Display(message);
@@ -2285,8 +2285,13 @@ namespace Tappo {
                 if(alive) {
                     color=label=="运行中"?"#E2EFDD":"#FFF0D1";
                     if(label=="等待登录") {message="请在桌宠中登录";detail="登录后会自动继续。";}
-                    if(label=="等待重试") {message=Connection.RetryMessage(s.readRetryStage,s.connectionFailure);detail=UiText.Format("{0}；约 {1} 秒后重试。",UiText.Display(s.readRetryError??"暂时无法获取桌宠信息"),
-                        Math.Max(0,(long)Math.Ceiling((s.readRetryAt.Value-ReadClock())/1000.0)));}
+                    if(label=="等待重试") {
+                        var seconds=Math.Max(0,(long)Math.Ceiling((s.readRetryAt.Value-ReadClock())/1000.0));
+                        var query=s.readRetryStage=="query"&&s.connectionFailure==null?s.readRetryQueryMessage:null;
+                        message=query??Connection.RetryMessage(s.readRetryStage,s.connectionFailure);
+                        detail=query!=null?UiText.Format("约 {0} 秒后自动重试",seconds):
+                            UiText.Format("{0}；约 {1} 秒后重试。",UiText.Display(s.readRetryError??"暂时无法获取桌宠信息"),seconds);
+                    }
                     if(label=="处理中") {message="正在核对上次操作结果";detail=s.manuallyPaused?"已停止运行，核对完成后仍保持停止。":s.paused?"核对完成后会自动继续。":"";}
                     if(label=="需处理"&&s.fault!=null) {color="#F8E0D8";message=pending?"":"后台已暂停";detail=pendingNotice?"":PendingFaultText(s.fault);}
                     if(label=="检查中") {

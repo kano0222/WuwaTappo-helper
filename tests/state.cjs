@@ -205,7 +205,8 @@ const drain=async()=>{for(let i=0;i<20;i++)await Promise.resolve()};
    $onAction(fn,detached){assert.equal(detached,true);assert.equal(listener,undefined);listener=fn;return ()=>{listener=undefined;};}};
  const action=(name,args,apply)=>{let done;listener({name,args,after:fn=>{done=fn;}});apply();done?.();};
  const module={env:'cn-cn-prod',store,locked:()=>false,decode:x=>x,
-   async user(){calls++;if(mode==='hang')return new Promise(()=>{});if(mode==='offline')throw Error('offline');if(mode==='limited'||mode==='retry-after')throw Object.assign(Error('limited'),{status:mode==='limited'?429:503,retryAfterMs:120000});
+   async user(){calls++;if(mode==='hang')return new Promise(()=>{});if(mode==='offline')throw Object.assign(Error('offline'),{name:'NetworkError'});
+     if(mode==='limited'||mode==='retry-after')throw Object.assign(Error('limited'),{status:mode==='limited'?429:503,retryAfterMs:120000});
      return {cuid:store.userInfo.cuid,total_click_count:3000,total_click_consume:1000,left_treasure_chest:50000,right_treasure_chest:60000};}};
  const math=Object.create(Math);math.random=()=>0.5;
  const context=vm.createContext({module,crypto:webcrypto,TextEncoder,Uint8Array,Math:math,Date:{now:()=>now,parse:Date.parse},
@@ -273,11 +274,41 @@ const drain=async()=>{for(let i=0;i<20;i++)await Promise.resolve()};
  now=130000;mode='hang';const hung=api.readServer(undefined,baseline);const rejected=assert.rejects(hung);await drain();const hangingCalls=calls;
  now=138000;for(const [id,t]of [...timers])if(t.at<=now){timers.delete(id);t.fn()};await rejected;await drain();
  mode='success';now=144000;await api.readServer();assert.equal(calls,hangingCalls+1,'permanent pending read prevented recovery');
- now=146000;mode='offline';await assert.rejects(api.readServer());const failedCalls=calls;
+ now=146000;mode='offline';await assert.rejects(api.readServer(),error=>{
+   const info=api.failure(error,'query');
+   assert.equal(info.errorType,'NetworkError');
+   assert.equal(info.retryAfterMs,5500);assert.equal(info.requiredRetryAfterMs,2000);
+   for(const stage of ['request','verify','reward-verify'])assert.equal(api.failure(error,stage).errorType,'Error');
+   return true;
+ });
+ const failedCalls=calls;
+ for(const name of ['Error','TypeError','TimeoutError','AbortError'])assert.equal(api.failure({name},'query').errorType,name);
+ assert.equal(api.failure({name:'UnknownError'},'query').errorType,'Error');
  assert.equal(api.retryQuery(),2000,'manual retry bypassed minimum query spacing');now=148000;
  assert.equal(api.retryQuery(),0);mode='success';await api.readServer();assert.equal(calls,failedCalls+1,'manual retry retained ordinary backoff');
  now=150000;mode='retry-after';await assert.rejects(api.readServer());assert.equal(api.retryQuery(),120000,'manual retry bypassed non-429 Retry-After');
  mode='success';now=270000;await api.readServer();
+ const originalUser=module.user;
+ for(const scenario of ['foreign','switch','missing']){
+   now+=65000;
+   module.user=async()=>{
+     const data=await originalUser();
+     if(scenario==='switch')store.userInfo.cuid='other';
+     if(scenario==='foreign')data.cuid='other';
+     if(scenario==='missing')delete data.cuid;
+     return data;
+   };
+   await assert.rejects(api.readServer(),error=>{
+     const info=api.failure(error,'query');
+     assert.equal(info.errorType,scenario==='missing'?'Error':'AccountChanged');
+     assert.equal(api.failure(error,'verify').errorType,'Error');
+     assert.equal(info.requiredRetryAfterMs,2000);
+     assert(!JSON.stringify(info).includes('other'));
+     return true;
+   });
+   store.userInfo.cuid='private-test-id';
+ }
+ module.user=originalUser;
  // Reopening the state view must share the listener and must not infer an ACK from a gross count.
  api=await vm.runInContext('(async()=>{'+script+'return {snapshot,readServer,claimClickNum,beginNativeCooldown,syncNativeCooldown}})()',context);
  assert.equal(api.claimClickNum(3000,api.snapshot()),3000);

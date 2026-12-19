@@ -86,6 +86,7 @@ namespace Tappo {
         public bool running, paused, petClosed, automationDisconnected;
         public bool recovering,manuallyPaused,pauseSavePending; public string recoveryStage;
         public long? readRetryAt; public int readRetryCount; public string readRetryError,readRetryStage;
+        public string readRetryQueryMessage;
         public long? readRetryNotBefore; public string retryCommandId; public bool retrying;
         public bool? connected; public long? disconnectedSince; public string connectionFailure;
         public bool stoppedWithoutClose;

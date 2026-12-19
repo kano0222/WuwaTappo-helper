@@ -10,6 +10,24 @@ namespace Tappo {
         public MainWindowNotReadyException() : base("桌宠还未启动完成，请稍候。") {}
     }
     internal static class Connection {
+        internal const string QueryAccountChanged="查询期间账号已变化";
+        internal const string QueryFailed="服务器状态查询失败";
+        // Only ordinary server reads use this presentation. Pending operations have their own guidance.
+        internal static string QueryFailure(string stage,string operation,string connectionFailure,string errorType,int httpStatus,string reason=null) {
+            if(stage!="query"||operation!="读取服务器状态"||connectionFailure!=null)return null;
+            if(reason==QueryAccountChanged)return QueryAccountChanged;
+            if(!string.IsNullOrWhiteSpace(reason)&&reason!=QueryFailed)return null;
+            if(errorType=="AccountChanged"&&httpStatus==0)return QueryAccountChanged;
+            if(httpStatus==401)return "身份验证失败，请检查桌宠登录状态";
+            if(httpStatus==403)return "服务器拒绝了本次查询";
+            if(httpStatus==429)return "请求过于频繁";
+            if(httpStatus>=500&&httpStatus<=599)return "服务器暂时不可用";
+            if(httpStatus>=400&&httpStatus<=499)return "服务器状态查询失败（HTTP "+httpStatus+"）";
+            if(errorType=="TimeoutError"||errorType=="TimeoutException")return "服务器状态查询超时";
+            if(errorType=="NetworkError")return "无法连接服务器";
+            if(errorType=="Error"||errorType=="TypeError")return QueryFailed;
+            return null;
+        }
         public static string RetryMessage(string stage,string kind=null) {
             if(kind=="incompatible")return "暂不支持当前桌宠版本";
             if(kind=="main-not-ready")return "正在等待桌宠启动";

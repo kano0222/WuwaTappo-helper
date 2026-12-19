@@ -25,7 +25,9 @@ const failure=(error,stage)=>{
   const status=Number(error?.httpStatus??error?.status??error?.response?.status??0);
   const raw=error?.response?.headers?.get?.('Retry-After')??error?.retryAfter;
   const retry=Number(error?.retryAfterMs??(Number.isFinite(Number(raw))?Number(raw)*1000:Math.max(0,Date.parse(raw)-Date.now())));
-  return {failureStage:stage,errorType:['Error','TypeError','TimeoutError','AbortError'].includes(error?.name)?error.name:'Error',
+  const known=['Error','TypeError','TimeoutError','AbortError'].includes(error?.name)||
+    (stage==='query'&&['NetworkError','AccountChanged'].includes(error?.name));
+  return {failureStage:stage,errorType:known?error.name:'Error',
     httpStatus:Number.isInteger(status)&&status>=400&&status<=599?status:0,
     code:Number.isSafeInteger(Number(error?.code))?Number(error.code):0,
     retryAfterMs:Math.min(2147480000,Math.max(0,Number.isFinite(retry)?retry:0)),
@@ -46,8 +48,14 @@ const freshClaimRead=state=>{
   const age=Date.now()-state?.observedAt;
   return Number.isSafeInteger(state?.observedAt)&&age>=0&&age<5000;
 };
+const accountChanged=()=>Object.assign(new Error('账号已变化'),{name:'AccountChanged'});
+const checkQueryAccount=()=>{
+  if(!sameAccount())throw accountChanged();
+  if(locked())throw new Error('账号或更新状态已变化');
+};
 const accountState=data=>{
-  if(data?.cuid==null||String(data.cuid)!==String(account))throw new Error('账号已变化');
+  if(data?.cuid==null||data.cuid==='')throw new Error('服务端状态格式异常');
+  if(String(data.cuid)!==String(account))throw accountChanged();
   const values=['total_click_count','total_click_consume','left_treasure_chest','right_treasure_chest']
     .map(key=>data[key]==null?NaN:Number(data[key]));
   if(!values.every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('服务端状态格式异常');
@@ -55,7 +63,7 @@ const accountState=data=>{
   return {accountKey,total,consumed,left,right,observedAt:Date.now()};
 };
 const readServer=async(timing,baseline)=>{
-  if(!sameAccount()||locked())throw new Error('账号或更新状态已变化');
+  checkQueryAccount();
   let q=globalThis.__TAPPO_HELPER_QUERY__;
   if(!q||q.accountKey!==accountKey||(q.store&&q.store!==s))
     q=globalThis.__TAPPO_HELPER_QUERY__={accountKey,store:s,nextAt:0,failures:0,promise:null};
@@ -71,11 +79,11 @@ const readServer=async(timing,baseline)=>{
       q.nextAt=Date.now()+2000;
       q.requiredAt=q.nextAt;
       try{
-        if(!sameAccount()||locked())throw new Error('账号或更新状态已变化');
+        checkQueryAccount();
         // Bound the shared read itself, not just each observer. A late reply is discarded.
         if(timing)timing.requestStartedAt=Date.now();
         const data=m[__DECODE__](await bounded(Promise.resolve().then(queryUser),8000));
-        if(!sameAccount())throw new Error('账号已变化');
+        if(!sameAccount())throw accountChanged();
         q.state=accountState(data);q.failures=0;return q.state;
       }catch(error){
         const info=failure(error,'query');q.failures++;
@@ -89,7 +97,7 @@ const readServer=async(timing,baseline)=>{
     const current=q.promise;current.then(()=>{if(q.promise===current)q.promise=null},()=>{if(q.promise===current)q.promise=null});
   } else if(timing)timing.sharedQuery=true;
   const data=await bounded(q.promise,8000);
-  if(!sameAccount())throw new Error('账号已变化');
+  if(!sameAccount())throw accountChanged();
   // A query started by an earlier helper on the same page still returns the original response.
   return data===q.state?data:(q.state=accountState(data));
 };
