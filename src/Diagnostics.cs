@@ -38,9 +38,11 @@ namespace Tappo {
     }
     internal sealed class ReviewEvidence {
         public int attempts;
-        public long elapsedMs,assetId,quantityBefore;
+        public long elapsedMs;
+        public long? assetId,quantityBefore;
         public long? quantityAfter,secondAssetId,secondBefore,secondAfter;
-        public bool debitMatched,cooldownMatched,totalMatched;
+        public bool debitMatched,cooldownMatched;
+        public bool? totalMatched;
     }
     internal sealed class DiagnosticEvent {
         public ReviewEvidence evidence;

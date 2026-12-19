@@ -46,6 +46,7 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
       return {code:0,data:[{asset_id:123,quantity:5+(calls&&kind!=='bag-unchanged'&&!(kind==='bag-delayed'&&bagReads<4)?1:0),
         ...(kind==='bag-details'?{asset_name:'bag-item',asset_type:'emote',rarity:'rare'}:{})}]};
     },async open(payload){calls++;assert.deepEqual(JSON.parse(JSON.stringify(payload)),{place:side,click_num:kind==='reported-query-count'?3006:3000});
+      if(kind==='reject-local'){store.userInfo[side+'_treasure_chest']=990000;return {code:70006};}
       if(kind.startsWith('reject'))return {code:Number(kind.slice(6))};
       if(kind==='long')await new Promise(r=>release=r);
       if(kind==='timeout')throw Error('request timeout');
@@ -276,6 +277,12 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
       assert.equal(f.stats().state.left,1000);assert.equal(f.stats().emits,0);
     }
     if(kind==='server-regressed')assert.equal(result.waitReason,'cumulative');
+  }
+  for(const side of ['left','right']){
+    const f=fixture('reject-local',side);await f.evaluate();const result=await f.settle();
+    assert.equal(result.outcome,'rejected');assert.equal(result.rejectionLocalObserved,true);assert.equal(result[side],990000);
+    assert.equal(result.confirmedServer[side],side==='left'?3000:2000);
+    assert.equal((await f.evaluate(true))[side],990000);assert.equal(f.stats().calls,1);checks+=6;
   }
   for(const code of [70004,70005,70006]){
     const f=fixture('reject'+code);await f.evaluate();const result=await f.settle();assert.equal(result.outcome,'rejected');assert.equal(result.code,code);assert.equal(f.stats().calls,1);assert.equal(f.stats().applies,0);checks++;

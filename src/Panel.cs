@@ -2104,6 +2104,9 @@ namespace Tappo {
                 if(action=="reset"&&!WorkerOwnership.MayBeRunning(targetStore,readTarget(),InspectIdentity)) {
                     using(WorkerOwnership.Acquire(targetStore)) {
                         WorkerOwnership.CheckReservation(targetStore);
+                        var pending=targetStore.Read<Journal>("pending.json");
+                        if(pending!=null&&pending.ReviewBlocked(readTarget(),false))
+                            throw new InvalidOperationException(Journal.ReviewAccountHint);
                         var archive=targetStore.ResolvePending(pendingHash);
                         SetNotice(target,archive==null?"合成结果已确认":"记录已保留，请点击启动后台。",true);
                     }
@@ -2194,6 +2197,7 @@ namespace Tappo {
                 var hash=store.PendingHash();
                 var journal=ReadPendingGuidance();
                 if(journal==null)throw new InvalidOperationException(PendingReadError);
+                if(journal.ReviewBlocked(status,alive))throw new InvalidOperationException(Journal.ReviewAccountHint);
                 var entry=managed?Instances.Managed(install).FirstOrDefault(item=>item.id==(store.InstanceId??"")):null;
                 var confirmed=ConfirmReset!=null?ConfirmReset():ConfirmationDialog.ForPending(Window,journal,entry==null?"":entry.DisplayName,!alive).Show()==ConfirmationChoice.Primary;
                 if(confirmed) await Act("reset",hash);
@@ -2260,14 +2264,16 @@ namespace Tappo {
                     }
                 }
                 var pending=runtime.pending;
-                var canConfirm=pending&&(!alive||!stale&&s.paused&&s.fault!=null&&!s.recovering);
+                var canConfirm=pending&&(!alive||!stale&&!s.pauseSavePending&&s.paused&&s.fault!=null&&!s.recovering);
                 var journal=canConfirm?ReadPendingGuidance():null;
+                var blockedReview=journal!=null&&journal.ReviewBlocked(s,alive);
+                if(blockedReview)canConfirm=false;
                 // Fold only known journal notices into the guidance. Preserve independent failures.
                 var pendingNotice=canConfirm&&s!=null&&s.fault!=null&&s.fault==Worker.PendingMessage(journal);
                 var missingProof=journal!=null&&journal.action!=null&&(journal.action.kind=="claim"||journal.action.kind=="claim-pair")&&
                     s!=null&&s.fault=="缺少原始领取证据。请核对桌宠结果，再确认并继续。";
                 var timedOut=journal!=null&&journal.review!=null&&journal.review.held;
-                E<Button>("RecheckButton").Visibility=timedOut&&alive&&s.recoveryStage=="verification-timeout"?
+                E<Button>("RecheckButton").Visibility=canConfirm&&timedOut&&alive&&s.recoveryStage=="verification-timeout"?
                     Visibility.Visible:Visibility.Collapsed;
                 pendingNotice|=missingProof||timedOut&&s!=null&&s.fault=="长时间未能确认宝箱领取结果。";
                 if(canConfirm)ShowPendingGuidance(journal,missingProof,!alive&&!unknown&&s!=null&&!s.running);
@@ -2302,6 +2308,12 @@ namespace Tappo {
                     if(!pendingNotice&&!string.IsNullOrWhiteSpace(s.fault))detail=UiText.Format("上次错误：{0}",UiText.Display(PendingFaultText(s.fault)))+"\n"+detail;
                 } else if(unknown) {
                     label="状态未知";color="#FFF0D1";message="无法确认后台状态";detail=UiText.Format("{0}，当前显示上次记录。请勿重复启动；请导出日志。",StatusAge(s));
+                }
+                if(alive&&!stale&&s.pauseSavePending) {
+                    label="已停止";color="#FFF0D1";message=Worker.PauseSaveMessage;detail="";
+                }
+                if(blockedReview&&!unknown) {
+                    label="需处理";color="#F8E0D8";message=Journal.ReviewAccountHint;detail="";
                 }
                 bool showStartupError=!Busy&&!alive&&startupError!=null;
                 if(showStartupError) {label="启动失败";color="#F8E0D8";message="后台启动失败";detail=startupError;}
@@ -2341,7 +2353,7 @@ namespace Tappo {
                 ShowRunDetails(message,displayedDetail);
                 bool waitingForLogin=label=="等待登录";
                 var waiting=waitingForLogin||pending&&!canConfirm||alive&&(s.recovering||s.readRetryAt.HasValue||connectionHint!=null);
-                var alert=canConfirm||showStartupError||stale||unknown||exited||s!=null&&s.fault!=null||connectionNeedsUserAction||
+                var alert=canConfirm||blockedReview||alive&&s.pauseSavePending||showStartupError||stale||unknown||exited||s!=null&&s.fault!=null||connectionNeedsUserAction||
                     unconfirmedCommand!=null||noticeActionFailure;
                 PresentMiniStatus(label,message,waitingForLogin&&!alert?detail:displayedDetail,Busy,waiting,alert,canConfirm);
                 Text("AvailableValue",state==null||!state.available.HasValue?"—":state.available.Value.ToString("N0"));

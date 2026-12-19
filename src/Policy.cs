@@ -58,10 +58,16 @@ namespace Tappo {
                 after.Slot(side)!=b.Slot(side)||after.Slot(other)!=before.Slot(other)||b.Slot(other)!=a.Slot(other)||after.claimBusy)
                 throw new InvalidOperationException("领取结果未能按槽位确认，已暂停且不会自动重发");
         }
-        public static string ConfirmRejected(int code,Snapshot before,Snapshot after,ServerState a,ServerState b) {
+        internal static bool ClaimRejected(int code) {return code==70004||code==70005||code==70006;}
+        internal static bool RejectionMatches(Snapshot before,Snapshot after,ServerState a,ServerState b,Journal journal=null) {
             a.Validate(); b.Validate();
-            if(!new[]{70004,70005,70006}.Contains(code)||after.consumed!=before.consumed||b.consumed!=a.consumed||
-                after.left!=before.left||after.right!=before.right||b.left!=a.left||b.right!=a.right)
+            // Local cooldowns may still be at their original values or have synced to the server baseline.
+            return after.consumed==before.consumed&&b.consumed==a.consumed&&b.left==a.left&&b.right==a.right&&
+                (after.left==before.left||journal!=null&&journal.localLeftBefore.HasValue&&after.left==journal.localLeftBefore)&&
+                (after.right==before.right||journal!=null&&journal.localRightBefore.HasValue&&after.right==journal.localRightBefore);
+        }
+        public static string ConfirmRejected(int code,Snapshot before,Snapshot after,ServerState a,ServerState b,Journal journal=null) {
+            if(!ClaimRejected(code)||!RejectionMatches(before,after,a,b,journal))
                 throw new InvalidOperationException("服务器拒绝后的状态仍不确定，保留记录且不自动重试");
             return code==70006?"服务器仍判定宝箱冷却中，已暂停；稍后可继续":code==70005?"服务器判定次数不足，已暂停":"服务器判定暂无可领取宝箱，已暂停";
         }

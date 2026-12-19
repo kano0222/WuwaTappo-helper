@@ -88,7 +88,7 @@
       observeClaimBag(tx,readBag,qualifies):null;
     const server=await query;check();const local=snapshot();
     tx.observedServer=server;tx.serverObservedAt=server.observedAt;
-    if(tx.rejection!==null){tx.result={...local,claimBusy:false,outcome:'rejected',rejected:true,code:tx.rejection,left:server.left,right:server.right,confirmedServer:server};return;}
+    if(tx.rejection!==null){tx.result={...local,claimBusy:false,outcome:'rejected',rejected:true,code:tx.rejection,rejectionLocalObserved:true,confirmedServer:server};return;}
     if(!tx.receipt||!tx.reward||![tx.before.consumed,tx.before.consumed+1000].includes(local.consumed)||server.consumed<tx.initial.consumed||
        server.consumed>tx.initial.consumed+1000||server[other]!==tx.initial[other]){tx.waitReason=null;tx.result={outcome:'unknown'};return;}
     const waits=[];

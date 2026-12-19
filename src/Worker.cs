@@ -197,11 +197,27 @@ namespace Tappo {
             if(after.rejected||after.outcome=="rejected") {
                 var serverAfter=after.confirmedServer??await ReadServer(true).ConfigureAwait(false);
                 BoundAccount(journal,after,serverAfter);
-                Policy.ConfirmRejected(after.code,before,after,journal.server,serverAfter);
-                store.Log("claim-rejected",new {side=action.side,code=after.code,operationId=journal.id,before=before,after=after,serverBefore=journal.server,serverAfter=serverAfter});
+                var code=after.code;
+                // Older pages projected server cooldowns onto the cached local snapshot.
+                if(Policy.ClaimRejected(code)&&(!after.rejectionLocalObserved||
+                    !Policy.RejectionMatches(before,after,journal.server,serverAfter,journal))) {
+                    // The page replays the original rejection. Only count fresh, same-account observations.
+                    serverAfter=await ReadServer(true).ConfigureAwait(false);
+                    after=await ReadSnapshot().ConfigureAwait(false);
+                    BoundAccount(journal,after,serverAfter);
+                    if(!after.loggedIn||after.locked)throw new InvalidOperationException("等待登录或更新完成后核对领取结果");
+                    if(!Policy.RejectionMatches(before,after,journal.server,serverAfter,journal)) {
+                        if(TrackClaimFailure(journal,"rejected-conflict",serverAfter,true,null,null,code))return;
+                        Status.recovering=true;Status.recoveryStage="rejected-conflict";
+                        Status.fault="领取结果尚未确认，已保留记录并自动核对。";
+                        Retry("核对领取结果",Status.recoveryStage,"Unverifiable",code,0,30000);return;
+                    }
+                }
+                Policy.ConfirmRejected(code,before,after,journal.server,serverAfter,journal);
+                store.Log("claim-rejected",new {side=action.side,code,operationId=journal.id,before=before,after=after,serverBefore=journal.server,serverAfter=serverAfter});
                 store.ClearPending();Status.state=after;Status.fault=null;Status.recovering=false;ResetRetry();
                 claimRejections++;Status.readRetryCount=claimRejections-1;
-                Retry("服务器暂未允许领取，稍后重新同步","rejected","BusinessError",after.code,0,after.code==70006?5000:10000);return;
+                Retry("服务器暂未允许领取，稍后重新同步","rejected","BusinessError",code,0,code==70006?5000:10000);return;
             }
             if((after.outcome=="confirmed"||(!recovery&&after.outcome==null))&&after.rewardVerified&&after.reward!=null&&after.reward.assetId>0&&after.reward.quantityAfter>after.reward.quantityBefore) {
                 var serverAfter=after.confirmedServer??await ReadServer(true).ConfigureAwait(false);
@@ -228,7 +244,7 @@ namespace Tappo {
             }
             if(recovery&&after.operationId==journal.id&&after.accountKey==before.accountKey&&
                after.outcome=="unknown"&&after.failureStage=="receipt-missing") {
-                HoldUnverifiableClaim(journal);return;
+                HoldUnverifiableOperation(journal);return;
             }
             if(recovery&&after.verificationFailed&&after.outcome=="unknown"&&after.errorType==null&&
                after.httpStatus==0&&after.retryAfterMs==0&&after.requiredRetryAfterMs==0&&
@@ -268,7 +284,7 @@ namespace Tappo {
             } catch(IOException) { }
               catch(UnauthorizedAccessException) { }
         }
-        bool TrackClaimFailure(Journal journal,string stage,ServerState server,bool idle,long? first,long? second) {
+        bool TrackClaimFailure(Journal journal,string stage,ServerState server,bool idle,long? first,long? second,int rejection=0) {
             var time=now();
             var review=journal.review??new ClaimReview();
             if(review.attempts==0) {review.startedAt=time;review.firstStage=stage;}
@@ -281,6 +297,15 @@ namespace Tappo {
             store.Write("pending.json",journal);
             if(!review.held)return false;
 
+            if(rejection!=0) {
+                // A rejected request has no reward or inventory baseline.
+                store.Log("claim-review",new {operationId=journal.id,stage,code=rejection,waitReason=review.firstStage,
+                    outcome="verification-timeout",evidence=new {review.attempts,elapsedMs=time-review.startedAt,
+                        debitMatched=server.consumed==journal.server.consumed,
+                        cooldownMatched=server.left==journal.server.left&&server.right==journal.server.right}});
+                HoldUnverifiableOperation(journal);
+                return true;
+            }
             var pair=journal.action.kind=="claim-pair";
             var both=pair&&PairReceipt(journal.right,journal.server);
             var baseline=journal.server;
@@ -300,45 +325,91 @@ namespace Tappo {
                 secondBefore=both?(long?)BagBaseline(journal,journal.right):null,secondAfter=review.secondQuantity
             };
             store.Log("claim-review",new {operationId=journal.id,stage,waitReason=review.firstStage,outcome="verification-timeout",evidence});
-            HoldUnverifiableClaim(journal);
+            HoldUnverifiableOperation(journal);
             return true;
         }
         static long BagBaseline(Journal journal,PairSlot slot) {
             long quantity;
             return journal.bagBefore.TryGetValue(slot.assetId.ToString(System.Globalization.CultureInfo.InvariantCulture),out quantity)?quantity:0;
         }
-        string heldClaim;
-        void HoldUnverifiableClaim(Journal journal,bool restoring=false) {
-            var timeout=journal.review!=null&&journal.review.held;
-            if(!timeout&&heldClaim!=journal.id)
-                store.Log("claim-evidence-missing",new {operationId=journal.id,stage="receipt-missing"});
-            heldClaim=journal.id;
+        internal const string PauseSaveMessage="已停止运行，正在重试保存暂停状态。请暂勿退出后台。";
+        const string PauseBackup="pending-pause.json";
+        string pauseBackupId;
+        bool SavePendingPause() {
+            Journal pending=null;
+            try {
+                pending=store.Read<Journal>("pending.json");
+                if(pending==null||string.IsNullOrEmpty(pending.ReviewAccount)||string.IsNullOrEmpty(pending.id))return true;
+                if(pending.action.kind=="boost")pending.boostManuallyPaused=true;
+                else {
+                    if(pending.review==null)pending.review=new ClaimReview();
+                    pending.review.manuallyPaused=true;
+                }
+                store.Write("pending.json",pending);
+            } catch(IOException) {return DeferPauseSave(pending);}
+              catch(UnauthorizedAccessException) {return DeferPauseSave(pending);}
+            if(pauseBackupId!=null) {
+                try {File.Delete(store.FilePath(PauseBackup));pauseBackupId=null;}
+                catch(IOException) {} catch(UnauthorizedAccessException) {}
+            }
+            return true;
+        }
+        bool DeferPauseSave(Journal pending) {
+            // A reader may allow reads but deny atomic replacement. Bind the fallback to this operation only.
+            if(pending!=null&&pauseBackupId!=pending.id) {
+                try {store.Write(PauseBackup,pending.id);pauseBackupId=pending.id;}
+                catch(IOException) {} catch(UnauthorizedAccessException) {}
+            }
+            return false;
+        }
+        string heldOperation,accountAfterArchive;
+        bool ArchiveAccountReady(Snapshot current) {
+            if(!current.loggedIn||current.accountKey!=accountAfterArchive) {
+                paused=true;Status.fault="账号已变化，已暂停运行。";
+                accountAfterArchive=null;
+                return false;
+            }
+            return !current.locked;
+        }
+        void HoldUnverifiableOperation(Journal journal,bool restoring=false) {
+            var boost=journal.action.kind=="boost";
+            var timeout=!boost&&journal.review!=null&&journal.review.held;
+            if(!timeout&&heldOperation!=journal.id)
+                store.Log(boost?"boost-evidence-missing":"claim-evidence-missing",new {operationId=journal.id,stage="receipt-missing"});
+            heldOperation=journal.id;
             if(!restoring)ResetRetry();
             Status.recovering=false;Status.recoveryStage=timeout?"verification-timeout":"receipt-missing";
-            Status.fault=timeout?"长时间未能确认宝箱领取结果。":"缺少原始领取证据。请核对桌宠结果，再确认并继续。";
+            Status.fault=boost?PendingMessage(journal):timeout?"长时间未能确认宝箱领取结果。":"缺少原始领取证据。请核对桌宠结果，再确认并继续。";
             Publish(Status.fault);
         }
         async Task RecoverPending(Journal journal) {
             Status.claimSync=null;
             pendingClaim=journal!=null&&journal.action!=null&&(journal.action.kind=="claim"||journal.action.kind=="claim-pair")?journal:null;
-            if(pendingClaim!=null&&(heldClaim!=null&&heldClaim==journal.id||journal.review!=null&&journal.review.held)) {
+            if(pendingClaim!=null&&(heldOperation!=null&&heldOperation==journal.id||journal.review!=null&&journal.review.held)) {
                 // Refresh the status heartbeat without polling or resending the claim.
-                HoldUnverifiableClaim(journal);return;
+                HoldUnverifiableOperation(journal);return;
             }
             Status.recovering=true;
             if(journal!=null&&journal.action!=null&&journal.action.kind=="claim-pair") {
                 await RecoverClaimPair(journal).ConfigureAwait(false);return;
             }
             if(journal!=null&&journal.action!=null&&journal.action.kind=="boost"&&journal.before!=null&&!string.IsNullOrEmpty(journal.id)&&!string.IsNullOrEmpty(journal.before.accountKey)) {
+                if(heldOperation==journal.id) {HoldUnverifiableOperation(journal);return;}
                 Snapshot observed;
                 try {observed=await client.Recover(journal).ConfigureAwait(false);}
                 catch(Exception error) {throw new ReadQueryException("核对补数结果",error);}
+                if(observed.boostReceiptLost&&observed.outcome=="unknown"&&observed.operationId==journal.id&&
+                   observed.accountKey==journal.before.accountKey&&Status.state.accountKey==journal.before.accountKey&&
+                   observed.loggedIn&&!observed.locked&&observed.errorType==null&&observed.httpStatus==0&&
+                   (observed.failureStage=="receipt-missing"||observed.failureStage=="boost-receipt")) {
+                    HoldUnverifiableOperation(journal);return;
+                }
                 await AcceptBoost(journal,observed,true).ConfigureAwait(false);
                 await RefreshPendingClock(observed).ConfigureAwait(false);return;
             }
             if(journal==null||journal.action==null||journal.action.kind!="claim"||journal.before==null||string.IsNullOrEmpty(journal.before.accountKey)||string.IsNullOrEmpty(journal.id)) {
                 if(pendingClaim!=null&&!string.IsNullOrEmpty(journal.id)) {
-                    HoldUnverifiableClaim(journal);return;
+                    HoldUnverifiableOperation(journal);return;
                 }
                 await ReadServer().ConfigureAwait(false);Status.fault=PendingMessage(journal);Retry("核对历史操作","legacy-journal","Unverifiable",0,0,30000);return;
             }
@@ -350,7 +421,7 @@ namespace Tappo {
             try {after=await client.Recover(journal).ConfigureAwait(false);}
             catch(Exception error) {throw new ReadQueryException("核对领取结果",error);}
             await AcceptClaim(journal,after,true).ConfigureAwait(false);
-            if(heldClaim!=journal.id)await RefreshPendingClock(after).ConfigureAwait(false);
+            if(heldOperation!=journal.id)await RefreshPendingClock(after).ConfigureAwait(false);
         }
         static bool PairReceipt(PairSlot slot,ServerState baseline) {
             return slot!=null&&!string.IsNullOrEmpty(slot.id)&&slot.outcome=="success"&&slot.cost==1000&&slot.assetId>0&&
@@ -396,7 +467,7 @@ namespace Tappo {
             if(result.outcome=="skipped")return slot==null||!slot.sentAt.HasValue;
             if(slot==null||result.outcome!=slot.outcome)return false;
             if(result.outcome=="success")return PairReceipt(slot,journal.server);
-            if(result.outcome=="rejected")return new[]{70004,70005,70006}.Contains(slot.code);
+            if(result.outcome=="rejected")return Policy.ClaimRejected(slot.code);
             return result.outcome=="unknown";
         }
         bool SavePairSlot(Journal journal,string side,PairSlot slot,PairResult result) {
@@ -452,7 +523,7 @@ namespace Tappo {
                journal.left==null||journal.left.id!=journal.id||journal.right!=null&&
                (string.IsNullOrEmpty(journal.right.id)||journal.right.id==journal.id)) {
                 if(!string.IsNullOrEmpty(journal.id)) {
-                    HoldUnverifiableClaim(journal);return;
+                    HoldUnverifiableOperation(journal);return;
                 }
             }
             if(journal.before==null||journal.before.accountKey!=Status.state.accountKey||string.IsNullOrEmpty(journal.id)) {
@@ -482,7 +553,7 @@ namespace Tappo {
                         restored=true;
                     }
                 }
-                if(!restored)HoldUnverifiableClaim(journal);
+                if(!restored)HoldUnverifiableOperation(journal);
                 else if(journal.left.outcome=="skipped"&&journal.right==null) {
                     store.ClearPending();Status.fault=null;Status.recovering=false;
                     if(!Status.readRetryAt.HasValue)Publish("领取条件已变化，已重新同步");
@@ -498,7 +569,7 @@ namespace Tappo {
             if(server!=null)AcceptServer(server);
             LogPairVerification(journal.id,accounted?result:null,server,observeStartedAt,observeFinishedAt,server==null?null:clock.Value.updatedAt);
             if(accounted&&result.outcome=="unknown"&&result.stage=="receipt-missing") {
-                HoldUnverifiableClaim(journal);return;
+                HoldUnverifiableOperation(journal);return;
             }
             if(server!=null) {
                 if(result.outcome=="rejected"&&journal.left.outcome=="rejected"&&journal.right==null&&
@@ -534,13 +605,17 @@ namespace Tappo {
             }
             Status.recovering=true;Status.recoveryStage=result==null?"observer":result.stage;
             var lastReceiptAt=Math.Max(journal.left.receivedAt??0,journal.right==null?0:journal.right.receivedAt??0);
-            if(server!=null&&journal.bagBefore!=null&&PairReceipt(journal.left,journal.server)&&
-               (journal.right==null||PairReceipt(journal.right,journal.server)||journal.right.outcome=="skipped"||journal.right.outcome=="rejected")&&
-               result.httpStatus==0&&result.retryAfterMs==0&&result.requiredRetryAfterMs==0&&
-               (result.timing==null||result.timing.errorType==null)&&
-               (result.outcome=="unknown"&&result.stage=="conflict"||
-                result.outcome=="pending"&&result.stage=="reward-verify"&&result.leftQuantity.HasValue&&now()-lastReceiptAt>60000)&&
-               TrackClaimFailure(journal,result.stage,server,true,result.leftQuantity,result.rightQuantity))return;
+            if(server!=null&&result.httpStatus==0&&result.retryAfterMs==0&&result.requiredRetryAfterMs==0&&
+               (result.timing==null||result.timing.errorType==null)) {
+                var conflict=result.outcome=="unknown"&&result.stage=="conflict";
+                if(conflict&&journal.left.outcome=="rejected"&&journal.right==null&&Policy.ClaimRejected(journal.left.code)&&
+                   TrackClaimFailure(journal,"rejected-conflict",server,true,null,null,journal.left.code))return;
+                if(journal.bagBefore!=null&&PairReceipt(journal.left,journal.server)&&
+                   (journal.right==null||PairReceipt(journal.right,journal.server)||journal.right.outcome=="skipped"||journal.right.outcome=="rejected")&&
+                   (conflict||result.outcome=="unknown"&&result.stage=="local-slot-conflict"||
+                    result.outcome=="pending"&&result.stage=="reward-verify"&&result.leftQuantity.HasValue&&now()-lastReceiptAt>60000)&&
+                   TrackClaimFailure(journal,result.stage,server,true,result.leftQuantity,result.rightQuantity))return;
+            }
             if(accounted&&result.outcome=="pending"&&now()-lastReceiptAt<=60000) {
                 Status.claimSync=PairClaimSync(journal,result,server);
                 Status.fault=null;Status.readRetryAt=now()+1000;Publish("正在核对双箱领取结果");
@@ -631,10 +706,17 @@ namespace Tappo {
                     var startupReview=startupPending!=null&&startupPending.action!=null&&
                         (startupPending.action.kind=="claim"||startupPending.action.kind=="claim-pair")?startupPending.review:null;
                     if(startupReview!=null) {pendingClaim=startupPending;paused=startupReview.manuallyPaused;}
+                    else if(startupPending!=null&&startupPending.action!=null&&startupPending.action.kind=="boost")
+                        paused=startupPending.boostManuallyPaused;
+                    if(startupPending!=null&&!string.IsNullOrEmpty(startupPending.ReviewAccount)&&
+                       !string.IsNullOrEmpty(startupPending.id)&&store.Read<string>(PauseBackup)==startupPending.id) {
+                        pauseBackupId=startupPending.id;
+                        paused=Status.pauseSavePending=true;
+                    }
                     if(startupPending!=null&&startupPending.action!=null&&SynthesisPlan.IsPendingKind(startupPending.action.kind))
                         PauseSynthesis(startupPending,checkingReceipt:client!=null);
                     else if(startupReview!=null&&startupReview.held)
-                        HoldUnverifiableClaim(startupPending,restoring:true);
+                        HoldUnverifiableOperation(startupPending,restoring:true);
                     else {
                         if(hasStartupPending)Status.fault=PendingMessage(startupPending);
                         Publish(client!=null?"已连接":"正在等待桌宠重新连接");
@@ -651,14 +733,10 @@ namespace Tappo {
                             lastCommand=command.id;
                             if(command.action=="stop"||command.action=="stop-background"||command.action=="disconnect") { stop=true;closeRequested=command.action=="stop"&&client!=null&&client.Connected; }
                             else if(command.action=="pause") {
-                                if(!paused)store.Log("manual-paused");
-                                paused=true;
-                                if(pendingClaim!=null&&pendingClaim.review!=null) {
-                                    var pending=store.Read<Journal>("pending.json");
-                                    if(pending!=null&&pending.id==pendingClaim.id&&pending.review!=null&&!pending.review.manuallyPaused) {
-                                        pending.review.manuallyPaused=true;
-                                        store.Write("pending.json",pending);
-                                    }
+                                if(!paused) {
+                                    paused=true;
+                                    Status.pauseSavePending=store.Exists("pending.json");
+                                    store.Log("manual-paused");
                                 }
                             }
                             else if(command.action=="resume"&&!store.Exists("pending.json")) {
@@ -676,23 +754,36 @@ namespace Tappo {
                             else if(command.action=="reset"||command.action=="recheck") {
                                 Status.resetCommandId=command.id;Status.resetError=null;
                                 try {
+                                    if(Status.pauseSavePending)throw new InvalidOperationException(PauseSaveMessage);
+                                    var journal=store.Read<Journal>("pending.json");
+                                    if(journal!=null&&!string.IsNullOrEmpty(journal.ReviewAccount)) {
+                                        // The pet can switch accounts while a confirmation dialog is open.
+                                        if(client==null||!client.Connected)throw new InvalidOperationException(Journal.ReviewAccountHint);
+                                        var current=await ReadSnapshot().ConfigureAwait(false);
+                                        if(!current.loggedIn||current.locked||current.accountKey!=journal.ReviewAccount)
+                                            throw new InvalidOperationException(Journal.ReviewAccountHint);
+                                        if(Status.recovering||heldOperation!=journal.id)
+                                            throw new InvalidOperationException("操作仍在确认中，请等待完成后再处理。");
+                                    }
                                     if(command.action=="recheck") {
-                                        var journal=store.Read<Journal>("pending.json");
-                                        if(journal==null||journal.review==null||!journal.review.held||journal.id!=heldClaim||
+                                        if(journal==null||journal.review==null||!journal.review.held||journal.id!=heldOperation||
                                            Status.recovering||Status.recoveryStage!="verification-timeout"||
                                            string.IsNullOrEmpty(command.pendingHash)||command.pendingHash!=store.PendingHash())
                                             throw new InvalidOperationException("待确认记录已变化，请重新查看后再确认。");
                                         // Reset the failure window, not the user's stop request.
                                         journal.review=new ClaimReview {manuallyPaused=paused};
                                         store.Write("pending.json",journal);
-                                        heldClaim=null;Status.fault=null;Status.recovering=true;Status.recoveryStage=null;
+                                        heldOperation=null;Status.fault=null;Status.recovering=true;Status.recoveryStage=null;
                                         Publish("正在核对领取结果");
                                     } else if(store.Exists("pending.json")) {
                                         if(Status.fault==null) throw new InvalidOperationException("操作仍在确认中，请等待完成后再处理。");
                                         ResolveSynthesisOrArchive(command.pendingHash);
-                                        if(heldClaim==null)paused=false;
-                                        else {serverCache=null;clock.Reset();}
-                                        heldClaim=null;Status.fault=null;Status.recovering=false;Status.recoveryStage=null;ResetRetry();
+                                        if(heldOperation==null)paused=false;
+                                        else {
+                                            serverCache=null;clock.Reset();
+                                            accountAfterArchive=paused||journal==null?null:journal.ReviewAccount;
+                                        }
+                                        heldOperation=null;Status.fault=null;Status.recovering=false;Status.recoveryStage=null;ResetRetry();
                                     }
                                 } catch(Exception error) {Status.resetError=error.Message;}
                             }
@@ -700,6 +791,12 @@ namespace Tappo {
                             diagnostics.Command("command-applied",command);
                         }
                         if(stop) break;
+                        if(Status.pauseSavePending) {
+                            Status.pauseSavePending=!SavePendingPause();
+                            if(Status.pauseSavePending) {
+                                Publish(PauseSaveMessage);await delay(1000).ConfigureAwait(false);continue;
+                            }
+                        }
                         if(!resumeRequested&&retryCommand==null&&Status.readRetryAt.HasValue&&now()<Status.readRetryAt.Value) {
                             Publish(Connection.RetryMessage(Status.readRetryStage,Status.connectionFailure));await delay(1000).ConfigureAwait(false);continue;
                         }
@@ -758,14 +855,26 @@ namespace Tappo {
                                 else Publish("等待登录或更新完成后核对领取结果");
                                 await delay(loopDelay).ConfigureAwait(false);continue;
                             }
+                            if(accountAfterArchive!=null&&!ArchiveAccountReady(Status.state)) {
+                                Publish("等待登录或更新完成");await delay(loopDelay).ConfigureAwait(false);continue;
+                            }
                             var firstClock=!clock.Value.updatedAt.HasValue;
                             ServerState retryServer=null;
-                            if(Status.readRetryCount>0||Status.readRetryAt.HasValue||retryCommand!=null) {
+                            if(accountAfterArchive!=null||Status.readRetryCount>0||Status.readRetryAt.HasValue||retryCommand!=null) {
                                 retryServer=await ReadServer(true).ConfigureAwait(false);
                                 if(Status.readRetryCount>0)store.Log("read-query-recovered",new {attempts=Status.readRetryCount});
                                 ResetRetry();
                             }
                             if(canQuery&&now()>=clock.NextPoll)await ReadServer(true).ConfigureAwait(false);
+                            // Keep the guard through failed queries and locks. The account can change during the server read.
+                            if(accountAfterArchive!=null) {
+                                var refreshed=await ReadSnapshot().ConfigureAwait(false);
+                                if(!ArchiveAccountReady(refreshed)) {
+                                    Publish("等待登录或更新完成");await delay(loopDelay).ConfigureAwait(false);continue;
+                                }
+                                Status.state=refreshed;
+                                accountAfterArchive=null;
+                            }
                             if(firstClock&&clock.Value.updatedAt.HasValue)Publish("已同步宝箱冷却");
                             if(!paused&&Status.fault==null&&!store.Exists("pending.json")) {
                                 var decision=Status.state;
@@ -845,7 +954,7 @@ namespace Tappo {
                                                 await StartClaimPair(before,server).ConfigureAwait(false);
                                                 await delay(loopDelay).ConfigureAwait(false);continue;
                                             }
-                                            var journal=store.Begin(action,before,server);
+                                            var journal=store.Begin(action,before,server,localBefore:Status.state);
                                             var after=action.kind=="boost"?await client.Boost(action.delta,before).ConfigureAwait(false):await client.Claim(journal).ConfigureAwait(false);
                                             if(action.kind=="claim")await AcceptClaim(journal,after,false).ConfigureAwait(false);
                                             else if(after.outcome!=null)await AcceptBoost(journal,after).ConfigureAwait(false);

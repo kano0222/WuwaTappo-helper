@@ -431,6 +431,7 @@ v{0} 更新内容	v{0} Release notes
 {0}，当前显示上次记录。请勿重复启动；请导出日志。	{0}. Showing the last known values. Avoid restarting and export the logs.
 {0}；约 {1} 秒后重试。	{0}. Retrying in about {1}s.
 奖励到账尚未确认，已保留记录并自动核对。	Reward delivery is unconfirmed. The record is saved and verification continues.
+领取结果尚未确认，已保留记录并自动核对。	The claim is unconfirmed. The record is saved and verification continues.
 双箱领取结果尚未确认，已保留记录并自动核对。	Both chest claims remain unconfirmed. The record is saved and verification continues.
 缺少原始领取证据。请核对桌宠结果，再确认并继续。	Original claim evidence is missing. Check the result in the desktop pet, then confirm to continue.
 操作结果尚未确认，已保留记录并自动核对。	The operation remains unconfirmed. The record is saved and verification continues.
@@ -614,6 +615,9 @@ GitHub 暂时限流，{0} 后重试	GitHub temporarily rate-limited requests. Re
 等待服务器查询间隔结束	Waiting for the server query interval
 等待服务器确认槽位到期	Waiting for the server to confirm the chest slot is due
 等待桌宠同步服务器余额	Waiting for the desktop pet to sync the server balance
+请切回原账号并连接桌宠后再核对。	Reconnect the pet with the original account before reviewing this operation.
+已停止运行，正在重试保存暂停状态。请暂勿退出后台。	Automation has stopped. Retrying the pause save. Keep the worker running for now.
+账号已变化，已暂停运行。	The account changed. Automation is paused.
 等待登录或更新完成后核对领取结果	Waiting for sign-in or the update before verifying the claim
 补数条件已变化	Refill conditions changed.
 读取服务器状态	Reading server status

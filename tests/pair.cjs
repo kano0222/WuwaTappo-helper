@@ -240,6 +240,9 @@ function fixture(kind,receiptFields={}){
     const rejection=(await f.execute('observe')).recovered.left.slot;
     assert.equal(rejection.code,70006);
     f.journal.left=rejection;
+    f.projection.left_treasure_chest=1801000;
+    assert.equal((await f.execute('observe')).stage,'conflict');
+    f.projection.left_treasure_chest=f.journal.server.left;
     assert.equal((await f.execute('observe')).outcome,'rejected');
     assert.equal(f.requests.length,1);
     assert.equal(f.store.userInfo.total_click_consume,1000);

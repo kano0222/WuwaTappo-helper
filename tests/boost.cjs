@@ -46,7 +46,7 @@ async function run() {
       if(scenario==='observer-timeout') {
         assert.equal(result.outcome,'pending');checks++;
         const stillPending=await vm.runInContext(expression.replace('__RECOVER__','true'),context);
-        assert.equal(stillPending.outcome,'pending');assert.equal(emits,1);checks+=2;
+        assert.equal(stillPending.outcome,'pending');assert.ok(!stillPending.boostReceiptLost);assert.equal(emits,1);checks+=3;
         release();await vm.runInContext('globalThis.__TAPPO_HELPER_BOOST__.task',context);
         result=await vm.runInContext(expression.replace('__RECOVER__','true'),context);
       }
@@ -61,9 +61,14 @@ async function run() {
       if (scenario === 'missing') { assert.equal(ticks, 180); checks++; }
       const recovered=await vm.runInContext(expression.replace('__RECOVER__','true'),context);
       assert.equal(recovered.outcome,result.outcome);checks++;
+      if(['missing','no-receipt'].includes(scenario)){assert.equal(recovered.boostReceiptLost,true);checks++;}
+      if(scenario==='logout'){assert.ok(!recovered.boostReceiptLost);checks++;}
       if(scenario==='normal') {
         const wrong=await vm.runInContext(expression.replace('__RECOVER__','true').replace('const id="op"','const id="other"'),context);
         assert.equal(wrong.outcome,'unknown');checks++;
+        vm.runInContext("delete globalThis.__TAPPO_HELPER_BOOST__",context);
+        const missing=await vm.runInContext(expression.replace('__RECOVER__','true'),context);
+        assert.equal(missing.failureStage,'receipt-missing');assert.equal(missing.boostReceiptLost,true);checks+=2;
       }
     }
     assert.equal(emits, 1); assert.equal(subscriptions.size, 0); checks += 2;
@@ -150,6 +155,13 @@ async function nativeChecks() {
     const replay=await vm.runInContext(expression.replace('__RECOVER__','false'),context);
     const recovered=await vm.runInContext(expression.replace('__RECOVER__','true'),context);
     assert.equal(replay.outcome,result.outcome);assert.equal(recovered.outcome,result.outcome);assert.equal(calls,applied);checks+=3;
+    const noSave=['paused','pause-mid-batch','noop','partial','throw','slot-change','overflow','missing-method','missing-save'].includes(scenario);
+    assert.equal(!!recovered.boostReceiptLost,noSave,scenario);checks++;
+    if(noSave){
+      time+=60000;
+      const again=await vm.runInContext(expression.replace('__RECOVER__','true'),context);
+      assert.equal(again.boostReceiptLost,true);assert.equal(calls,applied);assert.equal(saves,0);checks+=3;
+    }
     if(scenario==='normal') {
       const wrong=await vm.runInContext(expression.replace('__RECOVER__','true').replace('const id="native-op"','const id="other"'),context);
       assert.equal(wrong.outcome,'unknown');checks++;

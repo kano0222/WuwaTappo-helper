@@ -87,6 +87,7 @@ namespace Tappo {
                 if(r.pathUnavailable)return "程序不可用";
                 return r.target.startupError!=null||s!=null&&s.fault!=null?"启动或运行失败":"未运行";
             }
+            if(s.pauseSavePending)return "已停止";
             // A pending operation inhibits new writes. Normal verification still counts as running.
             if(r.pending||s.recovering) {
                 r.countsAsRunning=!s.manuallyPaused&&s.fault==null&&s.connected==true&&s.connectionFailure==null&&

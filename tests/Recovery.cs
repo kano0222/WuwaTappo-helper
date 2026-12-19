@@ -89,6 +89,323 @@ namespace Tappo {
                 "restart, stale command, manual pause or review replayed a claim");
             Check(new ClaimHistory(store,null).Total==(pair?0:1),"review counted an archive or lost a verified claim");
         }
+        static async Task RejectedOrConflictingClaim(string root,string mode) {
+            var store=new RuntimeStore(Path.Combine(root,mode));
+            var client=new FakeClient();
+            bool pair=mode.StartsWith("pair"),slot=mode=="pair-slot",settles=mode=="single-settles";
+            var journal=store.Begin(new Plan {kind=pair?"claim-pair":"claim",side="left"},Tests.Copy(client.State),Server(client.State));
+            if(pair) {
+                journal.left=slot?new PairSlot {id=journal.id,outcome="success",assetId=123,cost=1000,clickNum=4000,sentAt=1,receivedAt=2}:
+                    new PairSlot {id=journal.id,outcome="rejected",code=70006};
+                if(slot)journal.bagBefore=new System.Collections.Generic.Dictionary<string,long>{{"123",1}};
+                store.Write("pending.json",journal);
+            }
+            int observations=0,loops=0;
+            long now=100000;
+            var conflict=Server(client.State);conflict.left+=10000;
+            if(slot)conflict.consumed+=1000;
+            client.ServerResult=()=>settles&&observations>=2?Server(client.State):conflict;
+            if(pair)client.PairResult=(j,cmd)=>{
+                observations++;
+                return new PairResult {operationId=j.id,accountKey=j.before.accountKey,server=conflict,
+                    outcome="unknown",stage=cmd!="observe"?"unexpected":slot?"local-slot-conflict":"conflict"};
+            };
+            else client.RecoveryResult=j=>{
+                observations++;
+                var cached=Tests.Copy(j.before);cached.operationId=j.id;cached.left=conflict.left;
+                cached.outcome="rejected";cached.rejected=true;cached.code=70006;cached.confirmedServer=conflict;
+                return cached;
+            };
+            Worker worker=null;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                now+=60000;
+                if(++loops==8||!store.Exists("pending.json"))worker.RequestDisconnect();
+                return Task.FromResult(0);
+            },()=>now);
+            await worker.Run();
+            var held=store.Read<Journal>("pending.json");
+            Check(settles?held==null&&observations==2&&client.Reads==2:
+                held!=null&&held.review!=null&&held.review.held&&held.review.attempts==6&&observations==6&&
+                worker.Status.recoveryStage=="verification-timeout"&&!worker.Status.readRetryAt.HasValue,
+                mode+" did not resolve fresh evidence or hold after five minutes");
+            Check(client.Claims==0&&client.Boosts==0&&new ClaimHistory(store,null).Total==0,mode+" replayed or credited a claim");
+        }
+
+        static async Task LocalOnlyRejection(string root,string mode) {
+            var store=new RuntimeStore(Path.Combine(root,"only-local-"+mode));
+            var client=new FakeClient();
+            var local=Tests.Copy(client.State);local.time=100000;local.left=1000;local.right=900000;
+            var server=Server(local);server.left=3000;
+            var j=store.Begin(new Plan {kind="claim",side="left"},Tests.Copy(local),server,localBefore:local);
+            j.before.left=server.left;store.Write("pending.json",j);
+            var cached=Tests.Copy(local);cached.operationId=j.id;cached.code=70006;
+            cached.rejected=true;cached.outcome="rejected";cached.confirmedServer=server;
+            cached.rejectionLocalObserved=mode!="projected";
+            if(mode!="normal")local.left=990000;
+            cached.left=mode=="projected"?server.left:local.left;
+            client.SnapshotResult=()=>Tests.Copy(local);
+            client.ServerResult=()=>server;
+            client.RecoveryResult=p=>Tests.Copy(cached);
+            long now=100000;int loops=0;Worker worker=null;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                now+=60000;loops++;
+                if(mode=="settles"&&loops==1)local.left=1000;
+                if(loops>=8||!store.Exists("pending.json"))worker.RequestDisconnect();
+                return Task.FromResult(0);
+            },()=>now);
+            await worker.Run();
+            bool clears=mode=="normal"||mode=="settles";
+            Check(clears?!store.Exists("pending.json")&&worker.Status.readRetryStage=="rejected":
+                store.Exists("pending.json")&&worker.Status.recoveryStage=="verification-timeout",
+                mode+" wrong outcome for local-only rejection");
+            Check(client.Claims==0&&client.Boosts==0&&new ClaimHistory(store,null).Total==0,mode+" replayed or credited a rejection");
+            if(mode=="normal")Check(client.Recoveries==1&&client.Reads==1,"normal rejection added extra server reads");
+        }
+
+        static async Task RejectedLocalBaseline(string root,string mode) {
+            var store=new RuntimeStore(Path.Combine(root,"local-"+mode));
+            var client=new FakeClient();
+            var local=Tests.Copy(client.State);local.time=100000;local.left=1000;local.right=700000;
+            var server=Server(local);server.left=3000;server.right=800000;
+            var conflict=Server(local);conflict.left=9000;conflict.right=server.right;
+            client.SnapshotResult=()=>Tests.Copy(local);
+            client.ServerResult=()=>client.Claims==0?server:conflict;
+            client.ClaimResult=()=>{
+                var response=Tests.Copy(local);response.left=conflict.left;response.right=conflict.right;
+                response.rejected=true;response.outcome="rejected";response.code=70006;response.confirmedServer=conflict;
+                return response;
+            };
+            long now=100000;int loops=0;
+            Worker worker=null;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                worker.RequestDisconnect();return Task.FromResult(0);
+            },()=>now);
+            await worker.Run();
+            var pending=store.Read<Journal>("pending.json");
+            Check(client.Claims==1&&pending!=null&&pending.before.left==3000&&pending.before.right==800000&&
+                pending.localLeftBefore==1000&&pending.localRightBefore==700000,mode+" lost local or server cooldowns");
+            if(mode=="synced")local.left=server.left;
+            if(mode=="changed")local.right=900000;
+            if(mode=="debit")local.consumed+=1000;
+            if(mode=="legacy") {
+                pending.localLeftBefore=pending.localRightBefore=null;store.Write("pending.json",pending);
+            }
+            var cached=Tests.Copy(client.State);
+            client.RecoveryResult=p=>Tests.Copy(cached);
+            client.ServerResult=()=>server;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                now+=60000;
+                if(++loops>=8||!store.Exists("pending.json"))worker.RequestDisconnect();
+                return Task.FromResult(0);
+            },()=>now);
+            await worker.Run();
+            bool settled=mode=="unchanged"||mode=="synced";
+            Check(settled?!store.Exists("pending.json")&&client.Recoveries==1:
+                store.Exists("pending.json")&&worker.Status.recoveryStage=="verification-timeout",
+                mode+" misclassified a rejected claim after restart");
+            Check(client.Claims==1&&client.Boosts==0&&new ClaimHistory(store,null).Total==0,mode+" replayed or credited a rejection");
+        }
+
+        static async Task MissingBoost(string root,string stage) {
+            var store=new RuntimeStore(Path.Combine(root,stage));
+            var client=new FakeClient();long now=100000;int loops=0;
+            store.Begin(new Plan {kind="boost",delta=100},Tests.Copy(client.State),Server(client.State));
+            client.RecoveryResult=j=>{
+                var result=Tests.Copy(j.before);
+                result.operationId=j.id;result.outcome="unknown";result.failureStage=stage;
+                result.boostReceiptLost=stage!="boost-save";
+                if(client.Recoveries==1)result.accountKey="other";
+                return result;
+            };
+            Worker worker=null;bool actionable=false;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                now+=60000;loops++;
+                if(loops==1)store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="stop",action="pause"});
+                if(loops==4&&stage!="boost-save") {
+                    var state=store.Read<Status>("status.json");
+                    actionable=state.paused&&state.manuallyPaused&&!state.recovering&&state.fault!=null&&!state.readRetryAt.HasValue;
+                    store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="archive",action="reset",pendingHash=store.PendingHash()});
+                }
+                if(loops==6)worker.RequestDisconnect();
+                return Task.FromResult(0);
+            },()=>now);
+            await worker.Run();
+            Check(stage=="boost-save"?client.Recoveries==6&&store.Exists("pending.json"):
+                actionable&&client.Recoveries==2&&!store.Exists("pending.json")&&
+                Directory.GetFiles(store.FilePath("history"),"pending-*.resolution.json").Length==1,
+                stage+" wrong manual review or save retry");
+            Check(worker.Status.manuallyPaused&&client.Boosts==0&&client.Claims==0&&
+                !File.ReadAllText(store.FilePath("events.jsonl")).Contains("boost-confirmed"),stage+" replayed, resumed or confirmed");
+        }
+
+        static async Task PauseWhileLocked(string root,string kind,bool restart) {
+            var store=new RuntimeStore(Path.Combine(root,"locked-pause-"+kind+"-"+restart));
+            var client=new FakeClient();long now=100000;
+            client.State.available=0;client.State.cumulative=2000;client.State.left=client.State.right=900000;
+            var j=store.Begin(new Plan {kind=kind,side="left",delta=100},Tests.Copy(client.State),Server(client.State));
+            client.RecoveryResult=p=>new Snapshot {operationId=p.id,accountKey=p.before.accountKey,loggedIn=true,
+                outcome="unknown",failureStage="receipt-missing",boostReceiptLost=true};
+            client.PairResult=(p,cmd)=>new PairResult {operationId=p.id,accountKey=p.before.accountKey,
+                outcome="unknown",stage="receipt-missing"};
+            FileStream reader=null;bool deferred=false,saved=false;
+            for(int pass=0;pass<=(restart?1:0);pass++) {
+                int loops=0;Worker worker=null;
+                worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                    now+=ms;loops++;
+                    if(pass==0&&loops==1) {
+                        reader=File.OpenRead(store.FilePath("pending.json"));
+                        store.Write("control.json",new Command {action="pause",id="stop",targetSession=worker.Status.identity.session});
+                    } else if(pass==0&&loops==2) {
+                        var status=store.ReadWorkerStatus("status.json");
+                        deferred=status.running&&status.manuallyPaused&&status.pauseSavePending&&store.Read<string>("pending-pause.json")==j.id;
+                        if(restart)worker.RequestDisconnect();
+                        else reader.Dispose();
+                    } else if(loops==(restart?1:3)) {
+                        var pending=store.Read<Journal>("pending.json");
+                        saved=worker.Status.manuallyPaused&&!worker.Status.pauseSavePending&&!store.Exists("pending-pause.json")&&
+                            (kind=="boost"?pending.boostManuallyPaused:pending.review!=null&&pending.review.manuallyPaused);
+                        store.Write("control.json",new Command {action="reset",id="archive",pendingHash=store.PendingHash(),
+                            targetSession=worker.Status.identity.session});
+                    }
+                    if(loops>=5)worker.RequestDisconnect();
+                    return Task.FromResult(0);
+                },()=>now);
+                try {await worker.Run();} finally {if(reader!=null)reader.Dispose();}
+            }
+            Check(deferred&&saved&&!store.Exists("pending.json")&&client.Claims==0&&client.Boosts==0,
+                kind+" lost manual pause during locked write, restart="+restart);
+        }
+
+        static async Task PauseBeforeReview(string root,string kind) {
+            var store=new RuntimeStore(Path.Combine(root,"pause-before-"+kind));
+            var client=new FakeClient();
+            client.State.available=0;client.State.cumulative=2000;client.State.left=client.State.right=900000;
+            var pending=store.Begin(new Plan {kind=kind,side="left",delta=100},Tests.Copy(client.State),Server(client.State));
+            if(kind=="claim-pair") {
+                pending.left=new PairSlot {id=pending.id,outcome="armed"};
+                store.Write("pending.json",pending);
+            }
+            long now=100000;
+            for(int pass=0;pass<2;pass++) {
+                int loops=0;
+                client.PairResult=(j,cmd)=>new PairResult {operationId=j.id,accountKey=j.before.accountKey,
+                    outcome=pass==0?"pending":"unknown",stage=pass==0?"slot-in-flight":"receipt-missing"};
+                client.RecoveryResult=j=>new Snapshot {operationId=j.id,accountKey=j.before.accountKey,loggedIn=true,
+                    outcome=pass==0?"pending":"unknown",failureStage=pass==0?"verify":"receipt-missing",boostReceiptLost=pass==1};
+                Worker worker=null;
+                worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                    now+=ms;
+                    if(++loops==1)store.Write("control.json",new Command {targetSession=worker.Status.identity.session,
+                        id="cmd"+pass,action=pass==0?"pause":"reset",pendingHash=store.PendingHash()});
+                    if(loops==4)worker.RequestDisconnect();
+                    return Task.FromResult(0);
+                },()=>now);
+                await worker.Run();
+                Check(worker.Status.manuallyPaused&&store.Exists("pending.json")==(pass==0)&&client.Claims==0&&client.Boosts==0,
+                    kind+" lost stop before review, on restart or after archive");
+            }
+        }
+
+        static async Task ArchiveSync(string root,string mode,bool claim) {
+            var store=new RuntimeStore(Path.Combine(root,"archive-"+mode+"-"+claim));
+            var client=new FakeClient();
+            var s=client.State;s.time=100000;s.right=900000;s.left=claim?1000:900000;
+            if(!claim) {s.available=0;s.cumulative=s.consumed;}
+            var j=store.Begin(new Plan {kind="claim",side="left"},Tests.Copy(s),Server(s));
+            j.review=new ClaimReview {held=true};store.Write("pending.json",j);
+            long now=100000;int loops=0,reads=0,queries=0;
+            bool change=mode=="server"||mode=="locked"||mode=="late"||mode=="failed-switch";
+            client.ThrowClaim=true; // Stop at dispatch if the next eligible action is a claim.
+            client.SnapshotResult=()=>{
+                var current=Tests.Copy(client.State);
+                if(loops>0&&++reads==2&&(mode=="locked"||mode=="unlock"))current.locked=true;
+                if(mode=="locked"&&reads>=3)client.State.accountKey=current.accountKey="other";
+                return current;
+            };
+            client.ServerResult=()=>{
+                var result=Server(client.State);
+                if(loops>0&&++queries==1) {
+                    if(change&&mode!="locked") {
+                        client.State=Tests.Copy(client.State);client.State.accountKey="other";
+                        if(mode=="server")result.accountKey="other";
+                    }
+                    if(mode=="failed-switch"||mode=="retry")throw new TimeoutException();
+                }
+                return result;
+            };
+            Worker worker=null;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                now+=60000;
+                if(++loops==1)store.Write("control.json",new Command {targetSession=worker.Status.identity.session,
+                    id="archive",action="reset",pendingHash=store.PendingHash()});
+                if(loops>=5||client.Claims+client.Boosts>0)worker.RequestDisconnect();
+                return Task.FromResult(0);
+            },()=>now);
+            await worker.Run();
+            Check(worker.Status.resetCommandId=="archive"&&worker.Status.resetError==null&&
+                (change?worker.Status.manuallyPaused&&client.Claims+client.Boosts==0&&!store.Exists("pending.json"):
+                !worker.Status.manuallyPaused&&client.Claims==(claim?1:0)&&client.Boosts==(claim?0:1)),
+                "wrong dispatch after archive: "+mode+" claim="+claim);
+        }
+
+        static async Task ReviewAccountChange(string root,string kind,string action,bool afterArchive=false) {
+            var store=new RuntimeStore(Path.Combine(root,"switch-"+kind+"-"+action+(afterArchive?"-after":"")));
+            var client=new FakeClient();long now=100000;int loops=0;
+            client.State.available=0;client.State.cumulative=2000;client.State.left=client.State.right=900000;
+            var j=store.Begin(new Plan {kind=kind,side="left",delta=100},Tests.Copy(client.State),Server(client.State));
+            if(kind!="boost") {
+                j.review=new ClaimReview {held=true};
+                if(kind=="claim-pair")j.left=new PairSlot {id=j.id,outcome="unknown"};
+                store.Write("pending.json",j);
+            }
+            client.RecoveryResult=p=>new Snapshot {operationId=p.id,accountKey=p.before.accountKey,loggedIn=true,
+                outcome="unknown",failureStage="receipt-missing",boostReceiptLost=true};
+            if(kind=="claim-pair")client.PairResult=(p,cmd)=>new PairResult {
+                operationId=p.id,accountKey=p.before.accountKey,outcome="unknown",stage="receipt-missing"};
+            var hash=store.PendingHash();
+            Worker worker=null;bool rejected=false;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                now+=ms;loops++;
+                if(afterArchive) {
+                    if(loops==1) {
+                        int reads=0;
+                        client.SnapshotResult=()=>{
+                            if(++reads==2) {client.State=Tests.Copy(client.State);client.State.accountKey="other";}
+                            return client.State;
+                        };
+                        store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="archive",
+                            action=action,pendingHash=hash});
+                    }
+                    if(loops>=4)worker.RequestDisconnect();
+                    return Task.FromResult(0);
+                }
+                if(loops==1) {
+                    // The status on screen still belongs to the original account.
+                    client.State=Tests.Copy(client.State);client.State.accountKey="other";
+                    store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="wrong",
+                        action=action,pendingHash=hash});
+                }
+                if(loops==2) {
+                    rejected=worker.Status.resetError==Journal.ReviewAccountHint&&store.Exists("pending.json")&&store.PendingHash()==hash;
+                    client.State.accountKey=j.before.accountKey;
+                    store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="pause",action="pause"});
+                }
+                if(loops==3)store.Write("control.json",new Command {targetSession=worker.Status.identity.session,id="original",
+                    action=action,pendingHash=store.PendingHash()});
+                if(loops==4)worker.RequestDisconnect();
+                return Task.FromResult(0);
+            },()=>now);
+            await worker.Run();
+            if(afterArchive) {
+                Check(!store.Exists("pending.json")&&client.State.accountKey=="other"&&worker.Status.manuallyPaused&&
+                    client.Claims==0&&client.Boosts==0,kind+" resumed on another account after archive");
+                return;
+            }
+            Check(rejected&&client.Claims==0&&client.Boosts==0,kind+" "+action+" accepted a different account");
+            Check(worker.Status.resetCommandId=="original"&&worker.Status.resetError==null&&
+                store.Exists("pending.json")==(action=="recheck"),kind+" could not review after returning to original account");
+        }
+
         static async Task LateSync(string root) {
             var store=new RuntimeStore(Path.Combine(root,"delayed-sync"));
             var client=new FakeClient();
@@ -114,6 +431,21 @@ namespace Tappo {
         public static async Task<int> Run() {
             checks=0;var root=Path.Combine(Path.GetTempPath(),"tappo-recovery-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
             try {
+                foreach(var mode in new[]{"single-rejected","single-settles","pair-rejected","pair-slot"})
+                    await RejectedOrConflictingClaim(root,mode);
+                foreach(var mode in new[]{"normal","conflict","projected","settles"})await LocalOnlyRejection(root,mode);
+                foreach(var mode in new[]{"unchanged","synced","changed","debit","legacy"})await RejectedLocalBaseline(root,mode);
+                foreach(var stage in new[]{"receipt-missing","boost-receipt","boost-save"})await MissingBoost(root,stage);
+                foreach(var kind in new[]{"boost","claim","claim-pair"}) {
+                    await PauseBeforeReview(root,kind);
+                    await PauseWhileLocked(root,kind,false);
+                    await PauseWhileLocked(root,kind,true);
+                    await ReviewAccountChange(root,kind,"reset");
+                    await ReviewAccountChange(root,kind,"reset",true);
+                    if(kind!="boost")await ReviewAccountChange(root,kind,"recheck");
+                }
+                foreach(var mode in new[]{"server","locked","late","failed-switch","retry","unlock","normal"})
+                    foreach(var claim in new[]{false,true})await ArchiveSync(root,mode,claim);
                 await LateSync(root);
                 await ReviewTimeout(root,false);
                 await ReviewTimeout(root,true);

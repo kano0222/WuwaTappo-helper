@@ -5,8 +5,11 @@
   const saveFailed=()=>{tx.result={outcome:'unknown'};tx.nextRetryAt=Date.now()+Math.min(60000,5000*2**Math.min(4,tx.failures??0));tx.failures=(tx.failures??0)+1;};
   if(__RECOVER__){
     if(!tx||tx.id!==id||tx.accountKey!==expectedAccount||tx.store!==s||!sameAccount()||accountKey!==expectedAccount)
-      return {...snapshot(),operationId:id,outcome:'unknown',failureStage:'receipt-missing'};
+      return {...snapshot(),operationId:id,outcome:'unknown',failureStage:'receipt-missing',
+        boostReceiptLost:sameAccount()&&accountKey===expectedAccount&&!tx?.busy&&(!tx?.saveTask||tx.saveSettled===true)};
     const observed=answer();
+    // Event observation or a partial native batch can finish before any retryable save exists.
+    if(!tx.busy&&!tx.save&&!tx.saveTask&&observed.outcome==='unknown')observed.boostReceiptLost=true;
     if(tx.save&&!tx.busy&&tx.result?.outcome==='unknown'&&(!tx.saveTask||tx.saveSettled)&&Date.now()>=(tx.nextRetryAt??0)) {
       tx.busy=true;tx.result=null;
       tx.task=tx.save().then(value=>{tx.result={...value,outcome:'confirmed'};},saveFailed).finally(()=>{tx.busy=false;if(tx.result?.outcome==='confirmed')tx.unsubscribe?.();});

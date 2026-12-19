@@ -52,7 +52,8 @@ namespace Tappo {
         public ClickReportTiming clickReportTiming;
         public long time; public bool loggedIn, locked, claimBusy, skipped, rejected;
         public long? available, cumulative, local, consumed, serverTotal, left, right;
-        public bool boostOverwritten; public long? boostAppliedTotal,boostReportTotal;
+        public bool rejectionLocalObserved;
+        public bool boostReceiptLost,boostOverwritten; public long? boostAppliedTotal,boostReportTotal;
         public int code; public string reason;
         public Dictionary<string, bool> buttons = new Dictionary<string, bool>();
         public long? Slot(string side) { return side == "left" ? left : right; }
@@ -83,7 +84,7 @@ namespace Tappo {
         public int reserveTarget=2000,clickerRate=100;
         public string at, fault, mode, message, resetCommandId, resetError; public int pid, claimsThisRun;
         public bool running, paused, petClosed, automationDisconnected;
-        public bool recovering,manuallyPaused; public string recoveryStage;
+        public bool recovering,manuallyPaused,pauseSavePending; public string recoveryStage;
         public long? readRetryAt; public int readRetryCount; public string readRetryError,readRetryStage;
         public long? readRetryNotBefore; public string retryCommandId; public bool retrying;
         public bool? connected; public long? disconnectedSince; public string connectionFailure;
@@ -165,6 +166,22 @@ namespace Tappo {
     }
     internal sealed class Journal {
         public ClaimReview review;
+        public bool boostManuallyPaused;
+        internal const string ReviewAccountHint="请切回原账号并连接桌宠后再核对。";
+        internal string ReviewAccount {
+            get {
+                return action!=null&&(action.kind=="boost"||action.kind=="claim"||action.kind=="claim-pair")&&before!=null
+                    ?before.accountKey:null;
+            }
+        }
+        internal bool ReviewBlocked(Status status,bool live) {
+            var key=ReviewAccount;
+            if(string.IsNullOrEmpty(key))return false;
+            var current=status==null?null:status.state;
+            if(live)return status==null||status.connected!=true||current==null||!current.loggedIn||current.locked||current.accountKey!=key;
+            // Offline archive never resumes automation. Do not offer it on a known mismatch.
+            return current!=null&&!string.IsNullOrEmpty(current.accountKey)&&current.accountKey!=key;
+        }
         public string id, at;
         public Plan action;
         public Snapshot before;
@@ -174,6 +191,7 @@ namespace Tappo {
         public PairSlot left, right;
         public Dictionary<string,long> bagBefore;
         public long? receiptCooldown, clickNum;
+        public long? localLeftBefore,localRightBefore;
         public ClaimEntry claimReceipt;
         public RewardReceipt singleReward;
     }
@@ -211,9 +229,12 @@ namespace Tappo {
             } finally { if(File.Exists(temp)) File.Delete(temp); }
         }
         public void Write(string name, object value) { AtomicWrite(FilePath(name),value); }
-        public Journal Begin(Plan action, Snapshot before, ServerState server,SynthesisPlan synthesis=null) {
+        public Journal Begin(Plan action, Snapshot before, ServerState server,SynthesisPlan synthesis=null,Snapshot localBefore=null) {
             before.operationId=Guid.NewGuid().ToString("N");
             var journal=new Journal {id=before.operationId,at=DateTimeOffset.UtcNow.ToString("o"),action=action,before=before,server=server,synthesis=synthesis};
+            if(action.kind=="claim"&&localBefore!=null) {
+                journal.localLeftBefore=localBefore.left;journal.localRightBefore=localBefore.right;
+            }
             if(action.kind=="claim-pair")journal.left=new PairSlot {id=journal.id,outcome="armed"};
             // CreateNew protects an existing journal, including records from the previous implementation.
             using(var stream=new FileStream(FilePath("pending.json"),FileMode.CreateNew,FileAccess.Write,FileShare.Read)) {

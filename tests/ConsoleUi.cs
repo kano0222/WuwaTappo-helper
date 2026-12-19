@@ -130,6 +130,18 @@ namespace Tappo {
                     Check(command==null&&!panel.E<Button>("StartButton").IsEnabled,"single button bypassed pending confirmation");
                     status.fault=Worker.PendingMessage(store.Read<Journal>("pending.json"));panel.Refresh();
                     Check(panel.E<Button>("ResetPendingButton").Visibility==Visibility.Visible&&panel.E<Button>("ResetPendingButton").IsEnabled,"blocked verification lacks a manual confirmation entry");
+                    var missingBoost=new Journal {action=new Plan {kind="boost",delta=100}};
+                    store.Write("pending.json",missingBoost);
+                    status.recoveryStage="receipt-missing";status.fault=Worker.PendingMessage(missingBoost);
+                    panel.Refresh();panel.Window.UpdateLayout();
+                    Check(panel.E<TextBlock>("PendingInstruction").Text.Contains("可用次数")&&
+                        panel.E<TextBlock>("PendingConsequence").Text.Contains("不会重复补充")&&
+                        panel.E<Button>("ResetPendingButton").IsEnabled&&panel.E<Button>("MiniResetPendingButton").IsEnabled&&
+                        panel.E<Button>("ResetPendingButton").Visibility==Visibility.Visible&&
+                        panel.E<Button>("MiniResetPendingButton").Visibility==Visibility.Visible&&
+                        panel.E<Button>("RecheckButton").Visibility==Visibility.Collapsed&&
+                        panel.E<Button>("MiniRecheckButton").Visibility==Visibility.Collapsed,
+                        "missing boost receipt did not offer only manual confirmation");
                     store.Write("pending.json",new Journal {action=new Plan {kind="claim",side="left"},review=new ClaimReview {held=true}});
                     status.recoveryStage="verification-timeout";status.fault="长时间未能确认宝箱领取结果。";
                     panel.Refresh();panel.Window.UpdateLayout();
@@ -947,6 +959,33 @@ namespace Tappo {
                     "mini review actions are clipped");
                 recheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(command=="recheck"&&prompts==1,"rechecking a pair opened the archive dialog");
+                var priorState=status.state;
+                foreach(var kind in new[]{"boost","claim","claim-pair"}) {
+                    var pendingReview=new Journal {before=Tests.State(),action=new Plan {kind=kind},
+                        review=kind=="boost"?null:new ClaimReview {held=true}};
+                    store.Write("pending.json",pendingReview);
+                    status.recoveryStage=kind=="boost"?"receipt-missing":"verification-timeout";
+                    status.fault=Worker.PendingMessage(pendingReview);
+                    status.state=Tests.State();status.state.accountKey="other";
+                    panel.Refresh();window.UpdateLayout();
+                    Check(!confirm.IsVisible&&!recheck.IsVisible&&fullConfirm.Visibility==Visibility.Collapsed&&
+                        panel.E<Button>("RecheckButton").Visibility==Visibility.Collapsed&&
+                        panel.E<TextBlock>("MainMessage").Text==Journal.ReviewAccountHint&&
+                        panel.E<TextBlock>("MiniAlertMessage").IsVisible&&panel.E<TextBlock>("MiniAlertMessage").Text==Journal.ReviewAccountHint,
+                        kind+" offers review or lacks guidance on a different account");
+                    command=null;panel.ResetPending().GetAwaiter().GetResult();
+                    Check(prompts==1&&command==null,kind+" prompted for a different account");
+                    status.state=Tests.State();panel.Refresh();window.UpdateLayout();
+                    Check(confirm.IsVisible&&confirm.IsEnabled&&recheck.IsVisible==(kind!="boost"),
+                        kind+" review unavailable after switching back");
+                    status.pauseSavePending=true;panel.Refresh();window.UpdateLayout();
+                    Check(!confirm.IsVisible&&!recheck.IsVisible&&fullConfirm.Visibility==Visibility.Collapsed&&
+                        panel.E<TextBlock>("MainMessage").Text==Worker.PauseSaveMessage&&
+                        panel.E<TextBlock>("MiniAlertMessage").IsVisible&&panel.E<TextBlock>("MiniAlertMessage").Text==Worker.PauseSaveMessage,
+                        kind+" failed to show the pending pause save");
+                    status.pauseSavePending=false;
+                }
+                status.state=priorState;
                 store.ClearPending();
 
                 window.Hide();
