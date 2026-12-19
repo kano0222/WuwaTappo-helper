@@ -28,18 +28,8 @@ jobs:
           fetch-depth: 0
       - name: Build and test native C# application
         run: ./scripts/Build.ps1 -Test
-      - name: Test bridge resource discovery
-        run: |
-          node ./tests/discovery.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Discovery tests failed.' }
-          node ./tests/boost.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Boost receipt tests failed.' }
-          node ./tests/claim.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Claim confirmation tests failed.' }
-          node ./tests/pair.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Paired claim tests failed.' }
-          node ./tests/state.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'State query tests failed.' }
+      - name: Test bridge resources and transactions
+        run: ./scripts/Test.ps1 -Suite Bridge
       - name: Stage portable distribution
         run: |
           $stage = Join-Path $PWD 'dist/WuwaTappoHelper-win-x64'
@@ -47,8 +37,7 @@ jobs:
           foreach ($file in @('build/WuwaTappoHelper.exe','build/WuwaTappoHelper.exe.config','README.md','config.example.json','LICENSE')) {
             Copy-Item -LiteralPath $file -Destination $stage
           }
-          $check = Start-Process -FilePath (Join-Path $stage 'WuwaTappoHelper.exe') -ArgumentList '--check' -PassThru -Wait -WindowStyle Hidden
-          if ($check.ExitCode -ne 0) { throw 'Embedded resource validation failed.' }
+          ./scripts/RunTestProcess.ps1 -Executable (Join-Path $stage 'WuwaTappoHelper.exe') -Arguments '--check' -Suite Package -StageTimeoutSeconds 30
           $files = @(Get-ChildItem -LiteralPath $stage -Recurse -File)
           if ($files.Count -ne 5) { throw 'Unexpected distribution files.' }
           $size = ($files | Measure-Object Length -Sum).Sum

@@ -9,6 +9,7 @@ $bridges=switch ($Suite) {
     { $_ -in @('Discovery','Boost','Claim','Pair','State') } { $_.ToLowerInvariant() }
 }
 foreach ($bridge in $bridges) {
-    & node (Join-Path $root "tests/$bridge.cjs")
-    if ($LASTEXITCODE -ne 0) { throw "$bridge tests failed." }
+    Write-Output "[bridge] $bridge"
+    $scriptPath=Join-Path $root "tests/$bridge.cjs"
+    & (Join-Path $PSScriptRoot 'RunTestProcess.ps1') -Executable (Get-Command node.exe).Source -Arguments ('"'+$scriptPath+'"') -Suite $bridge
 }
