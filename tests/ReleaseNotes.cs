@@ -154,7 +154,8 @@ namespace Tappo {
                             "startup dismissal hid the owner or failed to save the read version");
                         var manualRequests=0;
                         panel.ReadClock=()=>RuntimeStore.Now+5000;
-                        panel.ReleaseNotesCheck=token=>{manualRequests++;return Task.FromResult<string>(null);};
+                        // RemoteFeed.ReadBody returns an empty string for a response with no content.
+                        panel.ReleaseNotesCheck=token=>{manualRequests++;return Task.FromResult(string.Empty);};
                         var notesButton=panel.E<Button>("ReleaseNotesButton");
                         notesButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         Check(notesButton.Visibility==Visibility.Visible&&panel.ReleaseNotesWindow!=null&&

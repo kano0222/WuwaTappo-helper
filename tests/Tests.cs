@@ -106,6 +106,11 @@ namespace Tappo {
             var suite=args.Length==0?"All":args.Length==2&&args[0]=="--suite"?args[1]:null;
             suite=new[]{"All","Worker","Panel","Platform","ClaimPresentation"}.FirstOrDefault(value=>string.Equals(value,suite,StringComparison.OrdinalIgnoreCase));
             if(suite==null) {Console.Error.WriteLine("Use --suite All|Worker|Panel|Platform|ClaimPresentation");return 1;}
+            // An unattended test runner cannot dismiss the default WinForms exception dialog.
+            System.Windows.Forms.Application.ThreadException+=(sender,evt)=>{
+                Console.Error.WriteLine("Unhandled test callback: "+evt.Exception);
+                Environment.Exit(1);
+            };
             root=Path.Combine(Path.GetTempPath(),"tappo-native-tests-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
             try {
                 if(suite=="All"||suite=="Worker") {
