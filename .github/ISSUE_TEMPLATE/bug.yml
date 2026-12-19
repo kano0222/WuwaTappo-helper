@@ -1,0 +1,26 @@
+name: 反馈问题 · Bug report
+description: 报告运行异常、连接失败或界面问题。Report a problem with the helper.
+title: "[Bug] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 问题描述 / What happened?
+      description: |
+        可在助手「问题反馈」中生成诊断 ZIP，检查后粘贴或拖到这里。附件公开，请勿上传账号信息、配置文件或整个运行目录。
+        Optional ZIP or screenshots are public. Check for private information first.
+      placeholder: |
+        你做了什么？实际发生了什么？原本希望看到什么？
+        What did you do, what happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: time
+    attributes:
+      label: 发生时间 / When did it happen?
+      placeholder: 例：12 月 18 日 10:30 左右（北京时间）
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境 / Environment
+      placeholder: 助手版本 · 桌宠版本 · 区服 / Helper · Desktop pet · Region
