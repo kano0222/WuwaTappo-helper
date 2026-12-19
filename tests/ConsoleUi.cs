@@ -1573,9 +1573,13 @@ namespace Tappo {
                 Check(panel.E<TextBlock>("PageNotice").Text.StartsWith("日志保存失败：")&&button.IsEnabled,
                     "failed export did not report the write failure or restore the button");
                 var quick=panel.E<Button>("QuickFeedbackButton");
-                string issue=null,copied=null;
-                panel.OpenUpdatePage=url=>issue=url;
-                panel.CopyLogExport=file=>copied=file;
+                string issue=null,copied=null,link=null;
+                uint clipboardSequence=1;
+                panel.FeedbackClipboard.Sequence=()=>clipboardSequence;
+                panel.FeedbackClipboard.WriteLink=url=>{link=url;clipboardSequence++;};
+                bool browserFailed=false;
+                panel.OpenUpdatePage=url=>{if(browserFailed)throw new IOException("browser unavailable");issue=url;};
+                panel.FeedbackClipboard.WriteFile=file=>copied=file;
                 panel.RevealLogExport=file=>revealed=file;
                 panel.Window.ShowActivated=false;panel.Window.ShowInTaskbar=false;panel.Window.Opacity=0;
                 panel.Window.Show();panel.Window.UpdateLayout();
@@ -1591,7 +1595,10 @@ namespace Tappo {
                     Tests.RenderConfirmation(dialog,"feedback.png");
                     FeedbackFocus(dialog);
                     GenerateZip(dialog);
-                    Check(issue==null&&revealed==null&&copied==null,"generating logs triggered external actions");
+                    Check(issue==null&&revealed==null&&File.Exists(copied)&&((TextBlock)dialog.FindName("Guide")).Text.Contains("已复制"),"generate and copy failed");
+                    ((Button)dialog.FindName("Existing")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(issue==Updates.IssuesUrl,"wrong issue list");
+                    copied=null;
                     ((Button)dialog.FindName("Copy")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     ((Button)dialog.FindName("Reveal")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Check(copied==revealed&&File.Exists(copied)&&Path.GetDirectoryName(copied)==directory,"file actions used wrong ZIP");
@@ -1600,19 +1607,36 @@ namespace Tappo {
                         Check(reader.ReadToEnd().Contains(id)&&zip.GetEntry("pending.json")==null,"wrong instance archive");
                     Tests.RenderConfirmation(dialog,"feedback-ready.png");
                     ((Button)dialog.FindName("Report")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Check(Uri.UnescapeDataString(issue)==Updates.IssuesUrl+"/new?template=bug.yml&helper="+Updates.DisplayVersion+"&pet=1.0.6&region=国际服","unexpected issue data");
+                    Check(Uri.UnescapeDataString(issue)==Updates.IssuesUrl+"/new?template=bug.yml&environment=Helper "+Updates.DisplayVersion+" · Tappo 1.0.6 · 国际服","unexpected issue data");
+                    browserFailed=true;
+                    var copyLink=(Button)dialog.FindName("CopyLink");
+                    var warning=(TextBlock)dialog.FindName("ClipboardWarning");
+                    ((Button)dialog.FindName("Report")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(copyLink.IsVisible&&link==null&&((TextBox)dialog.FindName("LinkUrl")).Text==issue,
+                        "browser failure lost prefill or replaced clipboard");
+                    Tests.RenderConfirmation(dialog,"feedback-link.png");
+                    copyLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(link==issue&&!((TextBlock)dialog.FindName("Guide")).Text.Contains("已复制"),"link copy left ZIP paste guidance");
+                    ((Button)dialog.FindName("Suggest")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    copyLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(link==Updates.IssuesUrl+"/new?template=feature.yml","suggestion link included instance data");
+                    browserFailed=false;
                     var first=copied;
                     GenerateZip(dialog);
                     ((Button)dialog.FindName("Copy")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Check(first!=copied&&File.Exists(first)&&File.Exists(copied),"regeneration replaced previous archive");
                     select.SelectedIndex=0;
                     Check(!((Button)dialog.FindName("Copy")).IsVisible&&!((Button)dialog.FindName("Generate")).IsVisible,"unconfigured instance retained file actions");
+                    Check(warning.IsVisible&&!copyLink.IsVisible,"switch lost clipboard warning or kept the other link");
+                    Tests.RenderConfirmation(dialog,"feedback-warning.png");
                     ((Button)dialog.FindName("Report")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Check(issue==Updates.IssuesUrl+"/new?template=bug.yml&helper="+Updates.DisplayVersion,"unconfigured feedback leaked instance data");
+                    Check(issue==Updates.IssuesUrl+"/new?template=bug.yml&environment=Helper%20"+Updates.DisplayVersion,"unconfigured feedback leaked instance data");
                     select.SelectedIndex=1;
+                    Check(!warning.IsVisible,"return to source pet kept clipboard warning");
                     Check(((Button)dialog.FindName("Copy")).IsVisible&&((TextBlock)dialog.FindName("Summary")).Text==Path.GetFileName(copied),
                         "returning to the same instance did not restore its own ZIP");
                 });
+                copied=null;
                 var previousCount=Directory.GetFiles(directory,"*.zip").Length;
                 Feedback(panel,quick,dialog=>{
                     ((Button)dialog.FindName("Generate")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -1623,7 +1647,7 @@ namespace Tappo {
                     var limit=DateTime.UtcNow.AddSeconds(10);
                     while(!generate.IsEnabled&&DateTime.UtcNow<limit)
                         dialog.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
-                    Check(((Button)dialog.FindName("Copy")).IsVisible&&Directory.GetFiles(directory,"*.zip").Length==previousCount+1,
+                    Check(copied==null&&((Button)dialog.FindName("Copy")).IsVisible&&Directory.GetFiles(directory,"*.zip").Length==previousCount+1,
                         "reopened dialog lost or repeated a running export");
                 });
                 RuntimeStore.AtomicWrite(Path.Combine(root,"config.local.json"),new Settings {appPath=Path.Combine(root,"Other","WuwaTappo.exe")});
@@ -1631,6 +1655,11 @@ namespace Tappo {
                 Feedback(panel,quick,dialog=>{
                     var selector=(ComboBox)dialog.FindName("Selector");
                     selector.SelectedIndex=0;
+                    var warning=(TextBlock)dialog.FindName("ClipboardWarning");
+                    Check(warning.IsVisible&&copied==null,"reopening lost clipboard origin or copied another ZIP");
+                    clipboardSequence++;
+                    selector.SelectedIndex=1;selector.SelectedIndex=0;
+                    Check(!warning.IsVisible,"warning survived a clipboard change");
                     GenerateZip(dialog);
                     ((Button)dialog.FindName("Copy")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     using(var zip=ZipFile.OpenRead(copied))
@@ -1644,7 +1673,7 @@ namespace Tappo {
                 Check(button.IsEnabled&&panel.E<TextBlock>("AppPathText").Text==selectedPath,"feedback changed panel selection");
                 evidence.identity.dataDirectory=Instances.Key(store.Runtime);
                 pet.Write("status.json",evidence);
-                Check(new FeedbackDialog.Target("fixture",pet,true).BugUrl()==Updates.IssuesUrl+"/new?template=bug.yml&helper="+Updates.DisplayVersion,
+                Check(new FeedbackDialog.Target("fixture",pet,true).BugUrl()==Updates.IssuesUrl+"/new?template=bug.yml&environment=Helper%20"+Updates.DisplayVersion,
                     "feedback used status from another data directory");
                 var broken=Instances.Open(root,new string('B',64));
                 File.WriteAllText(Path.Combine(broken.Root,"config.local.json"),"{invalid");
@@ -1667,15 +1696,19 @@ namespace Tappo {
                             zip.GetEntry("preferences.json")==null&&zip.GetEntry("config.local.json")==null,"damaged instance ZIP mismatch");
                     Check(!Directory.Exists(broken.FilePath("diagnostics")),"offline export started a monitor or wrote a new session");
                 });
+                panel.FeedbackClipboard.WriteFile=file=>{throw new IOException("clipboard busy");};
                 File.WriteAllText(store.FilePath("managed-instances.json"),"{invalid");
                 Feedback(panel,quick,dialog=>{
                     Check(!((ComboBox)dialog.FindName("Selector")).IsVisible&&((TextBlock)dialog.FindName("Notice")).Text.Contains("实例列表"),
                         "damaged list did not isolate the current pet");
+                    GenerateZip(dialog);
+                    Check(((TextBlock)dialog.FindName("Guide")).Text.Contains("复制失败")&&((Button)dialog.FindName("Reveal")).IsVisible,"copy failure hid archive");
                     ((Button)dialog.FindName("Suggest")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Check(issue==Updates.IssuesUrl+"/new?template=feature.yml","damaged list blocked direct feedback");
                 });
                 store.Write("managed-instances.json",new[]{new Instances.ManagedEntry {id="",name="主实例"},
                     new Instances.ManagedEntry {id=id,name="导出测试实例"}});
+                panel.FeedbackClipboard.WriteFile=file=>copied=file;
                 Directory.Move(directory,directory+"-saved");
                 File.WriteAllText(directory,"blocked");
                 panel.ChooseLogExportPath=()=>Path.Combine(root,"fallback.zip");
@@ -1684,7 +1717,7 @@ namespace Tappo {
                     GenerateZip(dialog);
                     Check(((Button)dialog.FindName("SaveAs")).IsVisible,"save as missing on failure");
                     GenerateZip(dialog,"SaveAs");
-                    Check(File.Exists(Path.Combine(root,"fallback.zip")),"save as failed");
+                    Check(copied==Path.Combine(root,"fallback.zip")&&File.Exists(copied),"save as failed");
                     DiagnosticSession.ExportExisting(store,Path.Combine(root,"fallback.zip"),true);
                     copied=null;
                     ((Button)dialog.FindName("Copy")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -2086,6 +2119,13 @@ namespace Tappo {
                     } finally {button.SetValue(hover,false);}
                 }
                 Check(urls.SequenceEqual(new[]{Updates.ProjectUrl,Updates.ReleasesUrl,Updates.IssuesUrl+"/new?template=feature.yml"}),"settings links dispatched the wrong targets");
+                panel.OpenUpdatePage=url=>{throw new IOException("browser unavailable");};
+                Feedback(panel,panel.E<Button>("FeedbackButton"),dialog=>{
+                    ((Button)dialog.FindName("Suggest")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Tests.RenderConfirmation(dialog,"feedback-settings-link.png");
+                    Check(((TextBox)dialog.FindName("LinkUrl")).Text==urls.Last(),"settings fallback lost suggestion URL");
+                });
+                panel.OpenUpdatePage=url=>urls.Add(url);
             } finally {panel.Window.SetValue(ActiveWindowKey,wasActive);}
         }
         static void WindowHover(RuntimeStore store,string output) {

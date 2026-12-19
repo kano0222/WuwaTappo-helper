@@ -104,22 +104,30 @@
 实例配置读取失败，部分诊断信息可能不完整。	Could not read the pet configuration. Some diagnostic information may be missing.
 诊断日志	Diagnostic logs
 诊断日志已生成	Diagnostic ZIP ready
-生成诊断日志	Generate diagnostic ZIP
+生成并复制	Generate and copy
 正在生成…	Generating…
-重新生成	Regenerate
+重新生成并复制	Regenerate and copy
 重试	Retry
 另存为	Save as
-复制文件	Copy file
+再次复制	Copy again
 打开位置	Show in folder
 提出建议 ↗	Suggest a feature ↗
-反馈问题 ↗	Report an issue ↗
+反馈问题 ↗	Report issue ↗
 可以直接反馈问题或提出建议。	You can report an issue or suggest a feature without logs.
-请将 ZIP 拖入问题正文或评论，说明发生时间、操作步骤和实际现象。	Drag the ZIP into an issue or comment. Include the time, steps and what happened.
-遇到运行异常时，请先生成诊断日志，随问题描述一起发送。	If something went wrong, generate a diagnostic ZIP and send it with a description of the problem.
-包含助手版本、运行状态和近期诊断记录。	Includes the helper version, runtime status and recent diagnostics.
+可将日志拖入 GitHub 问题描述或评论。	Drag the ZIP into a GitHub issue or comment.
+遇到运行异常？附上诊断日志有助于定位问题。	A diagnostic ZIP can help us troubleshoot errors.
+已有反馈 ↗	View issues ↗
+上次复制的是另一个桌宠的日志，请勿直接粘贴。	The copied ZIP belongs to another pet. Check before pasting.
+无法打开浏览器，请复制链接后手动访问。	Could not open the browser. Copy the link to open it manually.
+复制链接	Copy link
+反馈链接	Feedback link
+链接已复制，请在浏览器中打开。	Link copied. Open it in your browser.
+复制失败，请手动复制下方链接。	Could not copy. Copy the link below manually.
+重试并复制	Retry and copy
+另存并复制	Save as and copy
 当前实例尚未配置，暂无可导出的日志。	This pet is not configured yet. No logs are available.
-日志仅保存在本地，不会自动上传。GitHub 附件公开可见，发送前请检查内容。	Logs stay on this computer until you share them. Review the ZIP first. GitHub attachments are public.
-已复制文件，可粘贴到支持附件的应用。	File copied. Paste it into an app that accepts files.
+日志不会自动上传。GitHub 内容公开，提交前请检查附件。	Logs stay local. Review attachments before posting publicly on GitHub.
+日志已复制，请在 GitHub 问题描述或评论中粘贴。	ZIP copied. Paste it into a GitHub issue or comment.
 复制失败，请打开位置后拖入文件。	Could not copy. Open the folder and drag the file instead.
 文件已更改或无法读取，请重新生成。	File changed or unavailable. Generate a new ZIP.
 请手动打开：{0}	Open manually: {0}

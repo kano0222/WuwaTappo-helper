@@ -527,7 +527,7 @@ namespace Tappo {
             var explorer=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
             using(Process.Start(new ProcessStartInfo(explorer,"/select,\""+Path.GetFullPath(path)+"\"") {UseShellExecute=false})) { }
         }
-        internal Action<string> CopyLogExport=FeedbackDialog.CopyFile;
+        internal readonly FeedbackDialog.ClipboardState FeedbackClipboard=new FeedbackDialog.ClipboardState();
         readonly Dictionary<string,FeedbackDialog.ExportState> feedbackExports=
             new Dictionary<string,FeedbackDialog.ExportState>(StringComparer.OrdinalIgnoreCase);
         bool ExportBusy() {
@@ -559,7 +559,7 @@ namespace Tappo {
                     target=>{
                         InstanceView view;
                         return views.TryGetValue(target.Root,out view)?view.diagnostics:null;
-                    },OpenUpdatePage,RevealLogExport,CopyLogExport,ChooseLogExportPath);
+                    },OpenUpdatePage,RevealLogExport,FeedbackClipboard,ChooseLogExportPath);
                 dialog.Show();
             } catch(Exception error) {SetNotice(UiText.Format("无法打开反馈窗口：{0}",error.Message));}
         }

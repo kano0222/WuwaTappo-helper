@@ -1236,14 +1236,21 @@ namespace Tappo {
                 var feedback=panel.E<Button>("FeedbackButton");
                 ConsoleUiChecks.Feedback(panel,feedback,dialog=>{
                     ((Button)dialog.FindName("Report")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Check(opened!=null&&opened.StartsWith(Updates.IssuesUrl+"/new?template=bug.yml&helper="),"feedback form not opened");
+                    Check(opened!=null&&opened.StartsWith(Updates.IssuesUrl+"/new?template=bug.yml&environment="),"feedback form not opened");
                 });
                 panel.E<Button>("ProjectHomeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(opened==Updates.ProjectUrl,"project home page not opened");
                 panel.OpenUpdatePage=url=>{throw new InvalidOperationException("browser failed");};
                 ConsoleUiChecks.Feedback(panel,feedback,dialog=>{
                     ((Button)dialog.FindName("Report")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Check(feedback.ToolTip==null&&((TextBlock)dialog.FindName("Notice")).Text.Contains(Updates.IssuesUrl),"feedback browser failure not visible");
+                    var link=(TextBox)dialog.FindName("LinkUrl");
+                    var copy=(Button)dialog.FindName("CopyLink");
+                    Check(feedback.ToolTip==null&&link.IsVisible&&link.IsReadOnly&&copy.IsVisible&&
+                        link.Text.StartsWith(Updates.IssuesUrl+"/new?template=bug.yml&environment="),"feedback browser fallback missing");
+                    panel.FeedbackClipboard.WriteLink=url=>{throw new IOException("clipboard busy");};
+                    copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(link.SelectedText==link.Text&&((TextBlock)dialog.FindName("LinkHint")).Text.Contains("复制失败"),
+                        "manual copy unavailable after clipboard failure");
                 });
                 foreach(var kind in new[]{"main-not-ready","incompatible","debug-unavailable"}) {
                     store.Log("read-query-retry",new {stage="query",connectionFailure=kind});panel.Refresh();

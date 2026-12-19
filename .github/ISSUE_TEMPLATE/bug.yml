@@ -1,17 +1,17 @@
 name: 反馈问题 · Bug report
-description: 报告助手运行异常、连接失败或界面问题。Report a problem with the helper.
+description: 报告运行异常、连接失败或界面问题。Report a problem with the helper.
+title: "[Bug] "
 body:
-  - type: markdown
-    attributes:
-      value: |
-        请先保留现场。通过「运行总览」右上角的对话气泡或「全局设置 → 问题反馈」生成诊断 ZIP，检查后拖到下方附件区。
-        如果已有相关 Issue，可以直接在原帖补充日志。
-        Generate a ZIP via Overview → Report an issue before reinstalling or clearing files. Review it before sharing.
   - type: textarea
     id: problem
     attributes:
       label: 问题描述 / What happened?
-      description: 请说明实际现象和预期结果。What did you expect instead?
+      description: |
+        可在助手「问题反馈」中生成诊断 ZIP，检查后粘贴或拖到这里。附件公开，请勿上传账号信息、配置文件或整个运行目录。
+        Optional ZIP or screenshots are public. Check for private information first.
+      placeholder: |
+        你做了什么？实际发生了什么？原本希望看到什么？
+        What did you do, what happened, and what did you expect?
     validations:
       required: true
   - type: input
@@ -19,28 +19,8 @@ body:
     attributes:
       label: 发生时间 / When did it happen?
       placeholder: 例：12 月 18 日 10:30 左右（北京时间）
-  - type: textarea
-    id: steps
-    attributes:
-      label: 复现步骤 / Steps to reproduce
-      description: 偶发问题可留空。Skip this if the problem is intermittent.
   - type: input
-    id: helper
+    id: environment
     attributes:
-      label: 助手版本 / Helper version
-  - type: input
-    id: pet
-    attributes:
-      label: 桌宠版本 / Desktop pet version
-  - type: input
-    id: region
-    attributes:
-      label: 区服 / Region
-      placeholder: 国服 (CN) / 国际服 (Global)
-  - type: textarea
-    id: attachments
-    attributes:
-      label: 诊断 ZIP 和截图 / Diagnostic ZIP and screenshots
-      description: |
-        附件会公开，请勿上传配置文件、账号信息或整个运行目录。无法生成日志时请说明原因。
-        Attachments are public. Omit account details and configuration files. If you cannot generate logs, describe what went wrong.
+      label: 运行环境 / Environment
+      placeholder: 助手版本 · 桌宠版本 · 区服 / Helper · Desktop pet · Region

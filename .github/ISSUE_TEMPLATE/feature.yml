@@ -1,19 +1,14 @@
 name: 提出建议 · Feature request
 description: 分享使用需求和改进建议，无需日志。Suggest an improvement without logs.
+title: "[建议] "
 body:
-  - type: textarea
-    id: need
-    attributes:
-      label: 使用场景 / What would you like to do?
-      description: 你在什么情况下遇到了不便？What is getting in your way?
-    validations:
-      required: true
   - type: textarea
     id: proposal
     attributes:
-      label: 期望的功能或行为 / Proposed change
-  - type: textarea
-    id: context
-    attributes:
-      label: 补充说明 / Additional context
-      description: 请勿包含个人信息。Leave out personal information.
+      label: 建议描述 / Suggestion
+      description: 可附图，请勿包含个人信息。Screenshots are public. Omit personal information.
+      placeholder: |
+        在什么场景下，你希望助手有哪些改进？
+        What would you like to improve, and when would it help?
+    validations:
+      required: true
