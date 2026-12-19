@@ -422,6 +422,34 @@ namespace Tappo {
                     var action=actionAfter("桌宠 2");
                     Check(action.Text=="停止运行"&&action.Enabled&&actionAfter("桌宠 1").Text=="启动后台"&&tray.Text.Contains("1/2 运行中"),
                         "tray did not show two direct groups with independent running states");
+                    second.Write("pending.json",new Journal {id="tray-pair",action=new Plan {kind="claim-pair"}});
+                    status.paused=true;status.recovering=true;status.recoveryStage="verify";status.readRetryAt=RuntimeStore.Now+1000;
+                    Action refreshStatus=()=>{second.Write("status.json",status);panel.Refresh();};
+                    refreshStatus();
+                    var description=menu.Items[menu.Items.IndexOf(action)-1];
+                    Check(tray.Text.Contains("1/2 运行中")&&description.Text.Contains("运行中")&&description.Text.Contains("检查中")&&
+                        action.Text=="停止运行"&&action.Enabled,"automatic chest verification disappeared from running tray count: "+tray.Text+" / "+description.Text);
+                    status.recoveryStage="reward-verify";refreshStatus();
+                    Check(tray.Text.Contains("1/2 运行中"),"reward verification dropped from tray count");
+                    status.connected=false;refreshStatus();
+                    Check(tray.Text.Contains("0/2 运行中"),"disconnected verification counted as running");
+                    status.connected=true;status.manuallyPaused=true;refreshStatus();
+                    Check(tray.Text.Contains("0/2 运行中")&&!action.Enabled,"manual stop during verification counted as running");
+                    status.manuallyPaused=false;status.recovering=false;status.fault="长时间未能确认宝箱领取结果。";refreshStatus();
+                    Check(tray.Text.Contains("0/2 运行中")&&description.Text.Contains("需处理"),"manual review counted as running");
+                    second.ClearPending();status.fault=null;status.paused=false;status.recoveryStage=null;status.readRetryAt=null;refreshStatus();
+                    Check(tray.Text.Contains("1/2 运行中")&&!description.Text.Contains("检查中"),"verification label remained after settlement");
+                    var dot=panel.E<System.Windows.Shapes.Ellipse>("SecondInstanceDot");
+                    foreach(var phase in new[]{"等待登录","等待更新","等待重试","运行中"}) {
+                        status.state.loggedIn=phase!="等待登录";
+                        status.state.locked=phase=="等待更新";
+                        status.readRetryAt=phase=="等待重试"?(long?)RuntimeStore.Now+1000:null;
+                        refreshStatus();
+                        var running=phase=="运行中";
+                        Check(description.Text.EndsWith(phase)&&tray.Text.Contains(running?"1/2 运行中":"0/2 运行中")&&
+                            dot.Fill==(running?System.Windows.Media.Brushes.SeaGreen:System.Windows.Media.Brushes.Peru),
+                            "tray and instance dot disagree: "+phase);
+                    }
                     var toggle=(System.Windows.Forms.ToolStripMenuItem)menu.Items[menu.Items.IndexOf(action)+1];
                     toggle.PerformClick();
                     Check(second.Read<Preference>("preferences.json").autoRun&&!install.Exists("preferences.json")&&

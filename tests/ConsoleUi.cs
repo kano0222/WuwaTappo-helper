@@ -707,6 +707,12 @@ namespace Tappo {
                 panel.E<Button>("MiniSecondInstanceTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(panel.E<CheckBox>("AutoRunCheckBox").IsChecked==true&&panel.E<ScrollViewer>("MiniViewport").Visibility==Visibility.Visible,"mini did not switch instance in place");
                 Check(panel.ReadStatus().state.available==4444,"mini did not read the selected worker");
+                var firstMini=panel.E<Button>("MiniFirstInstanceTab");
+                var secondMini=panel.E<Button>("MiniSecondInstanceTab");
+                Check(firstMini.Style==panel.Window.FindResource("ToolbarButton")&&secondMini.Style==firstMini.Style&&
+                    ((SolidColorBrush)firstMini.Background).Color.A==0&&secondMini.Background==panel.Window.FindResource("AccentTint"),
+                    "mini selection retained a pill or a stale fill");
+                panel.Render(Path.Combine(output,"mini-dual-tabs.png"),(int)panel.Window.Width,(int)Math.Ceiling(panel.Window.Height));
                 var disconnected=new System.Collections.Generic.List<long?>();
                 panel.DispatchOverride=action=>{if(action=="disconnect")disconnected.Add(panel.ReadStatus().state.available);};
                 panel.Exit().GetAwaiter().GetResult();
@@ -755,9 +761,9 @@ namespace Tappo {
                 remove.SetValue(hover,true);
                 var iconPreview=Path.Combine(output,"instance-remove-hover.png");
                 panel.Render(iconPreview);
-                var surface=(Border)remove.Template.FindName("RemoveSurface",remove);
-                Check(surface.Background==panel.Window.FindResource("RemovalFill")&&remove.Foreground==panel.Window.FindResource("RemovalInk"),
-                    "hovering the remove icon lacks red feedback");
+                var surface=(Border)remove.Template.FindName("ToolbarSurface",remove);
+                Check(((SolidColorBrush)surface.Background).Color.A==0&&remove.Foreground==panel.Window.FindResource("RemovalInk"),
+                    "instance remove hover should only color the cross");
                 AddTooltipToPreview(iconPreview,tip,remove.TranslatePoint(new Point(0,remove.ActualHeight+tip.VerticalOffset),panel.E<Border>("RootSurface")));
             } finally {remove.SetValue(hover,false);group.SetValue(hover,false);panel.Window.SetValue(ActiveWindowKey,wasActive);}
             panel.Window.ShowActivated=false;panel.Window.ShowInTaskbar=false;panel.Window.Opacity=0;
@@ -1351,6 +1357,73 @@ namespace Tappo {
             Check(work.IsCompleted,"isolated asynchronous UI work did not finish");
             work.GetAwaiter().GetResult();
         }
+        internal static void Feedback(Panel panel,Button entry,Action<Window> inspect) {
+            new WindowInteropHelper(panel.Window).EnsureHandle();
+            bool opened=false;
+            Exception failure=null;
+            var callback=entry.Dispatcher.BeginInvoke(new Action(()=>{
+                var dialog=panel.Window.OwnedWindows.Cast<Window>().First(w=>w.FindName("Report")!=null);
+                opened=true;
+                try {dialog.UpdateLayout();inspect(dialog);}
+                catch(Exception error) {failure=error;}
+                finally {dialog.Close();}
+            }),DispatcherPriority.ApplicationIdle);
+            entry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            callback.Abort();
+            if(failure!=null)throw new Exception("Feedback check failed",failure);
+            Check(opened,"feedback dialog missing: "+panel.E<TextBlock>("PageNotice").Text);
+        }
+        static void FeedbackFocus(Window dialog) {
+            var close=(Button)dialog.FindName("Dismiss");
+            var report=(Button)dialog.FindName("Report");
+            var flags=System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic;
+            var hover=(DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey",flags).GetValue(null);
+            var pressed=(DependencyPropertyKey)typeof(System.Windows.Controls.Primitives.ButtonBase).GetField("IsPressedPropertyKey",flags).GetValue(null);
+            var focused=(DependencyPropertyKey)typeof(UIElement).GetField("IsKeyboardFocusedPropertyKey",flags).GetValue(null);
+            var wasFocused=report.GetValue(UIElement.IsKeyboardFocusedProperty);
+            var wasActive=dialog.IsActive;
+            try {
+                dialog.SetValue(ActiveWindowKey,true);
+                close.SetValue(hover,true);
+                Check(close.Template.FindName("ToolbarSurface",close)!=null&&((SolidColorBrush)close.Background).Color.A!=0,"dialog close lost toolbar hover");
+                Tests.RenderConfirmation(dialog,"feedback-close-hover.png");
+                close.SetValue(hover,false);
+                CheckTabFocus(close);
+                var surface=(Border)report.Template.FindName("Surface",report);
+                report.SetValue(focused,true);
+                report.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(report),0,Key.Tab){RoutedEvent=Keyboard.PreviewKeyDownEvent});
+                dialog.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
+                Tests.RenderConfirmation(dialog,"feedback-tab.png");
+                Check(report.FocusVisualStyle==null&&report.IsTabStop&&surface.BorderBrush==dialog.FindResource("AccentFocus"),
+                    "dialog Tab cue missing: "+report.FocusVisualStyle+" / "+report.IsTabStop+" / "+report.IsKeyboardFocused+" / "+dialog.Tag+" / "+surface.BorderBrush+" / "+dialog.FindResource("AccentFocus"));
+                report.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=Mouse.PreviewMouseDownEvent});
+                report.SetValue(pressed,true);
+                Tests.RenderConfirmation(dialog,"feedback-pressed.png");
+                Check(surface.BorderThickness==new Thickness(1)&&surface.BorderBrush==dialog.FindResource("AccentFocus")&&
+                    report.Template.FindName("Feedback",report)==null,"dialog press overlays a second border");
+                report.SetValue(pressed,false);
+                report.SetValue(hover,false);
+                dialog.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
+                Tests.RenderConfirmation(dialog,"feedback-released.png");
+                Check(dialog.Tag==null&&surface.BorderBrush==report.BorderBrush,
+                    "mouse click left a focus ring: "+dialog.Tag+" / "+surface.BorderBrush+" / "+report.BorderBrush);
+                Check(Equals(report.GetValue(UIElement.IsKeyboardFocusedProperty),true),"mouse cue cleared keyboard focus");
+            } finally {
+                close.SetValue(hover,false);report.SetValue(pressed,false);
+                report.SetValue(focused,wasFocused);dialog.SetValue(ActiveWindowKey,wasActive);
+            }
+        }
+        static void GenerateZip(Window dialog,string action="Generate") {
+            var generate=(Button)dialog.FindName("Generate");
+            ((Button)dialog.FindName(action)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var deadline=DateTime.UtcNow.AddSeconds(10);
+            while(!generate.IsEnabled&&DateTime.UtcNow<deadline) {
+                dialog.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
+                System.Threading.Thread.Sleep(5);
+            }
+            dialog.UpdateLayout();
+            Check(generate.IsEnabled,"feedback timed out");
+        }
         static void Export(string root) {
             var store=new RuntimeStore(root);
             var path=Path.Combine(root,"Pet","WuwaTappo.exe");
@@ -1410,6 +1483,125 @@ namespace Tappo {
                 Settle(panel.ExportLogs(),button.Dispatcher);
                 Check(panel.E<TextBlock>("PageNotice").Text.StartsWith("日志保存失败：")&&button.IsEnabled,
                     "failed export did not report the write failure or restore the button");
+                var quick=panel.E<Button>("QuickFeedbackButton");
+                string issue=null,copied=null;
+                panel.OpenUpdatePage=url=>issue=url;
+                panel.CopyLogExport=file=>copied=file;
+                panel.RevealLogExport=file=>revealed=file;
+                panel.Window.ShowActivated=false;panel.Window.ShowInTaskbar=false;panel.Window.Opacity=0;
+                panel.Window.Show();panel.Window.UpdateLayout();
+                Check(quick.IsVisible&&quick.Content is System.Windows.Shapes.Path&&(string)quick.ToolTip=="问题反馈","overview feedback missing");
+                var evidence=new Status {identity=RuntimeIdentity.Create(pet,"worker"),
+                    state=new Snapshot {appVersion="1.0.6",environment="global-global-prod",accountKey="PRIVATE"}};
+                pet.Write("status.json",evidence);
+                var directory=store.FilePath("feedback");
+                revealed=null;
+                Feedback(panel,quick,dialog=>{
+                    var select=(ComboBox)dialog.FindName("Selector");
+                    Check(select.SelectedIndex==1&&select.Text.Contains("国际服"),"wrong initial feedback instance");
+                    Tests.RenderConfirmation(dialog,"feedback.png");
+                    FeedbackFocus(dialog);
+                    GenerateZip(dialog);
+                    Check(issue==null&&revealed==null&&copied==null,"generating logs triggered external actions");
+                    ((Button)dialog.FindName("Copy")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    ((Button)dialog.FindName("Reveal")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(copied==revealed&&File.Exists(copied)&&Path.GetDirectoryName(copied)==directory,"file actions used wrong ZIP");
+                    using(var zip=ZipFile.OpenRead(copied))
+                    using(var reader=new StreamReader(zip.GetEntry("manifest.json").Open()))
+                        Check(reader.ReadToEnd().Contains(id)&&zip.GetEntry("pending.json")==null,"wrong instance archive");
+                    Tests.RenderConfirmation(dialog,"feedback-ready.png");
+                    ((Button)dialog.FindName("Report")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(Uri.UnescapeDataString(issue)==Updates.IssuesUrl+"/new?template=bug.yml&helper="+Updates.DisplayVersion+"&pet=1.0.6&region=国际服","unexpected issue data");
+                    var first=copied;
+                    GenerateZip(dialog);
+                    ((Button)dialog.FindName("Copy")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(first!=copied&&File.Exists(first)&&File.Exists(copied),"regeneration replaced previous archive");
+                    select.SelectedIndex=0;
+                    Check(!((Button)dialog.FindName("Copy")).IsVisible&&!((Button)dialog.FindName("Generate")).IsVisible,"unconfigured instance retained file actions");
+                    ((Button)dialog.FindName("Report")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(issue==Updates.IssuesUrl+"/new?template=bug.yml&helper="+Updates.DisplayVersion,"unconfigured feedback leaked instance data");
+                    select.SelectedIndex=1;
+                    Check(((Button)dialog.FindName("Copy")).IsVisible&&((TextBlock)dialog.FindName("Summary")).Text==Path.GetFileName(copied),
+                        "returning to the same instance did not restore its own ZIP");
+                });
+                var previousCount=Directory.GetFiles(directory,"*.zip").Length;
+                Feedback(panel,quick,dialog=>{
+                    ((Button)dialog.FindName("Generate")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    // Close before the dispatcher processes the export completion.
+                });
+                Feedback(panel,panel.E<Button>("FeedbackButton"),dialog=>{
+                    var generate=(Button)dialog.FindName("Generate");
+                    var limit=DateTime.UtcNow.AddSeconds(10);
+                    while(!generate.IsEnabled&&DateTime.UtcNow<limit)
+                        dialog.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
+                    Check(((Button)dialog.FindName("Copy")).IsVisible&&Directory.GetFiles(directory,"*.zip").Length==previousCount+1,
+                        "reopened dialog lost or repeated a running export");
+                });
+                RuntimeStore.AtomicWrite(Path.Combine(root,"config.local.json"),new Settings {appPath=Path.Combine(root,"Other","WuwaTappo.exe")});
+                var selectedPath=panel.E<TextBlock>("AppPathText").Text;
+                Feedback(panel,quick,dialog=>{
+                    var selector=(ComboBox)dialog.FindName("Selector");
+                    selector.SelectedIndex=0;
+                    GenerateZip(dialog);
+                    ((Button)dialog.FindName("Copy")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    using(var zip=ZipFile.OpenRead(copied))
+                    using(var reader=new StreamReader(zip.GetEntry("manifest.json").Open()))
+                        Check(reader.ReadToEnd().Contains("\"instance\":\"primary\""),"export followed panel instead of feedback selection");
+                    File.Move(copied,copied+".moved");
+                    ((Button)dialog.FindName("Reveal")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(!((Button)dialog.FindName("Copy")).IsVisible&&((TextBlock)dialog.FindName("Notice")).Text.Contains("重新生成"),
+                        "moved file still offered for sharing");
+                });
+                Check(button.IsEnabled&&panel.E<TextBlock>("AppPathText").Text==selectedPath,"feedback changed panel selection");
+                evidence.identity.dataDirectory=Instances.Key(store.Runtime);
+                pet.Write("status.json",evidence);
+                Check(new FeedbackDialog.Target("fixture",pet,true).BugUrl()==Updates.IssuesUrl+"/new?template=bug.yml&helper="+Updates.DisplayVersion,
+                    "feedback used status from another data directory");
+                var broken=Instances.Open(root,new string('B',64));
+                File.WriteAllText(Path.Combine(broken.Root,"config.local.json"),"{invalid");
+                File.WriteAllText(broken.FilePath("preferences.json"),"{invalid");
+                File.WriteAllText(broken.FilePath("status.json"),"{invalid");
+                store.Write("managed-instances.json",new[]{new Instances.ManagedEntry {id=broken.InstanceId,name="损坏实例"},
+                    new Instances.ManagedEntry {id=id,name="导出测试实例"}});
+                panel.Refresh();
+                Feedback(panel,quick,dialog=>{
+                    var select=(ComboBox)dialog.FindName("Selector");
+                    Check(select.SelectedIndex==1&&((Button)dialog.FindName("Generate")).IsVisible,"bad sibling blocked healthy feedback");
+                    select.SelectedIndex=0;
+                    Check(((TextBlock)dialog.FindName("Notice")).Text.Contains("配置读取失败"),"bad config warning missing");
+                    GenerateZip(dialog);
+                    ((Button)dialog.FindName("Copy")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    using(var zip=ZipFile.OpenRead(copied))
+                    using(var manifest=new StreamReader(zip.GetEntry("manifest.json").Open()))
+                    using(var assessment=new StreamReader(zip.GetEntry("assessment.json").Open()))
+                        Check(manifest.ReadToEnd().Contains(broken.InstanceId)&&assessment.ReadToEnd().Contains("status-or-health-unreadable")&&
+                            zip.GetEntry("preferences.json")==null&&zip.GetEntry("config.local.json")==null,"damaged instance ZIP mismatch");
+                    Check(!Directory.Exists(broken.FilePath("diagnostics")),"offline export started a monitor or wrote a new session");
+                });
+                File.WriteAllText(store.FilePath("managed-instances.json"),"{invalid");
+                Feedback(panel,quick,dialog=>{
+                    Check(!((ComboBox)dialog.FindName("Selector")).IsVisible&&((TextBlock)dialog.FindName("Notice")).Text.Contains("实例列表"),
+                        "damaged list did not isolate the current pet");
+                    ((Button)dialog.FindName("Suggest")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(issue==Updates.IssuesUrl+"/new?template=feature.yml","damaged list blocked direct feedback");
+                });
+                store.Write("managed-instances.json",new[]{new Instances.ManagedEntry {id="",name="主实例"},
+                    new Instances.ManagedEntry {id=id,name="导出测试实例"}});
+                Directory.Move(directory,directory+"-saved");
+                File.WriteAllText(directory,"blocked");
+                panel.ChooseLogExportPath=()=>Path.Combine(root,"fallback.zip");
+                Feedback(panel,quick,dialog=>{
+                    Check(((ComboBox)dialog.FindName("Selector")).SelectedIndex==1,"feedback selection became active");
+                    GenerateZip(dialog);
+                    Check(((Button)dialog.FindName("SaveAs")).IsVisible,"save as missing on failure");
+                    GenerateZip(dialog,"SaveAs");
+                    Check(File.Exists(Path.Combine(root,"fallback.zip")),"save as failed");
+                    DiagnosticSession.ExportExisting(store,Path.Combine(root,"fallback.zip"),true);
+                    copied=null;
+                    ((Button)dialog.FindName("Copy")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(copied==null&&!((Button)dialog.FindName("Copy")).IsVisible,
+                        "copy accepted another instance's replacement at the same path");
+                });
             }
         }
         static void PendingArt(string root,string output) {
@@ -1643,6 +1835,19 @@ namespace Tappo {
                             removal.PrimaryButton.Foreground==window.FindResource("RemovalInk")&&
                             removal.PrimaryButton.Foreground!=confirmation.PrimaryButton.Foreground,
                             "removal did not switch back to the Lily warning colors");
+                        var delete=removal.PrimaryButton;
+                        var over=(DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey",
+                            System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null);
+                        var hovered=delete.IsMouseOver;
+                        var removalActive=removal.Window.IsActive;
+                        try {
+                            removal.Window.SetValue(ActiveWindowKey,true);
+                            delete.SetValue(over,true);
+                            Tests.RenderConfirmation(removal.Window,"remove-instance-hover.png");
+                            var edge=(Border)delete.Template.FindName("Surface",delete);
+                            Check(edge.BorderBrush==window.FindResource("RemovalInk")&&edge.BorderThickness==new Thickness(1),
+                                "delete hover lost the red single border");
+                        } finally {delete.SetValue(over,hovered);removal.Window.SetValue(ActiveWindowKey,removalActive);}
                         var nativeMenu=((System.Windows.Forms.NotifyIcon)typeof(Panel).GetField("tray",
                             System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(panel)).ContextMenuStrip;
                         Check(panel.E<Image>("LilyCardButterfly").Visibility==Visibility.Visible&&panel.E<Grid>("LilyRest").IsVisible&&AppearanceSettings.Read(store).theme=="Lily"&&
@@ -1784,10 +1989,14 @@ namespace Tappo {
                         Check(row.ActualWidth==button.ActualWidth&&row.Padding.Left==8&&row.Padding.Right==8&&
                             !ReferenceEquals(row.Background,normal)&&button.Focusable&&button.ToolTip==null,
                             "link hover lost hit area, inset or focus access");
-                        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        if(name=="FeedbackButton")Feedback(panel,button,dialog=>{
+                            Tests.RenderConfirmation(dialog,"feedback-settings.png");
+                            ((Button)dialog.FindName("Suggest")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        });
+                        else button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     } finally {button.SetValue(hover,false);}
                 }
-                Check(urls.SequenceEqual(new[]{Updates.ProjectUrl,Updates.ReleasesUrl,Updates.IssuesUrl}),"settings links dispatched the wrong targets");
+                Check(urls.SequenceEqual(new[]{Updates.ProjectUrl,Updates.ReleasesUrl,Updates.IssuesUrl+"/new?template=feature.yml"}),"settings links dispatched the wrong targets");
             } finally {panel.Window.SetValue(ActiveWindowKey,wasActive);}
         }
         static void WindowHover(RuntimeStore store,string output) {

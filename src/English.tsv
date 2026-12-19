@@ -61,8 +61,8 @@
 次	clicks
 次数补充	Click refill
 每箱消耗 1,000 次	1,000 clicks per chest
-储备：{0}–{1}	Reserve: {0}–{1}
-速度：{0}–{1}	Rate: {0}–{1}
+储备：{0} – {1}	Reserve: {0} – {1}
+速度：{0} – {1}	Rate: {0} – {1}
 添加实例	Add instance
 确认	Confirm
 筛选奖励获取时间	Filter rewards by date
@@ -82,6 +82,8 @@
 跳到最新日志	Jump to latest log
 软件版本	Version
 运行中	Running
+运行中 · 检查中	Running · Verifying
+运行中 · 处理中	Running · Processing
 运行偏好	Behavior
 运行总览	Overview
 运行日志	Activity log
@@ -93,6 +95,35 @@
 选择桌宠程序	Select desktop pet
 选择预设值或直接输入	Choose a preset or enter a value
 问题反馈	Report an issue
+国服	CN
+国际服	Global
+反馈实例	Pet to report
+当前实例	Current pet
+实例列表读取失败，仅显示当前实例。	Could not read the pet list. Only the current pet is shown.
+无法访问此实例的目录，可直接反馈。	This pet's folder is unavailable. You can still report an issue.
+实例配置读取失败，部分诊断信息可能不完整。	Could not read the pet configuration. Some diagnostic information may be missing.
+诊断日志	Diagnostic logs
+诊断日志已生成	Diagnostic ZIP ready
+生成诊断日志	Generate diagnostic ZIP
+正在生成…	Generating…
+重新生成	Regenerate
+重试	Retry
+另存为	Save as
+复制文件	Copy file
+打开位置	Show in folder
+提出建议 ↗	Suggest a feature ↗
+反馈问题 ↗	Report an issue ↗
+可以直接反馈问题或提出建议。	You can report an issue or suggest a feature without logs.
+请将 ZIP 拖入问题正文或评论，说明发生时间、操作步骤和实际现象。	Drag the ZIP into an issue or comment. Include the time, steps and what happened.
+遇到运行异常时，请先生成诊断日志，随问题描述一起发送。	If something went wrong, generate a diagnostic ZIP and send it with a description of the problem.
+包含助手版本、运行状态和近期诊断记录。	Includes the helper version, runtime status and recent diagnostics.
+当前实例尚未配置，暂无可导出的日志。	This pet is not configured yet. No logs are available.
+日志仅保存在本地，不会自动上传。GitHub 附件公开可见，发送前请检查内容。	Logs stay on this computer until you share them. Review the ZIP first. GitHub attachments are public.
+已复制文件，可粘贴到支持附件的应用。	File copied. Paste it into an app that accepts files.
+复制失败，请打开位置后拖入文件。	Could not copy. Open the folder and drag the file instead.
+文件已更改或无法读取，请重新生成。	File changed or unavailable. Generate a new ZIP.
+请手动打开：{0}	Open manually: {0}
+无法打开反馈窗口：{0}	Could not open feedback: {0}
 项目主页	Project homepage
 仓库	Repository
 发行版	Releases

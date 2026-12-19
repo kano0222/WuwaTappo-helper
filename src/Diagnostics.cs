@@ -62,6 +62,25 @@ namespace Tappo {
         public string at,category,commandId,observedProcess,evidenceLimit="Evidence identifies the observed stage/category, not an ultimate root cause.";
         public DiagnosticState observer,worker; public RuntimeIdentity statusIdentity; public string statusAt,statusReadError;
     }
+    // Remember the committed content, since another export can overwrite the same path.
+    internal sealed class DiagnosticArchive {
+        internal readonly string FileName;
+        readonly long length;
+        readonly string digest;
+        internal DiagnosticArchive(string temporary,string target) {
+            FileName=target;
+            length=new FileInfo(temporary).Length;
+            digest=UpdateInstaller.Hash(temporary);
+        }
+        internal bool Matches() {
+            try {
+                var file=new FileInfo(FileName);
+                return file.Exists&&file.Length==length&&(file.Attributes&FileAttributes.ReparsePoint)==0&&
+                    UpdateInstaller.Hash(FileName)==digest;
+            } catch(IOException) {return false;}
+            catch(UnauthorizedAccessException) {return false;}
+        }
+    }
     // Only fixed, credential-free facts enter this store. No arbitrary exception messages,
     // request/response bodies, account snapshots, command payloads or filesystem paths.
     internal sealed class DiagnosticSession : IDisposable {
@@ -192,7 +211,8 @@ namespace Tappo {
             if(!DateTimeOffset.TryParse(status.at,out at)||utcNow-at.ToUnixTimeMilliseconds()>45000)return "business-status-stale";
             return "healthy";
         }
-        internal DiagnosticState ReadWorker(Status status) {
+        internal DiagnosticState ReadWorker(Status status) {return ReadWorker(store,status);}
+        static DiagnosticState ReadWorker(RuntimeStore store,Status status) {
             if(status==null||status.identity==null||!ValidSession(status.identity.session))return null;
             var path=Path.Combine(store.Runtime,"diagnostics",status.identity.session,"health.json");
             return ReadBounded<DiagnosticState>(path);
@@ -216,8 +236,11 @@ namespace Tappo {
             lastIncident=key;Capture(category,null,status,worker,process,error);
         }
         internal bool StatusBelongs(Status status) {
+            return StatusBelongs(store,status,Identity.dataDirectory);
+        }
+        internal static bool StatusBelongs(RuntimeStore store,Status status,string dataDirectory) {
             if(status==null||status.identity==null)return true; // Legacy evidence is explicitly classified as unverifiable.
-            if(status.identity.dataDirectory!=Identity.dataDirectory)return false;
+            if(status.identity.dataDirectory!=dataDirectory)return false;
             var owner=store.Read<Status>("lock.json");
             return owner==null||owner.identity==null||owner.identity.session==status.identity.session;
         }
@@ -252,18 +275,18 @@ namespace Tappo {
             if(!SafeFile(path)||new FileInfo(path).Length>MaxFileBytes)throw new IOException("Diagnostic file is unavailable or exceeds the size limit.");
             return Json.Decode<T>(RuntimeStore.ReadText(path));
         }
-        IEnumerable<DirectoryInfo> Sessions() {
+        static IEnumerable<DirectoryInfo> Sessions(RuntimeStore store) {
             var root=Path.Combine(store.Runtime,"diagnostics");
             if(!Directory.Exists(root)||!SafeFile(root))return new DirectoryInfo[0];
             return new DirectoryInfo(root).GetDirectories().Where(d=>ValidSession(d.Name)&&(d.Attributes&FileAttributes.ReparsePoint)==0).OrderByDescending(d=>d.LastWriteTimeUtc);
         }
         void Prune() {
-            foreach(var session in Sessions()) {
+            foreach(var session in Sessions(store)) {
                 var files=session.GetFiles("fault-*.json").OrderByDescending(f=>f.LastWriteTimeUtc).ToArray();
                 foreach(var file in files.Skip(MaxSnapshots))if(SafeFile(file.FullName))file.Delete();
             }
             // Never delete a live peer's session. Bound inactive history only.
-            foreach(var session in Sessions().Skip(MaxSessions)) {
+            foreach(var session in Sessions(store).Skip(MaxSessions)) {
                 var health=ReadBounded<DiagnosticState>(Path.Combine(session.FullName,"health.json"));
                 if(health!=null&&!health.ended) {
                     var process=RuntimeIdentity.Inspect(health.identity);
@@ -273,38 +296,48 @@ namespace Tappo {
                 if(!session.EnumerateFileSystemInfos().Any())session.Delete();
             }
         }
-        internal void Export(string output,bool overwrite=false) {
+        internal DiagnosticArchive Export(string output,bool overwrite=false) {
+            return ExportBundle(store,Copy(),now(),output,overwrite);
+        }
+        // A damaged preference file can prevent panel initialization. Do not start a monitor or prune evidence to export it.
+        internal static DiagnosticArchive ExportExisting(RuntimeStore store,string output,bool overwrite) {
+            var collector=new DiagnosticState {identity=RuntimeIdentity.Create(store,"export"),phase="export",at=DateTimeOffset.UtcNow.ToString("o")};
+            return ExportBundle(store,collector,RuntimeStore.Now,output,overwrite);
+        }
+        static DiagnosticArchive ExportBundle(RuntimeStore store,DiagnosticState collector,long timestamp,string output,bool overwrite) {
             var target=Path.GetFullPath(output);
             var temporary=Path.Combine(Path.GetDirectoryName(target),".tappo-logs-"+Guid.NewGuid().ToString("N")+".tmp");
             try {
-                WriteBundle(temporary);
+                WriteBundle(store,collector,timestamp,temporary);
+                var archive=new DiagnosticArchive(temporary,target);
                 if(overwrite&&File.Exists(target))File.Replace(temporary,target,null);
                 else File.Move(temporary,target);
+                return archive;
             } finally {
                 if(File.Exists(temporary))File.Delete(temporary);
             }
         }
-        void WriteBundle(string output) {
+        static void WriteBundle(RuntimeStore store,DiagnosticState collector,long timestamp,string output) {
             var manifest=new List<object>();int total=0;
             using(var stream=new FileStream(output,FileMode.CreateNew,FileAccess.Write,FileShare.None))
             using(var zip=new ZipArchive(stream,ZipArchiveMode.Create)) {
                 Action<string,object> add=(name,value)=>{var bytes=Encoding.UTF8.GetBytes(Json.Encode(value));if(total+bytes.Length>MaxBundleBytes)throw new IOException("Diagnostic bundle limit exceeded.");total+=bytes.Length;using(var entry=zip.CreateEntry(name).Open())entry.Write(bytes,0,bytes.Length);};
-                add("collector.json",Copy());
+                add("collector.json",collector);
                 try {
                     var updates=UpdateEvidence.Read(store.BaseRoot);
                     if(updates.Length!=0)add(UpdateEvidence.FileName,updates);
                 } catch(Exception failure) {manifest.Add(new {file=UpdateEvidence.FileName,missingReason=failure.GetType().Name});}
                 try {
-                    var status=store.Read<Status>("status.json");var worker=ReadWorker(status);
+                    var status=store.Read<Status>("status.json");var worker=ReadWorker(store,status);
                     var process=RuntimeIdentity.Inspect(status==null?null:status.identity);
-                    var category=StatusBelongs(status)?Category(status,worker,now(),process):"status-session-or-directory-mismatch";
+                    var category=StatusBelongs(store,status,collector.identity.dataDirectory)?Category(status,worker,timestamp,process):"status-session-or-directory-mismatch";
                     add("assessment.json",new {observedAt=DateTimeOffset.UtcNow.ToString("o"),category=category,
                         workerSession=status==null||status.identity==null?null:status.identity.session,phase=worker==null?null:worker.phase,
                         phaseElapsedMs=worker==null?0:worker.phaseElapsedMs,observedProcess=process,
                         insufficientEvidence="This is an evidence category, not a root-cause verdict. Exit cause, internal call stacks, remote responses, missing pre-upgrade history and activity outside this instance may remain unknown."});
                 }catch(Exception error) {add("assessment.json",new {category="status-or-health-unreadable",errorType=error.GetType().Name,insufficientEvidence="Current stage cannot be established from the readable files."});}
                 DirectoryInfo[] sessions;
-                try {sessions=Sessions().Take(MaxSessions).ToArray();}
+                try {sessions=Sessions(store).Take(MaxSessions).ToArray();}
                 catch(Exception failure) {sessions=new DirectoryInfo[0];manifest.Add(new {file="sessions",missingReason=failure.GetType().Name});}
                 foreach(var session in sessions) {
                     string[] files;
@@ -323,8 +356,8 @@ namespace Tappo {
                 }
                 // Existing raw files are intentionally excluded: they contain account keys,
                 // paths or payloads. The new events retain safe business error codes instead.
-                add("manifest.json",new {schema=1,collectedAt=DateTimeOffset.UtcNow.ToString("o"),collectorSession=Identity.session,
-                    instance=Identity.instance,dataDirectory=Identity.dataDirectory,files=manifest,sessionLimit=MaxSessions,snapshotLimit=MaxSnapshots,
+                add("manifest.json",new {schema=1,collectedAt=DateTimeOffset.UtcNow.ToString("o"),collectorSession=collector.identity.session,
+                    instance=collector.identity.instance,dataDirectory=collector.identity.dataDirectory,files=manifest,sessionLimit=MaxSessions,snapshotLimit=MaxSnapshots,
                     excluded=new[]{"raw events/status/pending/config/debug startup/launcher files: outside credential-free allowlist","older sessions beyond retention; pre-upgrade diagnostic evidence unavailable"},
                     limits="No dumps, credentials, account state or personal paths. A missing heartbeat cannot establish the underlying cause. Power events/gaps are evidence, not proof of sleep causing a failure."});
             }

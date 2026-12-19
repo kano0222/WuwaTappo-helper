@@ -1222,11 +1222,17 @@ namespace Tappo {
                 RenderUpdateState(panel,"update-download-failed");
                 panel.UpdateAction().GetAwaiter().GetResult();Check(downloads==2&&updateButton.IsEnabled,"download retry unavailable");
                 var feedback=panel.E<Button>("FeedbackButton");
-                feedback.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(opened==Updates.IssuesUrl,"feedback page not opened");
+                ConsoleUiChecks.Feedback(panel,feedback,dialog=>{
+                    ((Button)dialog.FindName("Report")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(opened!=null&&opened.StartsWith(Updates.IssuesUrl+"/new?template=bug.yml&helper="),"feedback form not opened");
+                });
                 panel.E<Button>("ProjectHomeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Check(opened==Updates.ProjectUrl,"project home page not opened");
                 panel.OpenUpdatePage=url=>{throw new InvalidOperationException("browser failed");};
-                feedback.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(feedback.ToolTip==null&&panel.E<TextBlock>("PageNotice").Text.Contains(Updates.IssuesUrl),"feedback browser failure not visible or retains a tooltip");
+                ConsoleUiChecks.Feedback(panel,feedback,dialog=>{
+                    ((Button)dialog.FindName("Report")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(feedback.ToolTip==null&&((TextBlock)dialog.FindName("Notice")).Text.Contains(Updates.IssuesUrl),"feedback browser failure not visible");
+                });
                 foreach(var kind in new[]{"main-not-ready","incompatible","debug-unavailable"}) {
                     store.Log("read-query-retry",new {stage="query",connectionFailure=kind});panel.Refresh();
                     Check(Tests.ActivitySummary(panel).Split('\n')[0].Contains(Connection.RetryMessage("query",kind)),"connection activity misclassified");
@@ -1314,12 +1320,18 @@ namespace Tappo {
                     double? previousEnd=null;
                     foreach(Button link in links.Children) {
                         var content=(StackPanel)link.Content;
-                        var icon=(Image)content.Children[0];var external=(Image)content.Children[2];
+                        var icon=(Image)content.Children[0];
                         var x=content.TranslatePoint(new Point(),links).X;
                         Check(link.ToolTip==null&&(!previousEnd.HasValue||Math.Abs(x-previousEnd.Value-26)<=1),
                             "about links have incorrect spacing or tooltip: "+suffix);
                         previousEnd=x+content.ActualWidth;
                         var pen=((System.Windows.Media.GeometryDrawing)((System.Windows.Media.DrawingImage)icon.Source).Drawing).Pen;
+                        if(link.Name=="FeedbackButton") {
+                            Check(content.Children.Count==2&&icon.Width==16&&icon.Height==16&&pen.Thickness==2&&
+                                Equals(pen.Brush,panel.Window.FindResource("Ink")),"local feedback dialog marked as external: "+suffix);
+                            continue;
+                        }
+                        var external=(Image)content.Children[2];
                         var externalPen=((System.Windows.Media.GeometryDrawing)((System.Windows.Media.DrawingImage)external.Source).Drawing).Pen;
                         Check(icon.Width==16&&icon.Height==16&&external.Width==12&&external.Height==12&&
                             pen.Thickness==2&&externalPen.Thickness==1.7,"about link icon dimensions changed: "+suffix);

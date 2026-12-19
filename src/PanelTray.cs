@@ -11,7 +11,16 @@ using Forms=System.Windows.Forms;
 namespace Tappo {
     internal sealed partial class Panel {
         sealed class InstanceRuntime {
-            internal string identity,action;
+            internal InstanceView target;
+            internal Status status;
+            internal string identity,action,phase,connectionHint;
+            internal bool countsAsRunning,connectionNeedsUserAction;
+            internal System.Windows.Media.SolidColorBrush Dot {
+                get {
+                    if(!alive&&!unknown||unconfigured)return System.Windows.Media.Brushes.Gray;
+                    return phase=="运行中"&&!target.busy?System.Windows.Media.Brushes.SeaGreen:System.Windows.Media.Brushes.Peru;
+                }
+            }
             internal bool alive,canStart,stale,unknown,pending,pathUnavailable,unconfigured;
         }
 
@@ -57,11 +66,42 @@ namespace Tappo {
                 !DateTimeOffset.TryParse(status.at,out at)||(DateTimeOffset.FromUnixTimeMilliseconds(ReadClock())-at).TotalSeconds>45);
             bool pending=targetStore.Exists("pending.json");
             var path=managed?Instances.SavedPath(targetStore.Root):null;
-            return new InstanceRuntime {identity=identity,alive=alive,canStart=canStart,stale=stale,pending=pending,
+            var runtime=new InstanceRuntime {target=target,status=status,identity=identity,alive=alive,canStart=canStart,stale=stale,pending=pending,
                 unknown=status!=null&&identity!="matched"&&!exited||!alive&&!canStart,
                 action=alive?PauseAction(status,pending):"start",
                 pathUnavailable=managed&&verifyIdentity&&!alive&&!Platform.ValidPath(path),
                 unconfigured=managed&&path==null&&!pending};
+            if(alive)runtime.connectionHint=Connection.Hint(status,ReadClock(),out runtime.connectionNeedsUserAction);
+            runtime.phase=RuntimePhase(runtime);
+            return runtime;
+        }
+
+        static string RuntimePhase(InstanceRuntime r) {
+            var s=r.status;
+            if(r.unconfigured)return "未配置";
+            if(r.unknown)return "状态未知";
+            if(r.stale)return "响应异常";
+            if(!r.alive) {
+                if(s!=null&&s.running)return "已退出";
+                if(r.pending)return "需处理";
+                if(r.pathUnavailable)return "程序不可用";
+                return r.target.startupError!=null||s!=null&&s.fault!=null?"启动或运行失败":"未运行";
+            }
+            // A pending operation inhibits new writes. Normal verification still counts as running.
+            if(r.pending||s.recovering) {
+                r.countsAsRunning=!s.manuallyPaused&&s.fault==null&&s.connected==true&&s.connectionFailure==null&&
+                    !s.retrying&&s.state!=null&&s.state.loggedIn&&!s.state.locked;
+                return s.recovering?"检查中":s.fault!=null?"需处理":"处理中";
+            }
+            if(s.fault!=null)return "需处理";
+            if(s.manuallyPaused)return "已停止";
+            if(r.connectionHint!=null||s.connected==false)
+                return s.connectionFailure=="incompatible"?"需处理":s.connected!=false&&s.state!=null&&s.state.locked?"等待更新":"等待连接";
+            if(s.paused)return "已暂停";
+            if(s.readRetryAt.HasValue)return "等待重试";
+            if(s.connected==true&&s.state!=null&&!s.state.loggedIn)return "等待登录";
+            r.countsAsRunning=true;
+            return "运行中";
         }
 
         bool CanRunInstance(InstanceView target,Status status,InstanceRuntime runtime) {
@@ -131,15 +171,15 @@ namespace Tappo {
             await UserActionFor(target,item.action,managed);
         }
 
-        void RefreshTray() {
-            if(tray==null||disposed)return;
+        void RefreshTray(InstanceRuntime current=null) {
+            if(disposed||tray==null&&!managed)return;
             Instances.ManagedEntry[] entries;
             try {entries=TrayEntries();}
             catch(IOException) {entries=Array.Empty<Instances.ManagedEntry>();}
             catch(UnauthorizedAccessException) {entries=Array.Empty<Instances.ManagedEntry>();}
             catch(InvalidOperationException) {entries=Array.Empty<Instances.ManagedEntry>();}
             catch(ArgumentException) {entries=Array.Empty<Instances.ManagedEntry>();}
-            if(!trayInstances.Select(item=>item.id).SequenceEqual(entries.Select(entry=>entry.id))) {
+            if(tray!=null&&!trayInstances.Select(item=>item.id).SequenceEqual(entries.Select(entry=>entry.id))) {
                 foreach(var item in trayInstances.SelectMany(group=>group.Items))item.Dispose();
                 trayInstances.Clear();
                 foreach(var entry in entries) {
@@ -158,51 +198,42 @@ namespace Tappo {
             string label="后台：状态读取失败";
             for(int index=0;index<entries.Length;index++) {
                 var entry=entries[index];
-                var item=trayInstances[index];
-                item.run.Enabled=item.autoRun.Enabled=false;
-                item.autoRun.Text=UiText.Get("自动运行");
-                item.autoRun.Checked=false;
-                item.action="start";
+                var item=tray==null?null:trayInstances[index];
+                if(item!=null) {
+                    item.run.Enabled=item.autoRun.Enabled=false;
+                    item.autoRun.Text=UiText.Get("自动运行");
+                    item.autoRun.Checked=false;
+                    item.action="start";
+                }
                 label="后台：状态读取失败";
-                var dot=System.Windows.Media.Colors.Gray;
+                var dot=System.Windows.Media.Brushes.Peru;
                 try {
                     var target=managed?GetView(entry.Open(install)):active;
-                    var status=StatusReader(target)();
-                    var runtime=InspectInstance(target,status);
-                    dot=InstanceDotBrush(status,runtime.alive).Color;
-                    label=TrayRuntimeLabel(target,status,runtime);
-                    if(label=="运行中")running++;
-                    item.action=runtime.action;
-                    item.run.Enabled=TrayCanRun(target,status,runtime);
-                    item.autoRun.Enabled=!runtime.unconfigured&&!choosingInstance&&!exiting;
-                    item.autoRun.Checked=target.autoRun;
+                    var runtime=current!=null&&current.target==target?current:InspectInstance(target,StatusReader(target)());
+                    dot=runtime.Dot;
+                    label=target.busy?"处理中":runtime.phase;
+                    if(!target.busy&&runtime.countsAsRunning) {
+                        running++;
+                        if(runtime.phase=="检查中")label="运行中 · 检查中";
+                        if(runtime.phase=="处理中")label="运行中 · 处理中";
+                    }
+                    if(item!=null) {
+                        item.action=runtime.action;
+                        item.run.Enabled=TrayCanRun(target,runtime.status,runtime);
+                        item.autoRun.Enabled=!runtime.unconfigured&&!choosingInstance&&!exiting;
+                        item.autoRun.Checked=target.autoRun;
+                    }
                 } catch(IOException) {} catch(UnauthorizedAccessException) {} catch(InvalidOperationException) {} catch(ArgumentException) {}
-                item.status.SetDot(Color.FromArgb(dot.R,dot.G,dot.B));
+                if(managed)E<System.Windows.Shapes.Ellipse>(index==0?"FirstInstanceDot":"SecondInstanceDot").Fill=dot;
+                if(item==null)continue;
+                item.status.SetDot(Color.FromArgb(dot.Color.R,dot.Color.G,dot.Color.B));
                 item.status.Text=entry.DisplayName.Replace("&","&&")+" · "+UiText.Get(label);
                 item.run.Text=UiText.Get(item.action=="pause"?"停止运行":item.action=="resume"?"恢复运行":"启动后台");
             }
+            if(tray==null)return;
             var summary=entries.Length==2?UiText.Format("{0}/{1} 运行中",running,entries.Length):UiText.Get(label);
             var caption=UiText.Get("Wuwa Tappo 助手")+" · "+summary;
             tray.Text=caption.Substring(0,Math.Min(63,caption.Length));
-        }
-
-        string TrayRuntimeLabel(InstanceView target,Status status,InstanceRuntime runtime) {
-            if(target.busy)return "处理中";
-            if(runtime.unconfigured)return "未配置";
-            if(runtime.unknown)return "状态未知";
-            if(runtime.stale)return "响应异常";
-            if(runtime.pending)return status!=null&&status.recovering?"检查中":!runtime.alive||status.fault!=null?"需处理":"处理中";
-            if(runtime.pathUnavailable)return "程序不可用";
-            if(!runtime.alive)return target.startupError!=null||status!=null&&status.fault!=null?"启动或运行失败":
-                status!=null&&status.running?"已退出":"未运行";
-            if(status.fault!=null)return "需处理";
-            if(status.manuallyPaused||status.paused)return status.manuallyPaused?"已停止":"已暂停";
-            if(status.recovering)return "检查中";
-            if(status.readRetryAt.HasValue)return "等待重试";
-            if(status.state!=null&&status.state.locked)return "等待更新";
-            if(status.connected==false)return "等待连接";
-            if(status.state!=null&&!status.state.loggedIn)return "等待登录";
-            return "运行中";
         }
 
         internal static Icon CreateTrayIcon(Bitmap bitmap) {

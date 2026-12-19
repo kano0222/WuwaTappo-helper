@@ -306,13 +306,6 @@ namespace Tappo {
                 if(source==BaseValueSource.Default||source==BaseValueSource.DefaultStyle||source==BaseValueSource.DefaultStyleTrigger)
                     element.SetCurrentValue(FrameworkElement.FocusVisualStyleProperty,focusVisual);
             }),true);
-            // Both the window's default focus visual and custom templates use the same Tab cue.
-            Window.PreviewKeyDown+=(s,e)=>{
-                if(e.Key==Key.Tab&&(Keyboard.Modifiers&~ModifierKeys.Shift)==ModifierKeys.None) Window.Tag="Tab";
-            };
-            Window.PreviewMouseDown+=(s,e)=>{
-                Window.Tag=null;
-            };
             foreach(var name in new[]{"StartButton","MiniStartButton"})
                 E<Button>(name).Click+=async(s,e)=>{if(E<Button>("StartButton").IsEnabled) {if(runAction=="choose")await ChooseProgram();else await UserAction(runAction);}};
             foreach(var name in new[]{"ResetPendingButton","MiniResetPendingButton"})
@@ -369,7 +362,8 @@ namespace Tappo {
             E<Button>("UpdateButton").Click+=async(s,e)=>await UpdateAction();
             E<Button>("ProjectHomeButton").Click+=(s,e)=>OpenProjectLink(Updates.ProjectUrl);
             E<Button>("ReleasesButton").Click+=(s,e)=>OpenProjectLink(Updates.ReleasesUrl);
-            E<Button>("FeedbackButton").Click+=(s,e)=>OpenProjectLink(Updates.IssuesUrl);
+            E<Button>("FeedbackButton").Click+=(s,e)=>ShowFeedback();
+            E<Button>("QuickFeedbackButton").Click+=(s,e)=>ShowFeedback();
             E<Button>("ExportDiagnosticsButton").Click+=async(s,e)=>await ExportLogs();
             foreach(var name in new[]{"TitleGrip","MiniTitleGrip"})
                 E<FrameworkElement>(name).MouseLeftButtonDown+=(s,e)=>{
@@ -533,16 +527,50 @@ namespace Tappo {
             var explorer=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
             using(Process.Start(new ProcessStartInfo(explorer,"/select,\""+Path.GetFullPath(path)+"\"") {UseShellExecute=false})) { }
         }
+        internal Action<string> CopyLogExport=FeedbackDialog.CopyFile;
+        readonly Dictionary<string,FeedbackDialog.ExportState> feedbackExports=
+            new Dictionary<string,FeedbackDialog.ExportState>(StringComparer.OrdinalIgnoreCase);
+        bool ExportBusy() {
+            FeedbackDialog.ExportState state;
+            return exportingLogs||feedbackExports.TryGetValue(store.Root,out state)&&state.Busy;
+        }
+        FeedbackDialog.Target FeedbackTarget(string name,RuntimeStore target,string warning=null) {
+            FeedbackDialog.ExportState state;
+            if(!feedbackExports.TryGetValue(target.Root,out state))
+                feedbackExports[target.Root]=state=new FeedbackDialog.ExportState();
+            return new FeedbackDialog.Target(name,target,!managed,state,warning:warning);
+        }
+        FeedbackDialog.Target[] FeedbackTargets() {
+            if(!managed)return new[]{FeedbackTarget(UiText.Get("桌宠 1"),store)};
+            Instances.ManagedEntry[] entries;
+            try {entries=Instances.Managed(install);}
+            catch {entries=null;}
+            if(entries==null||!entries.Any(entry=>entry.id==(store.InstanceId??"")))
+                return new[]{FeedbackTarget(UiText.Get("当前实例"),store,"实例列表读取失败，仅显示当前实例。")};
+            return entries.Select(entry=>{
+                try {return FeedbackTarget(entry.DisplayName,entry.id==(store.InstanceId??"")?store:entry.Open(install));}
+                catch {return new FeedbackDialog.Target(entry.DisplayName,null,false,id:entry.id);}
+            }).ToArray();
+        }
+        void ShowFeedback() {
+            if(exportingLogs)return;
+            try {
+                var dialog=new FeedbackDialog(Window,FeedbackTargets(),store.InstanceId??"",install.FilePath("feedback"),
+                    target=>{
+                        InstanceView view;
+                        return views.TryGetValue(target.Root,out view)?view.diagnostics:null;
+                    },OpenUpdatePage,RevealLogExport,CopyLogExport,ChooseLogExportPath);
+                dialog.Show();
+            } catch(Exception error) {SetNotice(UiText.Format("无法打开反馈窗口：{0}",error.Message));}
+        }
         internal async Task ExportLogs() {
-            if(exportingLogs||managed&&unconfigured)return;
+            if(ExportBusy()||managed&&unconfigured)return;
             var button=E<Button>("ExportDiagnosticsButton");
             var collector=diagnostics;
             exportingLogs=true;
-            button.IsEnabled=false;
+            button.IsEnabled=E<Button>("FeedbackButton").IsEnabled=E<Button>("QuickFeedbackButton").IsEnabled=false;
             try {
-                var dialog=new Microsoft.Win32.SaveFileDialog {Title=UiText.Get("导出日志"),
-                    Filter=UiText.Get("日志文件 (*.zip)|*.zip"),DefaultExt=".zip",
-                    FileName="Tappo-logs-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".zip",OverwritePrompt=true};
+                var dialog=FeedbackDialog.SaveDialog();
                 var output=ChooseLogExportPath!=null?ChooseLogExportPath():dialog.ShowDialog(Window)==true?dialog.FileName:null;
                 if(string.IsNullOrEmpty(output))return;
                 var overwrite=File.Exists(output);
@@ -555,16 +583,17 @@ namespace Tappo {
                 if(!disposed&&collector==diagnostics)SetNotice("日志保存失败："+error.Message);
             } finally {
                 exportingLogs=false;
-                if(!disposed)button.IsEnabled=!managed||!unconfigured;
+                if(!disposed) {
+                    E<Button>("FeedbackButton").IsEnabled=E<Button>("QuickFeedbackButton").IsEnabled=true;
+                    button.IsEnabled=!managed||!unconfigured;
+                }
             }
         }
         InstanceView GetView(RuntimeStore target) {
             InstanceView view;
             if(views.TryGetValue(target.Root,out view))return view;
-            view=new InstanceView {store=target,activityLog=new ActivityLog(target.FilePath("events.jsonl"),120),
-                diagnostics=new DiagnosticSession(target,"panel",background:verifyIdentity)};
-            view.diagnostics.Sample=view.diagnostics.Observe;
             var preference=target.Read<Preference>("preferences.json");
+            view=new InstanceView {store=target,activityLog=new ActivityLog(target.FilePath("events.jsonl"),120)};
             if(preference!=null) {
                 view.autoRun=preference.autoRun;
                 try {
@@ -575,7 +604,11 @@ namespace Tappo {
                     view.notice="储备目标或补充速度配置无效，请重新保存。";
                 }
             }
-            views.Add(target.Root,view);
+            view.diagnostics=new DiagnosticSession(target,"panel",background:verifyIdentity);
+            try {
+                view.diagnostics.Sample=view.diagnostics.Observe;
+                views.Add(target.Root,view);
+            } catch {view.diagnostics.Dispose();throw;}
             return view;
         }
         IEnumerable<RuntimeStore> ManagedStores() {
@@ -639,40 +672,17 @@ namespace Tappo {
                     bool selected=entry!=null&&entry.id==(store.InstanceId??"");
                     if(selected)tab.SetResourceReference(Control.BackgroundProperty,"AccentTint");
                     else if(tab==button)tab.SetResourceReference(Control.BackgroundProperty,"PageLabelMaterial");
-                    else tab.Background=theme.Brush("#FFFEFC");
+                    else tab.ClearValue(Control.BackgroundProperty);
                     tab.SetResourceReference(Control.ForegroundProperty,selected?"AccentInk":"Ink");
-                    tab.SetResourceReference(Control.BorderBrushProperty,selected?"AccentEdge":"Line");
+                    if(tab==button)tab.SetResourceReference(Control.BorderBrushProperty,selected?"AccentEdge":"Line");
                 }
             }
-            if(currentEntries==null)UpdateInstanceDots();
         }
         void UpdateInstanceTabsVisibility() {
             var show=managed&&!E<ListBoxItem>("GlobalSettingsNav").IsSelected;
             E<StackPanel>("InstanceTabs").Visibility=E<Border>("InstanceDivider").Visibility=
                 show?Visibility.Visible:Visibility.Collapsed;
             E<RowDefinition>("InstanceTabsRow").Height=new GridLength(show?38:0);
-        }
-        void UpdateInstanceDots() {
-            if(!managed)return;
-            var entries=Instances.Managed(install);
-            for(int index=0;index<entries.Length;index++) {
-                var dot=E<System.Windows.Shapes.Ellipse>(index==0?"FirstInstanceDot":"SecondInstanceDot");
-                dot.Fill=Brushes.Gray;
-                try {
-                    var target=entries[index].Open(install);
-                    var status=string.Equals(target.Root,store.Root,StringComparison.OrdinalIgnoreCase)
-                        ?ReadStatus():target.ReadWorkerStatus("status.json");
-                    dot.Fill=InstanceDotBrush(status,WorkerOwnership.MayBeRunning(target,status,InspectIdentity));
-                } catch(IOException) { }
-                catch(UnauthorizedAccessException) { }
-                catch(InvalidOperationException) { }
-            }
-        }
-        SolidColorBrush InstanceDotBrush(Status status,bool alive) {
-            if(!alive)return Brushes.Gray;
-            DateTimeOffset at;
-            var current=DateTimeOffset.TryParse(status.at,out at)&&Math.Abs(ReadClock()-at.ToUnixTimeMilliseconds())<=45000;
-            return current&&!status.paused&&status.connected!=false&&!status.recovering&&status.fault==null?Brushes.SeaGreen:Brushes.Peru;
         }
         void RefreshUnconfigured() {
             foreach(var name in new[]{"AvailableValue","ClaimsValue","TotalValue","LeftTime","RightTime"})Text(name,"—");
@@ -733,6 +743,7 @@ namespace Tappo {
                 }
                 Activate(remaining);
                 views.Remove(target.Root);
+                feedbackExports.Remove(target.Root);
                 if(!cleanupComplete)SetNotice("实例已移除，部分历史文件尚未清理。");
                 if(verifyIdentity) try {
                     var startup=new LogonStartup(Platform.Executable,install);
@@ -1233,9 +1244,9 @@ namespace Tappo {
             }
         }
         void ShowReplenishmentRange() {
-            E<TextBlock>("ReplenishmentReserveCaption").Text=UiText.Format("储备：{0}–{1}",
+            E<TextBlock>("ReplenishmentReserveCaption").Text=UiText.Format("储备：{0} – {1}",
                 Preference.MinBruteTarget.ToString("N0"),Preference.MaxBruteTarget.ToString("N0"));
-            E<TextBlock>("ReplenishmentRateCaption").Text=UiText.Format("速度：{0}–{1}",
+            E<TextBlock>("ReplenishmentRateCaption").Text=UiText.Format("速度：{0} – {1}",
                 Preference.MinBruteRate.ToString("N0"),Preference.MaxBruteRate.ToString("N0"));
         }
         void ShowPageNotice() {
@@ -1751,7 +1762,7 @@ namespace Tappo {
                     return;
                 }
                 if(showEvent!=null&&showEvent.WaitOne(0)) Show();
-                Refresh();UpdateInstanceDots();await CheckAnnouncements();
+                Refresh();await CheckAnnouncements();
             };timer.Start();
         }
         internal void SetStartup(bool enabled) {
@@ -1950,6 +1961,7 @@ namespace Tappo {
                     if(store.InstanceId==null&&File.Exists(other))throw new InvalidOperationException("此桌宠已有独立实例。");
                     Platform.SavePath(store,path);
                 }
+                if(changed)feedbackExports.Remove(store.Root);
                 if(managed)Activate(store);else SetPath(path);
                 if(previous==null||Instances.Key(previous)!=Instances.Key(path))startupError=null;
                 if(force&&(previous==null||Instances.Key(previous)!=Instances.Key(path))) {
@@ -2206,17 +2218,19 @@ namespace Tappo {
             } finally {exiting=false;}
         }
         public void Refresh() {
-            try {RefreshPanel();}
-            finally {RefreshTray();}
+            InstanceRuntime current=null;
+            try {RefreshPanel(out current);}
+            finally {RefreshTray(current);}
         }
-        void RefreshPanel() {
+        void RefreshPanel(out InstanceRuntime current) {
+            current=null;
             RefreshStartup();
             if(notice!=null&&noticeUntil>0&&ReadClock()>=noticeUntil)SetNotice(null);
             try {
                 if(E<FrameworkElement>("SettingsPage").Visibility==Visibility.Visible)
                     RefreshAutoUpgradeSynthesis();
                 if(managed&&unconfigured) {RefreshUnconfigured();return;}
-                E<Button>("ExportDiagnosticsButton").IsEnabled=!exportingLogs;
+                E<Button>("ExportDiagnosticsButton").IsEnabled=!ExportBusy();
                 E<CheckBox>("AutoRunCheckBox").IsEnabled=true;
                 E<TextBox>("LogSearch").IsEnabled=true;
                 E<FrameworkElement>("FullParameters").Visibility=Visibility.Visible;
@@ -2224,7 +2238,7 @@ namespace Tappo {
                 Status s;
                 try {s=ReadStatus();}
                 catch {RefreshTotal();throw;}
-                var runtime=InspectInstance(active,s);
+                var runtime=current=InspectInstance(active,s);
                 var identity=runtime.identity;
                 var exited=WorkerOwnership.Exited(identity);
                 var alive=runtime.alive;
@@ -2259,30 +2273,26 @@ namespace Tappo {
                 if(canConfirm)ShowPendingGuidance(journal,missingProof,!alive&&!unknown&&s!=null&&!s.running);
                 var pathUnavailable=runtime.pathUnavailable;
                 if(noticeActionFailure&&unconfirmedCommand==null&&!history&&s!=null&&s.at!=noticeStatusAt&&!pending&&s.fault==null&&!s.readRetryAt.HasValue&&!s.paused)SetNotice(null);
-                string label="未运行",color="#EAE7E1",message="",detail="";
-                bool connectionNeedsUserAction=false;
-                var connectionHint=alive?Connection.Hint(s,ReadClock(),out connectionNeedsUserAction):null;
+                string label=runtime.phase,color="#EAE7E1",message="",detail="";
+                var connectionNeedsUserAction=runtime.connectionNeedsUserAction;
+                var connectionHint=runtime.connectionHint;
                 if(alive) {
-                    label="运行中";color="#E2EFDD";
-                    if(s.connected==true&&state!=null&&!state.loggedIn) {
-                        label="等待登录";color="#FFF0D1";message="请在桌宠中登录";detail="登录后会自动继续。";
-                    }
-                    if(s.readRetryAt.HasValue) {label="等待重试";color="#FFF0D1";message=Connection.RetryMessage(s.readRetryStage,s.connectionFailure);detail=UiText.Format("{0}；约 {1} 秒后重试。",UiText.Display(s.readRetryError??"暂时无法获取桌宠信息"),
+                    color=label=="运行中"?"#E2EFDD":"#FFF0D1";
+                    if(label=="等待登录") {message="请在桌宠中登录";detail="登录后会自动继续。";}
+                    if(label=="等待重试") {message=Connection.RetryMessage(s.readRetryStage,s.connectionFailure);detail=UiText.Format("{0}；约 {1} 秒后重试。",UiText.Display(s.readRetryError??"暂时无法获取桌宠信息"),
                         Math.Max(0,(long)Math.Ceiling((s.readRetryAt.Value-ReadClock())/1000.0)));}
-                    if(s.paused) {label=s.manuallyPaused?"已停止":"已暂停";color="#FFF0D1";message=detail="";}
-                    if(pending&&s.fault==null) {label="处理中";color="#FFF0D1";message="正在核对上次操作结果";detail=s.manuallyPaused?"已停止运行，核对完成后仍保持停止。":s.paused?"核对完成后会自动继续。":"";}
-                    if(s.fault!=null) {label="需处理";color="#F8E0D8";message=pending?"":"后台已暂停";detail=pendingNotice?"":PendingFaultText(s.fault);}
-                    if(s.recovering) {
-                        label="检查中";color="#FFF0D1";message=active.claimSyncReceipts.Length>0?
-                            "奖励已到账，正在等待账号同步":"正在核对上次操作结果";
+                    if(label=="处理中") {message="正在核对上次操作结果";detail=s.manuallyPaused?"已停止运行，核对完成后仍保持停止。":s.paused?"核对完成后会自动继续。":"";}
+                    if(label=="需处理"&&s.fault!=null) {color="#F8E0D8";message=pending?"":"后台已暂停";detail=pendingNotice?"":PendingFaultText(s.fault);}
+                    if(label=="检查中") {
+                        message=active.claimSyncReceipts.Length>0?"奖励已到账，正在等待账号同步":"正在核对上次操作结果";
                         detail=s.readRetryStage=="account"&&s.fault!=null?PendingFaultText(s.fault):"";
                         if(s.manuallyPaused)detail=(UiText.Display(detail)+" "+UiText.Get("已停止运行，检查后也不会自动继续。")).Trim();
                     }
-                    if(connectionHint!=null) {
-                        if(pending||s.manuallyPaused||s.fault!=null||s.recovering) detail=UiText.Display(connectionHint)+" "+UiText.Display(detail);
-                        else {label=s.connectionFailure=="incompatible"?"需处理":s.connected!=false&&s.state!=null&&s.state.locked?"等待更新":"等待连接";color="#FFF0D1";message=s.connectionFailure=="incompatible"?"暂不支持当前桌宠版本":s.connectionFailure=="main-not-ready"?"正在等待桌宠启动":s.connected!=false&&s.state!=null&&s.state.locked?"等待桌宠更新完成":"正在重新连接桌宠";detail=connectionHint;}
+                    if(connectionHint!=null||label=="等待连接") {
+                        if(pending||s.manuallyPaused||s.fault!=null||s.recovering)detail=UiText.Display(connectionHint)+" "+UiText.Display(detail);
+                        else {message=s.connectionFailure=="incompatible"?"暂不支持当前桌宠版本":s.connectionFailure=="main-not-ready"?"正在等待桌宠启动":label=="等待更新"?"正在等待桌宠更新完成":"正在重新连接桌宠";detail=connectionHint??"";}
                     }
-                    if(stale) {label="响应异常";color="#FFF0D1";message="后台响应异常";detail=UiText.Format("{0}，当前显示的是上次记录。请等待状态更新或导出日志。",StatusAge(s));}
+                    if(stale) {message="后台响应异常";detail=UiText.Format("{0}，当前显示的是上次记录。请等待状态更新或导出日志。",StatusAge(s));}
                 } else if(s!=null&&s.fault!=null&&!pendingNotice) {label="启动或运行失败";color="#F8E0D8";message="后台已停止";detail=PendingFaultText(s.fault);}
                 else if(pending) {label="需处理";color="#FFF0D1";message="";detail="";}
                 else if(s!=null&&s.running) {message="无法确认后台状态";detail="当前显示上次记录。请勿重复启动；请导出日志。";}
@@ -2481,7 +2491,6 @@ namespace Tappo {
         }
         public void Render(string path) {Render(path,(int)Window.Width,(int)Window.Height);}
         public void Render(string path,int width,int height) {
-            UpdateInstanceDots();
             var surface=E<Border>("RootSurface");Refresh();surface.Measure(new Size(width,height));surface.Arrange(new Rect(0,0,width,height));surface.UpdateLayout();Refresh();surface.UpdateLayout();
             var image=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);image.Render(surface);
             var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));

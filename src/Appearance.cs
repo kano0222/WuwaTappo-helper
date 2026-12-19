@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -36,22 +38,34 @@ namespace Tappo {
     }
 
     internal sealed class UiTheme {
-        internal const string DialogButtonTemplate=@"
+        internal static readonly string DialogButtonTemplate=DialogButtonStyle("AccentOutline","AccentFocus");
+        internal static string DialogButtonStyle(string hover,string focus) {
+            return @"
+      <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
       <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
-        <Grid>
-          <Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'
-                  BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='15' Padding='{TemplateBinding Padding}'>
-            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
-          </Border>
-          <Border x:Name='Feedback' BorderBrush='{TemplateBinding Foreground}' CornerRadius='15'
-                  BorderThickness='1' Opacity='0' IsHitTestVisible='False'/>
-        </Grid>
+        <Border x:Name='Surface' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}'
+                BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='15' Padding='{TemplateBinding Padding}'>
+          <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+        </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Feedback' Property='Opacity' Value='0.55'/></Trigger>
-          <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='Feedback' Property='Opacity' Value='1'/></Trigger>
-          <Trigger Property='IsPressed' Value='True'><Setter TargetName='Feedback' Property='Opacity' Value='1'/><Setter TargetName='Feedback' Property='BorderThickness' Value='2'/></Trigger>
+          <MultiDataTrigger>
+            <MultiDataTrigger.Conditions>
+              <Condition Binding='{Binding IsMouseOver, RelativeSource={RelativeSource Self}}' Value='True'/>
+              <Condition Binding='{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}}' Value='True'/>
+            </MultiDataTrigger.Conditions>
+            <Setter TargetName='Surface' Property='BorderBrush' Value='{DynamicResource "+hover+@"}'/>
+          </MultiDataTrigger>
+          <MultiDataTrigger>
+            <MultiDataTrigger.Conditions>
+              <Condition Binding='{Binding IsKeyboardFocused, RelativeSource={RelativeSource Self}}' Value='True'/>
+              <Condition Binding='{Binding Tag, RelativeSource={RelativeSource AncestorType=Window}}' Value='Tab'/>
+            </MultiDataTrigger.Conditions>
+            <Setter TargetName='Surface' Property='BorderBrush' Value='{DynamicResource "+focus+@"}'/>
+          </MultiDataTrigger>
+          <Trigger Property='IsPressed' Value='True'><Setter TargetName='Surface' Property='BorderBrush' Value='{DynamicResource "+focus+@"}'/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>";
+        }
         string name,language;
         readonly ResourceDictionary resources=new ResourceDictionary();
         readonly HashSet<string> colors=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -173,11 +187,26 @@ namespace Tappo {
             Brush(color);
             return ReplaceValue(match,BrushKey(color));
         }
+        internal Window ParseDialog(Window owner,string closeName,string markup) {
+            var window=Parse(markup);
+            var toolbar=owner==null?null:owner.TryFindResource("ToolbarButton") as Style;
+            if(toolbar!=null) {
+                var close=(Button)window.FindName(closeName);
+                close.Style=toolbar;
+                close.ClearValue(Control.BackgroundProperty);
+            }
+            return window;
+        }
         internal Window Parse(string markup) {
             markup=DirectBrush.Replace(markup,BrushMarkup);
             markup=BrushSetter.Replace(markup,BrushMarkup);
             var window=(Window)XamlReader.Parse(UiText.Xaml(markup,LabelKey).Replace("__APP_ASSEMBLY__",typeof(FrostedBorder).Assembly.GetName().Name));
             Attach(window);
+            // Only keyboard navigation requests a focus cue. Pointer input keeps logical focus.
+            window.PreviewKeyDown+=(s,e)=>{
+                if(e.Key==Key.Tab&&(Keyboard.Modifiers&~ModifierKeys.Shift)==ModifierKeys.None)window.Tag="Tab";
+            };
+            window.PreviewMouseDown+=(s,e)=>window.Tag=null;
             window.UseLayoutRounding=true;
             window.SnapsToDevicePixels=true;
             TextOptions.SetTextFormattingMode(window,TextFormattingMode.Display);

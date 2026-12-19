@@ -14,9 +14,7 @@ namespace Tappo {
         internal static ConfirmationDialog ForRemoval(Window owner,string name) {
             var dialog=new ConfirmationDialog(owner,"删除实例","","删除",()=>
                 UiText.Format("将停止「{0}」的后台，删除其助手设置和历史记录。\n原版桌宠和账号数据会保留。",name));
-            dialog.PrimaryButton.SetResourceReference(Control.BackgroundProperty,"RemovalFill");
-            dialog.PrimaryButton.SetResourceReference(Control.BorderBrushProperty,"RemovalEdge");
-            dialog.PrimaryButton.SetResourceReference(Control.ForegroundProperty,"RemovalInk");
+            dialog.PrimaryButton.Style=(Style)dialog.Window.FindResource("DangerAction");
             return dialog;
         }
         internal static string RenameInstance(Window owner,string name) {
@@ -85,7 +83,7 @@ namespace Tappo {
         }
         ConfirmationDialog(Window owner,string title,string message,string primary,Func<string> messageText=null) {
             var theme=UiTheme.For(owner);
-            Window=theme.Parse(@"
+            Window=theme.ParseDialog(owner,"CancelButton",@"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
         Width='388' SizeToContent='Height' ResizeMode='NoResize'
@@ -101,8 +99,18 @@ namespace Tappo {
       <Setter Property='BorderBrush' Value='#E6E0D8'/><Setter Property='BorderThickness' Value='1'/>
       <Setter Property='Height' Value='32'/><Setter Property='Padding' Value='13,0'/>
       <Setter Property='FontWeight' Value='Normal'/><Setter Property='Cursor' Value='Hand'/>
-      <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
 "+UiTheme.DialogButtonTemplate+@"
+    </Style>
+    <Style x:Key='PrimaryAction' TargetType='Button' BasedOn='{StaticResource {x:Type Button}}'>
+      <Setter Property='Background' Value='{DynamicResource AccentFill}'/>
+      <Setter Property='BorderBrush' Value='{DynamicResource AccentEdge}'/>
+      <Setter Property='Foreground' Value='{DynamicResource AccentOnFill}'/>
+    </Style>
+    <Style x:Key='DangerAction' TargetType='Button' BasedOn='{StaticResource {x:Type Button}}'>
+      <Setter Property='Background' Value='{DynamicResource RemovalFill}'/>
+      <Setter Property='BorderBrush' Value='{DynamicResource RemovalEdge}'/>
+      <Setter Property='Foreground' Value='{DynamicResource RemovalInk}'/>
+"+UiTheme.DialogButtonStyle("RemovalInk","RemovalInk")+@"
     </Style>
   </Window.Resources>
   <Border Background='White' BorderBrush='#DDD7CE' BorderThickness='1' CornerRadius='16' Padding='18,15,18,17'>
@@ -133,7 +141,7 @@ namespace Tappo {
       </StackPanel>
       <UniformGrid Columns='2' HorizontalAlignment='Right'>
         <Button x:Name='SecondaryButton' MinWidth='76' Margin='0,0,4,0' Background='#F7F6F2' BorderBrush='{DynamicResource AccentEdge}'/>
-        <Button x:Name='PrimaryButton' MinWidth='76' Margin='4,0,0,0' Background='{DynamicResource AccentFill}' BorderBrush='{DynamicResource AccentEdge}' Foreground='{DynamicResource AccentOnFill}'/>
+        <Button x:Name='PrimaryButton' MinWidth='76' Margin='4,0,0,0' Style='{StaticResource PrimaryAction}'/>
       </UniformGrid>
     </StackPanel>
   </Border>

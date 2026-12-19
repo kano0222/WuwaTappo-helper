@@ -810,10 +810,17 @@
             </DockPanel>
           </Button>
         </Grid>
-        <Button x:Name="ViewModeButton" Grid.Column="2" Style="{StaticResource ToolbarButton}" Height="30" Margin="0,0,4,0"
+        <StackPanel Grid.Column="2" Orientation="Horizontal">
+        <Button x:Name="QuickFeedbackButton" Style="{StaticResource ToolbarButton}" Height="30" Margin="0,0,4,0"
+                Visibility="{Binding Visibility, ElementName=Overview}" ToolTip="问题反馈" AutomationProperties.Name="问题反馈">
+          <Path Data="M3,1 H13 Q15,1 15,3 V10 Q15,12 13,12 H7 L3,15 V12 Q1,12 1,10 V3 Q1,1 3,1 Z M8,4 V7 M8,9 V9.1"
+                Style="{StaticResource WindowControlGlyph}"/>
+        </Button>
+        <Button x:Name="ViewModeButton" Style="{StaticResource ToolbarButton}" Height="30" Margin="0,0,4,0"
                 AutomationProperties.Name="切换到迷你模式" ToolTip="迷你模式">
           <Path Data="{StaticResource ShrinkWindowIcon}" Style="{StaticResource WindowControlGlyph}"/>
         </Button>
+        </StackPanel>
         <Button x:Name="MinimizeButton" Grid.Column="3" Style="{StaticResource ToolbarButton}" Width="Auto" Height="30" AutomationProperties.Name="最小化">
           <Path Style="{StaticResource MinimizeGlyph}"/>
         </Button>
@@ -827,9 +834,9 @@
                 Tag="{Binding Tag, ElementName=StartButton}" Content="{Binding Content, ElementName=StartButton}"/>
         <Border x:Name="MiniTitleGrip" Grid.Column="1" MinWidth="24" Background="Transparent">
           <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="5,0,0,0">
-            <Button x:Name="MiniFirstInstanceTab" Style="{StaticResource ButtonBase}" Visibility="Collapsed"
+            <Button x:Name="MiniFirstInstanceTab" Width="Auto" Style="{StaticResource ToolbarButton}" Visibility="Collapsed"
                     Height="26" Padding="4,0" FontSize="11" Margin="0,0,3,0"><TextBlock MaxWidth="52" Style="{StaticResource InstanceCaption}"/></Button>
-            <Button x:Name="MiniSecondInstanceTab" Style="{StaticResource ButtonBase}" Visibility="Collapsed"
+            <Button x:Name="MiniSecondInstanceTab" Width="Auto" Style="{StaticResource ToolbarButton}" Visibility="Collapsed"
                     Height="26" Padding="4,0" FontSize="11"><TextBlock MaxWidth="52" Style="{StaticResource InstanceCaption}"/></Button>
           </StackPanel>
         </Border>
@@ -948,33 +955,15 @@
                   </Border>
                 </ControlTemplate></Setter.Value></Setter>
               </Style>
-              <Style x:Key="RemoveInstanceIcon" TargetType="Button" BasedOn="{StaticResource ButtonBase}">
+              <Style x:Key="RemoveInstanceIcon" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
                 <Setter Property="Width" Value="20"/><Setter Property="Height" Value="20"/>
                 <Setter Property="HorizontalAlignment" Value="Right"/><Setter Property="VerticalAlignment" Value="Center"/>
-                <Setter Property="Margin" Value="0,0,6,0"/>
-                <Setter Property="Foreground" Value="#786C60"/><Setter Property="Opacity" Value="0"/>
-                <Setter Property="Template">
-                  <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                      <Border x:Name="RemoveSurface" Background="Transparent" CornerRadius="8">
-                      <Grid>
-                        <Path Width="8" Height="8" Stretch="Uniform" Data="M0,0 L8,8 M8,0 L0,8"
-                              Stroke="{TemplateBinding Foreground}" StrokeThickness="1.25" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                        <Border Style="{StaticResource ButtonTabFocusRing}" CornerRadius="4"/>
-                      </Grid>
-                      </Border>
-                      <ControlTemplate.Triggers>
-                        <MultiDataTrigger>
-                          <MultiDataTrigger.Conditions>
-                            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
-                            <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}, FallbackValue=True}" Value="True"/>
-                          </MultiDataTrigger.Conditions>
-                          <Setter TargetName="RemoveSurface" Property="Background" Value="{DynamicResource RemovalFill}"/>
-                          <Setter Property="Foreground" Value="{DynamicResource RemovalInk}"/>
-                        </MultiDataTrigger>
-                      </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                  </Setter.Value>
+                <Setter Property="Margin" Value="0,0,6,0"/><Setter Property="Opacity" Value="0"/>
+                <Setter Property="ContentTemplate">
+                  <Setter.Value><DataTemplate>
+                    <Path Style="{StaticResource CloseGlyph}" Width="8" Height="8" Stretch="Uniform" StrokeThickness="1.25"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                  </DataTemplate></Setter.Value>
                 </Setter>
                 <Style.Triggers>
                   <MultiDataTrigger>
@@ -984,6 +973,18 @@
                     </MultiDataTrigger.Conditions>
                     <Setter Property="Opacity" Value="1"/>
                   </MultiDataTrigger>
+                  <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                      <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True"/>
+                      <Condition Binding="{Binding IsActive, RelativeSource={RelativeSource AncestorType=Window}}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="Foreground" Value="{DynamicResource RemovalInk}"/>
+                  </MultiDataTrigger>
+                  <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="Foreground" Value="{DynamicResource RemovalInk}"/>
+                  </Trigger>
                   <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Opacity" Value="1"/></Trigger>
                 </Style.Triggers>
               </Style>
@@ -1813,7 +1814,6 @@
                           <GeometryDrawing Pen="{StaticResource AboutLinkPen}" Geometry="M8,6 L6,3 M16,6 L18,3 M8,9 V8 A4,4 0 0 1 16,8 V9 M7,9 H17 V16 A5,5 0 0 1 7,16 Z M12,9 V20 M7,12 H3 M17,12 H21 M7,16 L3,19 M17,16 L21,19"/>
                         </DrawingImage.Drawing></DrawingImage></Image.Source></Image>
                         <TextBlock Text="问题反馈" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                        <Image Style="{StaticResource AboutExternalIcon}"/>
                       </StackPanel>
                     </Button>
                   </StackPanel>

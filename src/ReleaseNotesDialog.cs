@@ -17,7 +17,7 @@ namespace Tappo {
             this.notes=(ReleaseNote[])notes.Clone();
             this.manual=manual;
             var theme=UiTheme.For(owner);
-            Window=theme.Parse(@"
+            Window=theme.ParseDialog(owner,"CloseButton",@"
 <Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
         Width='480' SizeToContent='Height' MinWidth='360'
@@ -28,7 +28,7 @@ namespace Tappo {
       <Setter Property='Background' Value='{DynamicResource AccentFill}'/><Setter Property='Foreground' Value='{DynamicResource AccentOnFill}'/>
       <Setter Property='BorderBrush' Value='{DynamicResource AccentEdge}'/><Setter Property='BorderThickness' Value='1'/>
       <Setter Property='Padding' Value='18,0'/><Setter Property='Height' Value='32'/>
-      <Setter Property='Cursor' Value='Hand'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+      <Setter Property='Cursor' Value='Hand'/>
 "+UiTheme.DialogButtonTemplate+@"
     </Style>
   </Window.Resources>
@@ -53,15 +53,7 @@ namespace Tappo {
         <StackPanel Margin='0,0,12,0' VerticalAlignment='Center'>
           <Button x:Name='ExpandHistoryButton' Content='查看更早版本' HorizontalAlignment='Left' Height='32' Padding='10,0'
                   Background='#F7F6F2' BorderBrush='{DynamicResource AccentEdge}' Foreground='{DynamicResource Ink}'
-                  Visibility='Collapsed'>
-            <Button.Style>
-              <Style TargetType='Button' BasedOn='{StaticResource {x:Type Button}}'>
-                <Style.Triggers>
-                  <Trigger Property='IsKeyboardFocused' Value='True'><Setter Property='BorderThickness' Value='2'/></Trigger>
-                </Style.Triggers>
-              </Style>
-            </Button.Style>
-          </Button>
+                  Visibility='Collapsed'/>
         </StackPanel>
       </DockPanel>
     </Grid>

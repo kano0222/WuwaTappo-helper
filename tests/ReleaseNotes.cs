@@ -189,6 +189,17 @@ namespace Tappo {
                     var expand=(Button)window.FindName("ExpandHistoryButton");
                     Check(versions().SequenceEqual(new[]{"v0.3.3-beta.2","v0.3.2","v0.3.1"})&&expand.IsVisible,
                         "manual Beta notes did not put the current Beta before the two latest stable versions");
+                    var focusKey=(DependencyPropertyKey)typeof(UIElement).GetField("IsKeyboardFocusedPropertyKey",
+                        System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static).GetValue(null);
+                    var focused=expand.GetValue(UIElement.IsKeyboardFocusedProperty);
+                    try {
+                        window.Tag="Tab";
+                        expand.SetValue(focusKey,true);
+                        PumpNotes(window);
+                        var edge=(Border)expand.Template.FindName("Surface",expand);
+                        Check(expand.FocusVisualStyle==null&&edge.BorderThickness==new Thickness(1)&&
+                            edge.BorderBrush==window.FindResource("AccentFocus"),"release history focus should use a single thin edge");
+                    } finally {expand.SetValue(focusKey,focused);window.Tag=null;}
                     expand.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Check(versions().Take(4).SequenceEqual(new[]{"v0.3.3-beta.2","v0.3.3-beta.1","v0.3.2","v0.3.1"})&&!expand.IsVisible,
                         "expanded Beta notes omitted eligible history or showed a newer stable version");
