@@ -4,9 +4,15 @@
 
 从仓库根目录运行 `.\scripts\Build.ps1`。助手使用 Windows 自带的 .NET Framework 编译器构建 x64 WPF 程序，最低支持 Windows 10 22H2 和 .NET Framework 4.8。选用 API 和 XAML 属性时按此环境核对。默认开发构建写入独立的 `build/X.Y.Z.N/`，显示为 `X.Y.Z.N-dev`；末位只区分本地构建。指定三位版本可用 `-Version X.Y.Z`。[构建脚本](../scripts/Build.ps1) · [验证选择](TESTING.md#选择验证)
 
-**准备发布。** 在 [CHANGELOG](../CHANGELOG.md) 新增 `## [X.Y.Z] - YYYY-MM-DD`，测试版使用 `X.Y.Z-beta.N`。条目同时供程序内更新窗口和 GitHub Release 使用。可用 `Build.ps1 -Version X.Y.Z-beta.N -Test` 构建并测试候选版本。Beta 的程序显示版本带后缀，程序集版本为 `X.Y.Z.0`。按授权推送对应的 `v` 标签后，[工作流](../.github/workflows/build.yml) 自动构建、测试、校验分发文件、打包并提取该版本的 CHANGELOG 条目。工作流创建或更新同一标签的 Draft Release。Beta 草稿带 Pre-release 标识，当前稳定版 Latest 保持原样。推送 `main` 只生成构建产物。若同标签 Release 已公开，发布准备步骤报错停止。
+**构建与 CI。** 本地按改动选测。[工作流](../.github/workflows/build.yml) 在推送 `main`、推送 `v*` 标签或手动触发时执行原生和桥接全量回归、校验分发文件并打包。需要提前验证 CI 环境或取得分支产物时可手动触发。分支构建带 `-dev`，即使提交相同，发布验收也以标签构建的 ZIP 为准。
 
-**验收并公开。** 等标签工作流完成后，核对草稿正文与 CHANGELOG 相符，下载草稿 ZIP 并解压，确认程序内中英文版本说明、显示版本和程序集版本。核对五个分发文件、附件校验值，并运行 `--check`。验收通过后到 GitHub 手动公开草稿。稳定版按发布计划设为 Latest，Beta 保留 Pre-release 并保留当前稳定版 Latest。
+**准备发布。** 在 [CHANGELOG](../CHANGELOG.md) 新增 `## [X.Y.Z] - YYYY-MM-DD`，测试版使用 `X.Y.Z-beta.N`。条目同时供程序内更新窗口和 GitHub Release 使用。需要本地验证时，可用 `Build.ps1 -Version X.Y.Z-beta.N -Test` 构建候选版本并运行原生测试。Beta 的程序显示版本带后缀，程序集版本为 `X.Y.Z.0`。
+
+仅推送版本标签时，工作流才会提取对应条目，用本次构建的 ZIP 创建或更新同标签的 Draft Release。Beta 草稿带 Pre-release 标识，当前稳定版 Latest 保持原样。若同标签 Release 已公开，发布准备步骤报错停止。
+
+**验收并公开。** 等标签工作流完成后，核对草稿正文与 CHANGELOG 相符，下载草稿 ZIP 并解压，确认程序内中英文版本说明、显示版本和程序集版本。核对五个分发文件、附件校验值，并运行 `--check`。按本次改动补验实际升级等关键场景。
+
+验收通过后按授权手动公开草稿，核对公开状态和附件。稳定版按发布计划设为 Latest，Beta 保留 Pre-release 和当前稳定版 Latest。公开附件与已验收 ZIP 的哈希一致且验证条件未变时，沿用离线结果，按需验证线上更新。
 
 GitHub Actions 重跑使用原运行的提交和工作流。重跑前确认该提交已采用草稿流程，避免执行旧版自动发布步骤。
 
