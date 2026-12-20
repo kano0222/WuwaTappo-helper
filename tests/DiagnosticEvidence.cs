@@ -60,7 +60,9 @@ namespace Tappo {
             Panel.PrepareStart(store);
             Check(store.Read<Status>("lock.json").identity.session==previous.session,"panel preflight replaced the native reservation");
             var gate=new TaskCompletionSource<Snapshot>();var client=new FakeClient {SnapshotTask=()=>gate.Task};
-            var worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),Task.Delay,()=>RuntimeStore.Now);
+            // Only teardown releases the blocked read. Skip the final scheduler delay after disconnect.
+            var worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),
+                ms=>gate.Task.IsCompleted?Task.CompletedTask:Task.Delay(ms),()=>RuntimeStore.Now);
             var run=worker.Run();
             try {
                 var owner=store.Read<Status>("lock.json").identity;
@@ -83,10 +85,11 @@ namespace Tappo {
                         if(first==null)first=latest;
                         else if(latest.at!=first.at&&latest.phaseElapsedMs>first.phaseElapsedMs)break;
                     }
-                    await Task.Delay(30);
+                    await Task.Delay(first==null?30:100);
                 }
-                Check(first!=null&&latest!=null&&latest.at!=first.at&&!run.IsCompleted,"independent thread heartbeat stalled with the production worker call");
-                Check(latest.phase=="read-snapshot"&&latest.phaseId!=null,"production client wrapper loses blocked call identity");
+                Check(first!=null&&latest!=null&&latest.at!=first.at&&latest.phaseElapsedMs>first.phaseElapsedMs&&!run.IsCompleted,
+                    "independent thread heartbeat stalled with the production worker call");
+                Check(latest.phase=="read-snapshot"&&latest.phaseId!=null&&latest.phaseId==first.phaseId,"production client wrapper loses blocked call identity");
                 Check(client.Boosts==0&&client.Claims==0,"health sampling triggered a business operation");
             } finally {
                 worker.RequestDisconnect();gate.TrySetResult(new Snapshot {loggedIn=false});run.GetAwaiter().GetResult();
@@ -223,19 +226,38 @@ namespace Tappo {
             var retiredDirectory=Path.Combine(store.Runtime,"diagnostics",retired.session);Directory.CreateDirectory(retiredDirectory);
             RuntimeStore.AtomicWrite(Path.Combine(retiredDirectory,"health.json"),new DiagnosticState {identity=retired,ended=false});
             Directory.SetLastWriteTimeUtc(retiredDirectory,DateTime.UtcNow.AddDays(-1));
-            for(int i=0;i<DiagnosticSession.MaxSessions+3;i++)using(var session=new DiagnosticSession(store,"worker",false)) {
-                for(int j=0;j<DiagnosticSession.MaxSnapshots+2;j++)session.Capture("fixture");
+            var root=store.FilePath("diagnostics");
+            // Evicted sessions need only one snapshot. Leave one slot for the exporting panel.
+            for(int i=0;i<4;i++) {
+                string id;
+                using(var old=new DiagnosticSession(store,"worker",false)) {
+                    id=old.Identity.session;
+                    old.Capture("fixture");
+                }
+                Directory.SetLastWriteTimeUtc(Path.Combine(root,id),DateTime.UtcNow.AddHours(-1));
+            }
+            for(int i=0;i<DiagnosticSession.MaxSessions-1;i++)using(var session=new DiagnosticSession(store,"worker",false)) {
+                int count=DiagnosticSession.MaxSnapshots+(i==0?2:0);
+                for(int j=0;j<count;j++)session.Capture("fixture");
             }
             using(var session=new DiagnosticSession(store,"panel",false)) {
                 session.Tick();
-                var root=store.FilePath("diagnostics");
-                Check(Directory.GetDirectories(root).Length<=DiagnosticSession.MaxSessions,"inactive session history not rotated");
+                var sessions=new DirectoryInfo(root).GetDirectories();
+                Check(sessions.Length==DiagnosticSession.MaxSessions,"inactive session history not rotated");
                 Check(!Directory.Exists(retiredDirectory),"PID reuse prevented abandoned session rotation");
-                Check(Directory.GetDirectories(root).All(d=>Directory.GetFiles(d,"fault-*.json").Length<=DiagnosticSession.MaxSnapshots),"fault snapshot rotation exceeded limit");
+                Check(sessions.All(d=>d.GetFiles("fault-*.json").Length==(d.Name==session.Identity.session?0:DiagnosticSession.MaxSnapshots)),
+                    "fault snapshot rotation lost evidence or exceeded limit");
                 store.Write("config.json",new {token="PRIVATE-CONFIG"});
-                session.Export(Path.Combine(store.Root,"retention.zip"));
-                Check(!Bundle(Path.Combine(store.Root,"retention.zip")).Contains("PRIVATE-CONFIG"),"non-allowlisted config included");
-                using(var zip=ZipFile.OpenRead(Path.Combine(store.Root,"retention.zip")))Check(zip.Entries.Sum(e=>e.Length)<=DiagnosticSession.MaxBundleBytes,"ZIP uncompressed content exceeds limit");
+                var path=Path.Combine(store.Root,"retention.zip");
+                session.Export(path);
+                Check(!Bundle(path).Contains("PRIVATE-CONFIG"),"non-allowlisted config included");
+                using(var zip=ZipFile.OpenRead(path)) {
+                    Check(zip.Entries.Sum(e=>e.Length)<=DiagnosticSession.MaxBundleBytes,"ZIP uncompressed content exceeds limit");
+                    var expected=sessions.SelectMany(d=>d.GetFiles("fault-*.json").Select(f=>f.Name).Concat(new[]{"health.json"})
+                        .Select(name=>"sessions/"+d.Name+"/"+name));
+                    var exported=zip.Entries.Where(e=>e.FullName.StartsWith("sessions/")).Select(e=>e.FullName);
+                    Check(expected.OrderBy(n=>n).SequenceEqual(exported.OrderBy(n=>n)),"ZIP session evidence does not match retained files");
+                }
             }
         }
         static string Bundle(string path) {

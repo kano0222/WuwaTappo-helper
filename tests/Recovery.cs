@@ -579,10 +579,20 @@ namespace Tappo {
                 }
                 {
                     var store=new RuntimeStore(Path.Combine(root,"startup-without-pending"));var client=new FakeClient();long now=100000;int attempts=0,loops=0;
+                    long? retryAt=null;
+                    bool onTime=true;
                     Worker worker=null;worker=new Worker(store,()=>{throw new IOException("not ready");},c=>Task.FromResult(0),ms=> {
-                        now+=ms;if(++loops>40||attempts>=3&&worker.Status.state!=null)worker.RequestDisconnect();return Task.FromResult(0);
-                    },()=>now,()=>{attempts++;if(attempts<3)throw new IOException("still not ready");return Task.FromResult<IAppClient>(client);});
+                        retryAt=worker.Status.readRetryAt;
+                        now=Tests.NextRetryTime(now,ms,retryAt);
+                        if(++loops>40||attempts>=3&&worker.Status.state!=null)worker.RequestDisconnect();
+                        return Task.FromResult(0);
+                    },()=>now,()=>{
+                        onTime&=now==retryAt;
+                        if(++attempts<3)throw new IOException("still not ready");
+                        return Task.FromResult<IAppClient>(client);
+                    });
                     await worker.Run();Check(attempts==3&&worker.Status.state!=null,"initial connection failure did not keep retrying without pending");
+                    Check(onTime,"startup reconnect missed its retry deadline");
                     Check(!store.Exists("pending.json"),"startup retry created a mutation record");
                 }
                 foreach(var scenario in new[]{"boost-disconnect","boost-delayed","boost-account","boost-wrong-id","boost-restart","boost-pause","boost-overwritten"}) {
