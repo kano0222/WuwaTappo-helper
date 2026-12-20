@@ -1,5 +1,51 @@
 # 更新日志
 
+## [0.3.6] - 2026-12-19
+
+### 领取与核对
+
+- 修复宝箱领取后长时间停在「检查中」的问题。若奖励、剩余次数或冷却状态持续不符，首次异常满 5 分钟且至少 3 次有效核对仍未通过时，助手会提示「需处理」。在完整面板或 Mini 点「重新核对」，只会查询原操作，不会再次领取。
+- 修复领取回执缺失时，等待一段时间后无法点击「确认」的问题。确认前可查看桌宠名称、操作类型和时间。未核实的奖励不计入统计。
+- 领取或补数待核对时切换账号，助手会保留记录，切回原账号即可继续核对。核对期间手动停止运行，重启后台后仍会保持停止。
+
+### 运行总览与界面
+
+- 查询失败时，总览会显示原因和重试倒计时。最近活动合并连续重试，运行记录保留每次详情。双桌宠的状态指示和托盘统计会区分「检查中」和「需处理」。
+- 更新莉莉主题配色，加入百合侧栏和蝴蝶角标。改善小窗口和不同显示缩放下的布局，更新内容窗口新增版本日期和测试版标识。
+
+### 问题反馈与更新
+
+- 从总览右上角的对话气泡或「全局设置 → 问题反馈」查看已有反馈、报告问题或提出建议。问题表单会自动填写助手版本，以及能识别的桌宠版本和区服。
+- 点「生成并复制」即可保存诊断包并复制到剪贴板。日志仅保存在本地，粘贴到公开的 GitHub 问题前请检查内容。提出建议无需日志。
+- 从本版起，更新器会确认助手窗口是否成功打开。若自动重启失败或等待超时，会提示下一步操作，方便从原目录重新打开助手。
+
+<!-- en
+### Chest claims and verification
+
+- Fixed claims getting stuck on “Verifying”. If rewards, remaining clicks or cooldowns still disagree after at least three checks spanning five minutes, the helper shows “Action required”. Select “Recheck” in the full panel or Mini to check the original claim without sending it again.
+- Fixed “Confirm” becoming unavailable while waiting for a missing receipt. The prompt shows the pet, action and time. Unverified rewards stay out of the totals.
+- Pending claims and refills are kept when you switch accounts. Switch back to the original account to resume verification. If you stop automation during a check, it stays stopped after the worker restarts.
+
+### Overview and appearance
+
+- Overview shows why a query failed and when it will retry. Recent activity groups consecutive retries while the full log keeps each attempt. Pet indicators and tray counts distinguish ongoing checks from issues that need attention.
+- Refreshed the Lily theme with a new palette, lilies in the sidebar and a butterfly accent. Improved layouts for smaller windows and different display scales. Release notes now show dates and beta labels.
+
+### Feedback and updates
+
+- Use the speech bubble in Overview or “Report an issue” in Settings to browse issues, report a problem or suggest a feature. Reports include the helper version and, when available, the pet version and region.
+- “Generate and copy” saves a diagnostic ZIP locally and copies it to the clipboard. Review its contents before attaching it to a public GitHub issue. Suggestions need no logs.
+- Starting with this version, the updater checks that the helper window opens. If the restart fails or takes too long, it explains how to reopen the helper.
+-->
+
+<!-- release-only -->
+### 升级说明
+
+v0.3.5 和 v0.3.6 测试版用户可在「全局设置」中检查更新。若更新后助手未自动打开，请先查看任务栏和托盘，确认助手已退出后再运行原目录中的 `WuwaTappoHelper.exe`。
+
+手动升级时，先退出助手及其后台，将 Windows x64 压缩包解压到原目录并覆盖同名文件。保留 `config.local.json` 和整个 `runtime/` 目录，以保留配置、领取记录和待核对的操作。
+<!-- /release-only -->
+
 ## [0.3.6-beta.6] - 2026-12-19
 
 ### 测试版 · 领取核对与运行状态
