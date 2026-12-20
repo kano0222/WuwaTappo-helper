@@ -1027,6 +1027,7 @@ namespace Tappo {
                 store.Write("preferences.json",new Preference {mode="clicker"});
                 if(scenario!="snapshot") client.State.available=0;
                 long? expectedRetry=null;
+                var retryDelays=new List<long?>();
                 bool earlyQuery=false;
                 client.ServerResult=()=> {
                     if(now<expectedRetry)earlyQuery=true;
@@ -1045,6 +1046,8 @@ namespace Tappo {
                 worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=> {
                     loops++;
                     expectedRetry=worker.Status.readRetryAt;
+                    // Sample once per failed query, before advancing the simulated clock.
+                    if(scenario=="persistent"&&client.Reads>retryDelays.Count)retryDelays.Add(expectedRetry-now);
                     bool controlPending=scenario=="disconnect"||scenario=="manual-pause"&&!pauseSent;
                     now=controlPending?now+ms:NextRetryTime(now,ms,expectedRetry);
                     if(scenario=="recover"&&worker.Status.readRetryCount==1&&worker.Status.readRetryQueryMessage!="服务器状态查询超时")
@@ -1069,6 +1072,13 @@ namespace Tappo {
                     Check(worker.Status.paused==(scenario=="manual-pause"),scenario+" pause intent lost");
                 } else if(scenario=="persistent") {
                     Check(string.Join(",",retries.Select(r=>r["backoffSeconds"].ToString()))=="5,10,20,40,60,60","retry delay not capped");
+                    var minimumMs=new[]{5000,10000,20000,40000,59000,59000};
+                    Check(retryDelays.Count==minimumMs.Length,"unexpected retry deadline count: "+retryDelays.Count);
+                    for(int i=0;i<minimumMs.Length;i++) {
+                        int min=minimumMs[i],max=min+1000;
+                        Check(retryDelays[i]>=min&&retryDelays[i]<=max,
+                            "retry "+(i+1)+" expected "+min+".."+max+" ms, got "+(retryDelays[i].HasValue?retryDelays[i].ToString():"no deadline"));
+                    }
                     Check(client.Boosts==0&&client.Claims==0&&worker.Status.fault==null,"read failure allowed mutation or permanent fault");
                 } else if(scenario=="invalid-state") {
                     Check(retries.Length==0&&worker.Status.fault!=null&&client.Boosts==0,"malformed state retried");
