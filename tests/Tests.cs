@@ -1015,23 +1015,38 @@ namespace Tappo {
                 }
             }
         }
+        // Skip idle one-second ticks, but let Worker run just before and exactly at the deadline.
+        internal static long NextRetryTime(long now,int ms,long? deadline) {
+            if(ms!=1000||!deadline.HasValue||deadline.Value<=now)return now+ms;
+            return deadline.Value-now==1?deadline.Value:deadline.Value-1;
+        }
         static async Task QueryRetries() {
             foreach(var scenario in new[]{"recover","bridge-switch","manual-pause","disconnect","persistent","snapshot","invalid-state"}) {
                 var store=Store();var client=new FakeClient();long now=100000;int loops=0,snapshots=0;bool pauseSent=false;
                 client.State.left=client.State.right=900000;
                 store.Write("preferences.json",new Preference {mode="clicker"});
                 if(scenario!="snapshot") client.State.available=0;
+                long? expectedRetry=null;
+                bool earlyQuery=false;
                 client.ServerResult=()=> {
+                    if(now<expectedRetry)earlyQuery=true;
                     if(scenario=="bridge-switch"&&client.Reads<=2)throw new AppQueryException(new QueryReply {errorType="AccountChanged"});
                     if(scenario=="recover"&&client.Reads==1)throw new AppQueryException(new QueryReply {errorType="TimeoutError"});
                     if(scenario=="recover"&&client.Reads==2)return new ServerState {accountKey="different-account"};
                     if(scenario!="snapshot"&&scenario!="invalid-state"&&(client.Reads<=2||scenario=="persistent")) throw new InvalidOperationException("query unavailable");
                     return new ServerState {accountKey="test-key",total=scenario=="invalid-state"?null:client.State.cumulative,consumed=client.State.consumed,left=client.State.left,right=client.State.right};
                 };
-                client.SnapshotResult=()=>{if(++snapshots==1&&scenario=="snapshot")throw new TimeoutException("read timeout");return client.State;};
+                client.SnapshotResult=()=>{
+                    if(now<expectedRetry)earlyQuery=true;
+                    if(++snapshots==1&&scenario=="snapshot")throw new TimeoutException("read timeout");
+                    return client.State;
+                };
                 Worker worker=null;
                 worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=> {
-                    now+=ms;loops++;
+                    loops++;
+                    expectedRetry=worker.Status.readRetryAt;
+                    bool controlPending=scenario=="disconnect"||scenario=="manual-pause"&&!pauseSent;
+                    now=controlPending?now+ms:NextRetryTime(now,ms,expectedRetry);
                     if(scenario=="recover"&&worker.Status.readRetryCount==1&&worker.Status.readRetryQueryMessage!="服务器状态查询超时")
                         throw new Exception("server timeout classification missing");
                     if((scenario=="recover"||scenario=="bridge-switch")&&worker.Status.readRetryCount==2&&worker.Status.readRetryQueryMessage!="查询期间账号已变化")
@@ -1043,6 +1058,7 @@ namespace Tappo {
                     return Task.FromResult(0);
                 },()=>now);
                 await worker.Run();
+                Check(!earlyQuery,scenario+" queried before retry deadline");
                 Check(loops<=260,scenario+" retry did not terminate");
                 var log=RuntimeStore.ReadText(store.FilePath("events.jsonl"));
                 var retries=log.Split('\n').Where(l=>l.Contains("\"read-query-retry\"")).Select(l=>Json.Decode<Dictionary<string,object>>(l)).ToArray();

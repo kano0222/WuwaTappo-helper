@@ -19,29 +19,43 @@ namespace Tappo {
                     var store=new RuntimeStore(Path.Combine(root,scenario+pending));
                     if(pending)store.Write("pending.json",new {historical=true});
                     var client=new FakeClient();client.State.loggedIn=false;
-                    long now=100000;int loops=0,restores=0;bool sawWait=false,sawGuidance=false,sawEarlyGuidance=false,sawCategory=false,sawRecovered=false,sawSpecific=false;
+                    const long start=100000,minute=start+60000;
+                    long now=start;int loops=0,restores=0;bool sawWait=false,sawGuidance=false,sawEarlyGuidance=false,sawCategory=false,sawRecovered=false,sawSpecific=false;
                     var kind=scenario=="main"?"main-not-ready":scenario=="incompatible"?"incompatible":"debug-unavailable";
+                    long? retryAt=null;
+                    bool earlyConnect=false,atMinute=false,afterMinute=false;
                     Func<Task<IAppClient>> connect=()=> {
-                        if(now<100000+(scenario=="short"?15000:90000)) throw new ConnectionFailureException(kind,"test failure");
+                        if(now<retryAt)earlyConnect=true;
+                        if(now<start+(scenario=="short"?15000:90000)) throw new ConnectionFailureException(kind,"test failure");
                         return Task.FromResult<IAppClient>(client);
                     };
                     Worker worker=null;
                     worker=new Worker(store,connect,c=>{restores++;return Task.FromResult(0);},ms=> {
                         var status=worker.Status;var hint=Connection.Hint(status,now);
                         if(hint=="正在重新连接桌宠")sawWait=true;
-                        if(scenario=="main"&&now-100000>60000&&hint=="桌宠还未启动完成，请稍候。")sawSpecific=true;
+                        if(scenario=="main"&&now>minute&&hint=="桌宠还未启动完成，请稍候。")sawSpecific=true;
                         if(scenario=="incompatible"&&hint=="请检查助手是否有新版本。")sawSpecific=true;
-                        if(hint!=null&&hint.Contains("请先停止运行")) {sawGuidance=true;if(now-100000<=60000)sawEarlyGuidance=true;}
+                        if(hint!=null&&hint.Contains("请先停止运行")) {sawGuidance=true;if(now<=minute)sawEarlyGuidance=true;}
                         if(status.connectionFailure==kind)sawCategory=true;
                         if(status.connected==true&&status.disconnectedSince==null&&status.connectionFailure==null) {
                             sawRecovered=true;Check(Connection.Hint(status,now)==null,"connection hint survived recovery");
                             Check(!pending||store.Exists("pending.json"),"recovery discarded pending");
                             worker.RequestDisconnect();
                         }
-                        now+=ms;if(++loops>220)worker.RequestDisconnect();return Task.FromResult(0);
+                        if(now==minute)atMinute=hint==(scenario=="incompatible"?"请检查助手是否有新版本。":"正在重新连接桌宠");
+                        if(now==minute+1)afterMinute=scenario=="long"?sawGuidance:sawSpecific;
+                        retryAt=status.readRetryAt;
+                        var next=Tests.NextRetryTime(now,ms,retryAt);
+                        // Prolonged failure guidance starts strictly after 60 seconds.
+                        if(now<minute)next=Math.Min(next,minute);
+                        else if(now==minute)next=minute+1;
+                        now=next;
+                        if(++loops>220)worker.RequestDisconnect();return Task.FromResult(0);
                     },()=>now,connect);
                     await worker.Run();
                     Check(!sawEarlyGuidance,"early restart guidance");
+                    Check(!earlyConnect,"reconnected before retry deadline");
+                    Check(scenario=="short"||atMinute&&afterMinute,"wrong one-minute guidance boundary: "+scenario);
                     Check(sawCategory&&sawRecovered&&loops<=220,"failure classification or recovery missing: "+scenario);
                     Check(sawGuidance==(scenario=="long"),"wrong prolonged failure guidance: "+scenario);
                     Check(scenario=="incompatible"||sawWait,"missing initial wait");
