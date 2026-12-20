@@ -355,10 +355,8 @@ namespace Tappo {
             }
         }
         static void PumpNotes(Window window,Func<bool> arrived=null) {
-            var deadline=DateTime.UtcNow.AddSeconds(3);
-            do {
-                window.Dispatcher.Invoke(new Action(()=>Thread.Sleep(5)),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-            } while(arrived!=null&&!arrived()&&DateTime.UtcNow<deadline);
+            window.Dispatcher.Invoke(new Action(()=>{}),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            if(arrived!=null)UiWait.Until(arrived,3,"release notes did not update");
         }
         static void Render(Panel panel,ReleaseNote[] notes,ReleaseNote beta) {
             var output=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"release-notes-preview");Directory.CreateDirectory(output);

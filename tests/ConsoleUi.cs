@@ -15,6 +15,21 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace Tappo {
+    internal static class UiWait {
+        // Let WPF process callbacks while waiting for an observable change on the UI thread.
+        internal static void Until(Func<bool> ready,int seconds,string failure) {
+            if(ready())return;
+            var frame=new DispatcherFrame();
+            var elapsed=Stopwatch.StartNew();
+            var timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(10)};
+            timer.Tick+=(s,e)=>{if(ready()||elapsed.Elapsed.TotalSeconds>=seconds)frame.Continue=false;};
+            timer.Start();
+            try {Dispatcher.PushFrame(frame);}
+            finally {timer.Stop();}
+            if(!ready())throw new TimeoutException(failure);
+        }
+    }
+
     // Isolated production-XAML fixtures: no timer, tray, worker, discovery or real startup writes.
     internal static class ConsoleUiChecks {
         [DllImport("user32.dll",EntryPoint="SendMessageW")]
@@ -803,7 +818,7 @@ namespace Tappo {
             Check(!tooltipSuppressed()&&(string)tab.ToolTip==label.Text&&AutomationProperties.GetName(tab)==label.Text,
                 "clipped instance label lost its full name or accessibility label");
             label.MaxWidth=maxWidth;
-            panel.Render(Path.Combine(output,"instance-tabs-idle.png"));
+            panel.E<Border>("RootSurface").UpdateLayout();
             var labelPosition=label.TranslatePoint(new Point(),tabs);
             var tabWidth=tab.ActualWidth;
             var removePosition=remove.TranslatePoint(new Point(),tab);
@@ -1440,10 +1455,14 @@ namespace Tappo {
             } finally {full.SetValue(pressedKey,false);full.SetValue(hoverKey,false);panel.Window.SetValue(ActiveWindowKey,wasActive);}
         }
         static void Settle(Task work,Dispatcher dispatcher) {
-            var deadline=DateTime.UtcNow.AddSeconds(10);
-            while(!work.IsCompleted&&DateTime.UtcNow<deadline) {
-                dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
-                System.Threading.Thread.Sleep(5);
+            if(!work.IsCompleted) {
+                var frame=new DispatcherFrame();
+                var timeout=new DispatcherTimer {Interval=TimeSpan.FromSeconds(10)};
+                timeout.Tick+=(s,e)=>frame.Continue=false;
+                work.ContinueWith(_=>dispatcher.BeginInvoke(new Action(()=>frame.Continue=false)));
+                timeout.Start();
+                try {Dispatcher.PushFrame(frame);}
+                finally {timeout.Stop();}
             }
             Check(work.IsCompleted,"isolated asynchronous UI work did not finish");
             work.GetAwaiter().GetResult();
@@ -1507,11 +1526,7 @@ namespace Tappo {
         static void GenerateZip(Window dialog,string action="Generate") {
             var generate=(Button)dialog.FindName("Generate");
             ((Button)dialog.FindName(action)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var deadline=DateTime.UtcNow.AddSeconds(10);
-            while(!generate.IsEnabled&&DateTime.UtcNow<deadline) {
-                dialog.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
-                System.Threading.Thread.Sleep(5);
-            }
+            UiWait.Until(()=>generate.IsEnabled,10,"feedback timed out");
             dialog.UpdateLayout();
             Check(generate.IsEnabled,"feedback timed out");
         }
@@ -1551,11 +1566,7 @@ namespace Tappo {
                 File.WriteAllText(pet.FilePath("events.jsonl"),"PRIVATE-RAW-COOKIE");
                 panel.Refresh();
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                var deadline=DateTime.UtcNow.AddSeconds(10);
-                while(!button.IsEnabled&&DateTime.UtcNow<deadline) {
-                    button.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
-                    System.Threading.Thread.Sleep(5);
-                }
+                UiWait.Until(()=>button.IsEnabled,10,"log export timed out");
                 panel.Refresh();
                 Check(button.IsEnabled&&panel.E<TextBlock>("PageNotice").Text=="日志已保存。","export completion disappeared in a pending state");
                 Check(revealed==output,"export did not reveal the committed ZIP");
@@ -1656,9 +1667,7 @@ namespace Tappo {
                 });
                 Feedback(panel,settingsFeedback,dialog=>{
                     var generate=(Button)dialog.FindName("Generate");
-                    var limit=DateTime.UtcNow.AddSeconds(10);
-                    while(!generate.IsEnabled&&DateTime.UtcNow<limit)
-                        dialog.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
+                    UiWait.Until(()=>generate.IsEnabled,10,"reopened feedback export timed out");
                     Check(copied==null&&((Button)dialog.FindName("Copy")).IsVisible&&Directory.GetFiles(directory,"*.zip").Length==previousCount+1,
                         "reopened dialog lost or repeated a running export");
                 });
@@ -1799,14 +1808,14 @@ namespace Tappo {
                     Rarity(panel,"Uncommon").Actual=="占比 -"&&Rarity(panel,"Uncommon").Count=="0",
                     "cold pending claim lacks placeholder or entered statistics");
                 art.SetResult(image);
-                WaitForArt(panel,pending);
+                WaitForArt(pending);
                 panel.Render(Path.Combine(output,"harvest-pending-art.png"),760,560);
                 navigation.SelectedValue="Overview";
                 panel.Window.Width=1000;panel.Window.Height=640;
                 panel.E<TabControl>("RecordTabs").SelectedValue="HarvestPage";
                 panel.Window.UpdateLayout();
                 var recentPending=(Panel.HarvestRow)recent.Items[0];
-                WaitForArt(panel,recentPending);
+                WaitForArt(recentPending);
                 Check(ReferenceEquals(pending.Thumbnail,recentPending.Thumbnail)&&downloads==1&&
                     pending.Name=="Demo emote"&&recentPending.Name==pending.Name&&recentPending.Source==pending.Source&&pending.Source=="宝箱",
                     "pending art, client language or source differs across views");
@@ -1830,7 +1839,7 @@ namespace Tappo {
                 pet.petLocale="jp";
                 panel.Refresh();
                 var japanese=(Panel.HarvestRow)history.Items[0];
-                WaitForArt(panel,japanese);
+                WaitForArt(japanese);
                 Check(japanese.Name=="デモ表情"&&downloads==1&&UiText.Language=="zh-Hans",
                     "changing the pet language did not preserve its image or used Helper language");
                 var receiptIdDiffers=new RewardResources(path,store.FilePath("reward-resources"),panel.DownloadRewardResource,"en");
@@ -1851,12 +1860,8 @@ namespace Tappo {
                 panel.Render(Path.Combine(output,"harvest-empty.png"),760,560);
             }
         }
-        static void WaitForArt(Panel panel,Panel.HarvestRow row) {
-            var deadline=DateTime.UtcNow.AddSeconds(8);
-            while(row.Thumbnail==null&&DateTime.UtcNow<deadline) {
-                panel.Window.Dispatcher.Invoke(new Action(()=>{}),DispatcherPriority.ApplicationIdle);
-                System.Threading.Thread.Sleep(5);
-            }
+        static void WaitForArt(Panel.HarvestRow row) {
+            UiWait.Until(()=>row.Thumbnail!=null,8,"pending thumbnail timed out");
             Check(row.Thumbnail!=null,"a visible pending row did not load art on a cold cache");
         }
         static void Appearance(string root,string output) {
@@ -2152,28 +2157,30 @@ namespace Tappo {
                 var tabs=panel.E<TabControl>("RecordTabs");
                 var hover=(DependencyPropertyKey)typeof(UIElement).GetField("IsMouseOverPropertyKey",
                     System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).GetValue(null);
-                var path=Path.Combine(output,"window-hover.png");
+                var size=new Size(window.Width,window.Height);
                 for(int index=0;index<panel.E<ComboBox>("ThemeSelect").Items.Count;index++) {
                     panel.E<ComboBox>("ThemeSelect").SelectedIndex=index;
                     window.SetValue(ActiveWindowKey,true);
                     target.SetValue(hover,false);
-                    panel.Render(path);
+                    panel.Refresh();
+                    root.Measure(size);root.Arrange(new Rect(size));root.UpdateLayout();
                     var field=(Border)target.Template.FindName("SelectSurface",target);
                     var defaultField=field.Background;
                     var background=root.Background;var outline=root.BorderBrush;var navMaterial=sidebar.Background;
                     var selectedNav=nav.SelectedItem;var selectedTab=tabs.SelectedItem;
                     disabled.ApplyTemplate();
                     var disabledOpacity=disabled.Opacity;
-                    target.SetValue(hover,true);panel.Render(path);
+                    target.SetValue(hover,true);root.UpdateLayout();
                     Check(field.Background!=defaultField,"active panel lost field hover");
-                    window.SetValue(ActiveWindowKey,false);panel.Render(path);
+                    window.SetValue(ActiveWindowKey,false);root.UpdateLayout();
                     Check(field.Background==defaultField&&root.Opacity==1&&window.Opacity==1&&
                         root.Background==background&&root.BorderBrush==outline&&sidebar.Background==navMaterial&&
                         nav.SelectedItem==selectedNav&&tabs.SelectedItem==selectedTab&&disabled.Opacity==disabledOpacity&&
                         !disabled.IsEnabled&&disabledOpacity<1,"inactive appearance changed content or disabled styling");
-                    window.SetValue(ActiveWindowKey,true);panel.Render(path);
+                    window.SetValue(ActiveWindowKey,true);root.UpdateLayout();
                     Check(field.Background!=defaultField,"activation did not restore hover");
                 }
+                panel.Render(Path.Combine(output,"window-hover.png"));
             }
         }
         static void Render(Panel panel,string output,string name) {

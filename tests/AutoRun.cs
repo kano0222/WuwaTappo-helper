@@ -462,10 +462,7 @@ namespace Tappo {
                     status.commandId=command.id;
                     status.at=DateTimeOffset.UtcNow.ToString("o");
                     second.Write("status.json",status);
-                    var frame=new DispatcherFrame();
-                    var timeout=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(500)};
-                    timeout.Tick+=(s,e)=>frame.Continue=false;
-                    timeout.Start();Dispatcher.PushFrame(frame);timeout.Stop();
+                    UiWait.Until(()=>action.Enabled&&action.Text=="恢复运行",3,"tray pause acknowledgement timed out");
                     Check(action.Text=="恢复运行"&&action.Enabled&&tray.Text.Contains("0/2 运行中")&&selectedPath.Text==pet,
                         "tray did not refresh the other instance after pause acknowledgement");
                     Instances.Rename(install,second,"国际服");
@@ -485,13 +482,11 @@ namespace Tappo {
                         second.Write("status.json",status);
                     };
                     panel.Refresh();
-                    actionAfter("国际服").PerformClick();
+                    var start=actionAfter("国际服");
+                    start.PerformClick();
                     Check(launched!=null&&launched.WorkingDirectory==second.Root&&launched.Arguments=="--worker"+Instances.Arguments(second)&&
                         selectedPath.Text==pet,"tray startup did not preserve selection and launch only the named instance");
-                    var frame=new DispatcherFrame();
-                    var timeout=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(500)};
-                    timeout.Tick+=(s,e)=>frame.Continue=false;
-                    timeout.Start();Dispatcher.PushFrame(frame);timeout.Stop();
+                    UiWait.Until(()=>start.Enabled&&start.Text=="停止运行",3,"tray startup acknowledgement timed out");
                     Check(actionAfter("国际服").Text=="停止运行"&&tray.Text.Contains("1/2 运行中")&&selectedPath.Text==pet,
                         "tray did not refresh after the other worker started");
                 } finally {if(launchGuard!=null)launchGuard.Dispose();}
