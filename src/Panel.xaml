@@ -322,6 +322,7 @@
                   </ControlTemplate.Triggers>
                 </ControlTemplate>
 
+    <Geometry x:Key="FeedbackIcon">M3,1 H13 Q15,1 15,3 V10 Q15,12 13,12 H7 L3,15 V12 Q1,12 1,10 V3 Q1,1 3,1 Z M8,4 V7 M8,9 V9.1</Geometry>
     <Geometry x:Key="ShrinkWindowIcon">M1,10 V2 H12 V6 M1,10 H6 M6,7 H13 V12 H6 Z</Geometry>
     <Geometry x:Key="ExpandWindowIcon">M1,8 V1 H9 M3,3 H13 V12 H3 Z</Geometry>
     <Style x:Key="WindowControlGlyph" TargetType="Path">
@@ -812,9 +813,8 @@
         </Grid>
         <StackPanel Grid.Column="2" Orientation="Horizontal">
         <Button x:Name="QuickFeedbackButton" Style="{StaticResource ToolbarButton}" Height="30" Margin="0,0,4,0"
-                Visibility="{Binding Visibility, ElementName=Overview}" ToolTip="问题反馈" AutomationProperties.Name="问题反馈">
-          <Path Data="M3,1 H13 Q15,1 15,3 V10 Q15,12 13,12 H7 L3,15 V12 Q1,12 1,10 V3 Q1,1 3,1 Z M8,4 V7 M8,9 V9.1"
-                Style="{StaticResource WindowControlGlyph}"/>
+                ToolTip="问题反馈" AutomationProperties.Name="问题反馈">
+          <Path Data="{StaticResource FeedbackIcon}" Style="{StaticResource WindowControlGlyph}"/>
         </Button>
         <Button x:Name="ViewModeButton" Style="{StaticResource ToolbarButton}" Height="30" Margin="0,0,4,0"
                 AutomationProperties.Name="切换到迷你模式" ToolTip="迷你模式">
@@ -1632,25 +1632,10 @@
                   <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="{DynamicResource AccentPressed}"/></Trigger>
                 </Style.Triggers>
               </Style>
-              <Pen x:Key="AboutLinkPen" Brush="{DynamicResource Ink}" Thickness="2"
-                   StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/>
-              <Style x:Key="AboutLinkIcon" TargetType="Image">
+              <Style x:Key="AboutLinkIcon" TargetType="Path" BasedOn="{StaticResource WindowControlGlyph}">
                 <Setter Property="Width" Value="16"/><Setter Property="Height" Value="16"/>
-                <Setter Property="Stretch" Value="Uniform"/>
+                <Setter Property="Stroke" Value="{DynamicResource Ink}"/>
                 <Setter Property="VerticalAlignment" Value="Center"/>
-              </Style>
-              <Style x:Key="AboutExternalIcon" TargetType="Image" BasedOn="{StaticResource AboutLinkIcon}">
-                <Setter Property="Width" Value="12"/><Setter Property="Height" Value="12"/>
-                <Setter Property="Margin" Value="5,0,0,0"/>
-                <Setter Property="Source"><Setter.Value>
-                  <DrawingImage><DrawingImage.Drawing>
-                    <GeometryDrawing Geometry="M13,5 H19 V11 M19,5 L10,14 M16,13 V19 H5 V8 H11">
-                      <GeometryDrawing.Pen>
-                        <Pen Brush="{DynamicResource Muted}" Thickness="1.7" StartLineCap="Round" EndLineCap="Round" LineJoin="Round"/>
-                      </GeometryDrawing.Pen>
-                    </GeometryDrawing>
-                  </DrawingImage.Drawing></DrawingImage>
-                </Setter.Value></Setter>
               </Style>
             </Grid.Resources>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
@@ -1786,33 +1771,25 @@
                     <TextBlock x:Name="UpdateCheckResult" DockPanel.Dock="Right" Visibility="Collapsed"
                                Style="{StaticResource RecordTimeText}" Margin="8,0,12,0" TextTrimming="CharacterEllipsis"
                                ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-                    <TextBlock Text="检查更新" VerticalAlignment="Center"/>
+                    <TextBlock Text="软件更新" VerticalAlignment="Center"/>
                   </DockPanel>
                   <Border Style="{StaticResource SettingsDivider}"/>
                   <StackPanel x:Name="AboutLinks" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
-                    <Button x:Name="ProjectHomeButton" Style="{StaticResource AboutLink}" AutomationProperties.Name="仓库">
+                    <Button x:Name="ProjectHomeButton" Style="{StaticResource AboutLink}" AutomationProperties.Name="项目仓库">
                       <StackPanel Orientation="Horizontal">
-                        <Image Style="{StaticResource AboutLinkIcon}"><Image.Source><DrawingImage><DrawingImage.Drawing>
-                          <GeometryDrawing Pen="{StaticResource AboutLinkPen}" Geometry="M9,19 C5,20 5,16 3,16 M15,22 V18 C15,17 15,16 14,15 C18,15 21,13 21,9 C21,7 20,6 20,6 C20,5 20,3 19,2 C17,2 16,4 16,4 C13,3 11,3 8,4 C8,4 7,2 5,2 C4,3 4,5 4,6 C4,6 3,7 3,9 C3,13 6,15 10,15 C9,16 9,17 9,18 V22"/>
-                        </DrawingImage.Drawing></DrawingImage></Image.Source></Image>
-                        <TextBlock Text="仓库" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                        <Image Style="{StaticResource AboutExternalIcon}"/>
+                        <Path Style="{StaticResource AboutLinkIcon}" Data="M9,19 C5,20 5,16 3,16 M15,22 V18 C15,17 15,16 14,15 C18,15 21,13 21,9 C21,7 20,6 20,6 C20,5 20,3 19,2 C17,2 16,4 16,4 C13,3 11,3 8,4 C8,4 7,2 5,2 C4,3 4,5 4,6 C4,6 3,7 3,9 C3,13 6,15 10,15 C9,16 9,17 9,18 V22"/>
+                        <TextBlock Text="项目仓库" Margin="6,0,0,0" VerticalAlignment="Center"/>
                       </StackPanel>
                     </Button>
-                    <Button x:Name="ReleasesButton" Style="{StaticResource AboutLink}" Margin="10,0" AutomationProperties.Name="发行版">
+                    <Button x:Name="ReleasesButton" Style="{StaticResource AboutLink}" Margin="10,0" AutomationProperties.Name="历史版本">
                       <StackPanel Orientation="Horizontal">
-                        <Image Style="{StaticResource AboutLinkIcon}"><Image.Source><DrawingImage><DrawingImage.Drawing>
-                          <GeometryDrawing Pen="{StaticResource AboutLinkPen}" Geometry="M3,3 H11 L21,13 Q22,14 21,15 L15,21 Q14,22 13,21 L3,11 Z M7.5,7 H8"/>
-                        </DrawingImage.Drawing></DrawingImage></Image.Source></Image>
-                        <TextBlock Text="发行版" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                        <Image Style="{StaticResource AboutExternalIcon}"/>
+                        <Path Style="{StaticResource AboutLinkIcon}" Data="M3,3 H11 L21,13 Q22,14 21,15 L15,21 Q14,22 13,21 L3,11 Z M7.5,7 H8"/>
+                        <TextBlock Text="历史版本" Margin="6,0,0,0" VerticalAlignment="Center"/>
                       </StackPanel>
                     </Button>
                     <Button x:Name="FeedbackButton" Style="{StaticResource AboutLink}" AutomationProperties.Name="问题反馈">
                       <StackPanel Orientation="Horizontal">
-                        <Image Style="{StaticResource AboutLinkIcon}"><Image.Source><DrawingImage><DrawingImage.Drawing>
-                          <GeometryDrawing Pen="{StaticResource AboutLinkPen}" Geometry="M8,6 L6,3 M16,6 L18,3 M8,9 V8 A4,4 0 0 1 16,8 V9 M7,9 H17 V16 A5,5 0 0 1 7,16 Z M12,9 V20 M7,12 H3 M17,12 H21 M7,16 L3,19 M17,16 L21,19"/>
-                        </DrawingImage.Drawing></DrawingImage></Image.Source></Image>
+                        <Path Style="{StaticResource AboutLinkIcon}" Data="{StaticResource FeedbackIcon}"/>
                         <TextBlock Text="问题反馈" Margin="6,0,0,0" VerticalAlignment="Center"/>
                       </StackPanel>
                     </Button>

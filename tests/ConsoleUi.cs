@@ -1373,12 +1373,14 @@ namespace Tappo {
                 CheckResizeMinimum(window,760,724);
                 panel.E<Button>("ViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 CheckResizeMinimum(window,390,0,contentHeight:true);
+                Check(!panel.E<Button>("QuickFeedbackButton").IsVisible,"full feedback shortcut visible in Mini");
                 Check(window.ResizeMode==ResizeMode.CanResize&&window.SizeToContent==SizeToContent.Height&&
                     HitTest(window,new Point(window.ActualWidth/2,window.ActualHeight-3))==1&&
                     HitTest(window,new Point(window.ActualWidth-3,window.ActualHeight/2))==11,
                     "mini can resize vertically or has lost horizontal resizing");
                 panel.E<Button>("MiniViewModeButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 CheckResizeMinimum(window,760,724);
+                Check(panel.E<Button>("QuickFeedbackButton").IsVisible,"feedback shortcut missing after leaving Mini");
 
                 window.WindowState=WindowState.Maximized;window.UpdateLayout();
                 Check(HitTest(window,new Point(window.ActualWidth/2,3))==1,"maximized panel exposes a resize border");
@@ -1636,13 +1638,23 @@ namespace Tappo {
                     Check(((Button)dialog.FindName("Copy")).IsVisible&&((TextBlock)dialog.FindName("Summary")).Text==Path.GetFileName(copied),
                         "returning to the same instance did not restore its own ZIP");
                 });
+                var navigation=panel.E<ListBox>("Navigation");
+                foreach(ListBoxItem page in navigation.Items) {
+                    page.IsSelected=true;
+                    panel.Window.UpdateLayout();
+                    Check(panel.E<FrameworkElement>((string)page.Tag).IsVisible&&quick.IsVisible&&quick.IsEnabled,
+                        "feedback shortcut unavailable on "+page.Tag);
+                }
+                navigation.SelectedValue="GlobalSettingsPage";
+                var settingsFeedback=panel.E<Button>("FeedbackButton");
+                Check(settingsFeedback.IsVisible&&quick.IsVisible,"global settings must show both feedback buttons");
                 copied=null;
                 var previousCount=Directory.GetFiles(directory,"*.zip").Length;
                 Feedback(panel,quick,dialog=>{
                     ((Button)dialog.FindName("Generate")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     // Close before the dispatcher processes the export completion.
                 });
-                Feedback(panel,panel.E<Button>("FeedbackButton"),dialog=>{
+                Feedback(panel,settingsFeedback,dialog=>{
                     var generate=(Button)dialog.FindName("Generate");
                     var limit=DateTime.UtcNow.AddSeconds(10);
                     while(!generate.IsEnabled&&DateTime.UtcNow<limit)
@@ -1650,6 +1662,7 @@ namespace Tappo {
                     Check(copied==null&&((Button)dialog.FindName("Copy")).IsVisible&&Directory.GetFiles(directory,"*.zip").Length==previousCount+1,
                         "reopened dialog lost or repeated a running export");
                 });
+                navigation.SelectedValue="Overview";
                 RuntimeStore.AtomicWrite(Path.Combine(root,"config.local.json"),new Settings {appPath=Path.Combine(root,"Other","WuwaTappo.exe")});
                 var selectedPath=panel.E<TextBlock>("AppPathText").Text;
                 Feedback(panel,quick,dialog=>{

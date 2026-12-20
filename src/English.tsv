@@ -57,6 +57,7 @@
 桌宠程序路径	Desktop pet path
 桌宠设置	Pet settings
 桌宠连接	Pet connection
+软件更新	Software update
 检查更新	Check updates
 次	clicks
 次数补充	Click refill
@@ -133,8 +134,8 @@
 请手动打开：{0}	Open manually: {0}
 无法打开反馈窗口：{0}	Could not open feedback: {0}
 项目主页	Project homepage
-仓库	Repository
-发行版	Releases
+项目仓库	Repository
+历史版本	Releases
 无法检查更新	Could not check for updates
 发现新版 v{0}	v{0} available
 上一页	Previous page

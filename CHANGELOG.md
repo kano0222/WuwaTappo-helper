@@ -12,10 +12,11 @@
 
 - 查询失败时，总览会显示原因和重试倒计时。最近活动合并连续重试，运行记录保留每次详情。双桌宠的状态指示和托盘统计会区分「检查中」和「需处理」。
 - 更新莉莉主题配色，加入百合侧栏和蝴蝶角标。改善小窗口和不同显示缩放下的布局，更新内容窗口新增版本日期和测试版标识。
+- 「全局设置」中的更新选项改为「软件更新」。在「关于助手」底部可直接打开项目仓库、查看历史版本或反馈问题。
 
 ### 问题反馈与更新
 
-- 从总览右上角的对话气泡或「全局设置 → 问题反馈」查看已有反馈、报告问题或提出建议。问题表单会自动填写助手版本，以及能识别的桌宠版本和区服。
+- 在完整面板的任一页面，点击右上角的对话气泡即可查看已有反馈、报告问题或提出建议。问题表单会自动填写助手版本，以及能识别的桌宠版本和区服。
 - 点「生成并复制」即可保存诊断包并复制到剪贴板。日志仅保存在本地，粘贴到公开的 GitHub 问题前请检查内容。提出建议无需日志。
 - 从本版起，更新器会确认助手窗口是否成功打开。若自动重启失败或等待超时，会提示下一步操作，方便从原目录重新打开助手。
 
@@ -30,10 +31,11 @@
 
 - Overview shows why a query failed and when it will retry. Recent activity groups consecutive retries while the full log keeps each attempt. Pet indicators and tray counts distinguish ongoing checks from issues that need attention.
 - Refreshed the Lily theme with a new palette, lilies in the sidebar and a butterfly accent. Improved layouts for smaller windows and different display scales. Release notes now show dates and beta labels.
+- In Settings, look for “Software update” under About. The links below it open the project repository, release history and feedback dialog.
 
 ### Feedback and updates
 
-- Use the speech bubble in Overview or “Report an issue” in Settings to browse issues, report a problem or suggest a feature. Reports include the helper version and, when available, the pet version and region.
+- Use the speech bubble at the top right of any page in the full panel to browse issues, report a problem or suggest a feature. Reports include the helper version and, when available, the pet version and region.
 - “Generate and copy” saves a diagnostic ZIP locally and copies it to the clipboard. Review its contents before attaching it to a public GitHub issue. Suggestions need no logs.
 - Starting with this version, the updater checks that the helper window opens. If the restart fails or takes too long, it explains how to reopen the helper.
 -->

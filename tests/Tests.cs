@@ -1385,7 +1385,7 @@ namespace Tappo {
                 foreach(var language in languages.Items.Cast<ComboBoxItem>()) {
                     languages.SelectedItem=language;
                     var suffix=theme.Tag+"-"+language.Tag;
-                    panel.Render(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews","about-links-"+suffix+".png"),760,560);
+                    panel.Render(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"previews","about-links-"+suffix+".png"),760,724);
                     Check(System.Windows.Automation.AutomationProperties.GetName(shortcut)==((string)language.Tag=="en"?"Settings":"全局设置"),
                         "title shortcut name did not follow language: "+suffix);
                     var cardContent=(FrameworkElement)links.Parent;
@@ -1394,23 +1394,17 @@ namespace Tappo {
                     double? previousEnd=null;
                     foreach(Button link in links.Children) {
                         var content=(StackPanel)link.Content;
-                        var icon=(Image)content.Children[0];
+                        var icon=(System.Windows.Shapes.Path)content.Children[0];
                         var x=content.TranslatePoint(new Point(),links).X;
                         Check(link.ToolTip==null&&(!previousEnd.HasValue||Math.Abs(x-previousEnd.Value-26)<=1),
                             "about links have incorrect spacing or tooltip: "+suffix);
                         previousEnd=x+content.ActualWidth;
-                        var pen=((System.Windows.Media.GeometryDrawing)((System.Windows.Media.DrawingImage)icon.Source).Drawing).Pen;
-                        if(link.Name=="FeedbackButton") {
-                            Check(content.Children.Count==2&&icon.Width==16&&icon.Height==16&&pen.Thickness==2&&
-                                Equals(pen.Brush,panel.Window.FindResource("Ink")),"local feedback dialog marked as external: "+suffix);
-                            continue;
-                        }
-                        var external=(Image)content.Children[2];
-                        var externalPen=((System.Windows.Media.GeometryDrawing)((System.Windows.Media.DrawingImage)external.Source).Drawing).Pen;
-                        Check(icon.Width==16&&icon.Height==16&&external.Width==12&&external.Height==12&&
-                            pen.Thickness==2&&externalPen.Thickness==1.7,"about link icon dimensions changed: "+suffix);
-                        Check(Equals(pen.Brush,panel.Window.FindResource("Ink"))&&Equals(externalPen.Brush,panel.Window.FindResource("Muted")),
-                            "about link icon colors did not follow theme: "+suffix);
+                        Check(content.Children.Count==2&&content.Children[1] is TextBlock&&icon.Data!=null&&
+                            icon.Width==16&&icon.Height==16&&icon.StrokeThickness==1.5&&
+                            Equals(icon.Stroke,panel.Window.FindResource("Ink")),"about link icon or label changed: "+link.Name+" "+suffix);
+                        if(link.Name=="FeedbackButton")
+                            Check(icon.Data==((System.Windows.Shapes.Path)panel.E<Button>("QuickFeedbackButton").Content).Data,
+                                "feedback icons differ: "+suffix);
                     }
                 }
             }
