@@ -54,11 +54,66 @@ namespace Tappo {
         }
         internal static int RestartFixture(RuntimeStore store,string ticket) {
             if(ticket==null||UpdateInstaller.TakeRestartTicket()!=null)return 7;
+            var mode=File.ReadAllText(Path.Combine(store.Root,"update-test-mode"));
+            if(mode=="early")return unchecked((int)0xC0000142);
+            if(mode=="zero")return 0;
+            if(mode=="existing") {UpdateInstaller.ConfirmRestart(ticket,true);return 0;}
+            if(mode=="slow") {
+                var watch=Stopwatch.StartNew();
+                while(!store.Exists("continue")) {
+                    if(watch.ElapsedMilliseconds>10000)return 8;
+                    Thread.Sleep(25);
+                }
+            }
             store.Write("update-restarted.json",new {readme=File.ReadAllText(Path.Combine(store.Root,"README.md")),context=FixtureRestart.LaunchContext()});
             UpdateInstaller.ConfirmRestart(ticket);
             return 0;
         }
 
+        static void RestartOutcomes(string root) {
+            Tests.Stage("InstallerChecks.RestartOutcomes");
+            foreach(var mode in new[]{"early","zero","existing","slow","missing"}) {
+                var folder=Path.Combine(root,"restart-"+mode);
+                var store=new RuntimeStore(folder);
+                var stage=Stage(folder);
+                var image=Path.Combine(folder,"WuwaTappoHelper.exe");
+                File.WriteAllText(Path.Combine(folder,"update-test-mode"),mode);
+                File.WriteAllText(Path.Combine(folder,"README.md"),"fixture");
+                var children=new FixtureProcesses(folder);
+                bool passed=false;
+                try {
+                    if(mode!="missing") {
+                        File.Copy(typeof(Updates).Assembly.Location,image);
+                        children.ExpectRestart(image,folder);
+                    }
+                    int reports=0;string notice=null;
+                    bool ok=UpdateInstaller.Restart(folder,stage,true,(message,title)=>{reports++;notice=title+" "+message;},mode=="slow"?250:5000);
+                    var log=UpdateEvidence.Read(folder);
+                    Check(log.Count(e=>e.outcome=="spawned")== (mode=="missing"?0:1),"unexpected restart count: "+mode);
+                    var last=log.Last();
+                    if(mode!="missing") {
+                        children.AttachRestart();
+                        if(mode=="slow") {
+                            Check(!children.WaitForRestartExit(0,"restart"),"timeout killed the new helper");
+                            File.WriteAllText(store.FilePath("continue"),"ok");
+                        }
+                        Check(children.WaitForRestartExit(5000,"restart"),"fixture did not exit: "+mode);
+                        Check(last.processId==log.First().processId,"restart outcome PID mismatch");
+                    }
+                    if(mode=="existing")Check(ok&&reports==0&&last.outcome=="already-open","existing panel handoff failed");
+                    else {
+                        Check(!ok&&reports==1&&notice.Contains("更新已安装")&&notice.Contains("WuwaTappoHelper.exe"),"wrong restart recovery: "+mode);
+                        if(mode=="slow")Check(last.outcome=="timeout"&&!last.exitCode.HasValue&&notice.Contains("托盘")&&store.Exists("update-restarted.json"),"late startup lost");
+                        else if(mode=="missing")Check(last.outcome=="failed"&&!last.processId.HasValue,"launch failure lost");
+                        else {
+                            var code=mode=="zero"?0:unchecked((int)0xC0000142);
+                            Check(last.outcome=="early-exit"&&last.exitCode==code&&notice.Contains("0x"+code.ToString("X8")),"unconfirmed exit lost: "+mode);
+                        }
+                    }
+                    passed=true;
+                } finally {children.Finish(passed);}
+            }
+        }
         static async Task CrossProcess(string root,string zip,FixtureProcesses children) {
             Tests.Stage("InstallerChecks.Participants");
             var install=Path.Combine(root,"用户 目录","助手 更新");Directory.CreateDirectory(install);
@@ -269,6 +324,7 @@ namespace Tappo {
                 Tests.Stage("InstallerChecks.DelayedExit");
                 ObserveDelayedExit(root,false);
                 ObserveDelayedExit(root,true);
+                RestartOutcomes(root);
                 await CrossProcess(root,zip,children).ConfigureAwait(false);
                 passed=true;
                 return checks;
