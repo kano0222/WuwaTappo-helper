@@ -12,11 +12,6 @@ using System.Text;
 
 namespace Tappo {
     internal static partial class UpdateInstaller {
-        static partial void ConfigureFixtureLaunch(ProcessStartInfo info) {
-            // ShellExecute can reset the error mode before the new image reaches Main.
-            info.UseShellExecute=false;
-            info.CreateNoWindow=true;
-        }
         static partial void ObserveRestart(Process process,string root) {FixtureRestart.Publish(process,root);}
     }
 

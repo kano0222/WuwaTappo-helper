@@ -8,6 +8,7 @@ using System.Windows;
 namespace Tappo {
     internal static class Program {
         [STAThread] public static int Main(string[] args) {
+            var restart=UpdateInstaller.TakeRestartTicket();
             if(args.Length==2&&args[0]=="--apply-update")return UpdateInstaller.Apply(args[1]);
             // Branch before constructing the real runtime store, including on preview errors.
             if(args.Length>0&&args[0]=="--render-preview") {
@@ -31,15 +32,15 @@ namespace Tappo {
             var baseRoot=AppDomain.CurrentDomain.BaseDirectory;
             if(args.Length==0||args[0]=="--render"||args[0]=="--instance")
                 UiText.Language=AppearanceSettings.ReadInstalled(baseRoot).language;
-            if(UpdateInstaller.Installing(baseRoot)) {MessageBox.Show(UiText.Get("助手正在更新，请稍后重新打开。"));return 1;}
-            UpdateInstaller.Cleanup(baseRoot);
+            if(UpdateInstaller.Installing(baseRoot)) {if(restart==null)MessageBox.Show(UiText.Get("助手正在更新，请稍后重新打开。"));return 1;}
+            var lockedStage=UpdateInstaller.Cleanup(baseRoot);
             string instance=null;
             if(args.Length>=2&&args[args.Length-2]=="--instance") {instance=args[args.Length-1];args=args.Take(args.Length-2).ToArray();}
             RuntimeStore store;
             try {
                 store=Instances.Open(baseRoot,instance);
             }
-            catch(Exception error) {MessageBox.Show(UiText.Display(error.Message));return 1;}
+            catch(Exception error) {if(restart==null)MessageBox.Show(UiText.Display(error.Message));return 1;}
             bool headless=args.Length>0;
             try {
                 if(args.Length==1&&args[0]=="--worker") {
@@ -65,14 +66,21 @@ namespace Tappo {
                 if(args.Length>0&&!render) throw new InvalidOperationException("不支持的启动参数。");
                 using(var panel=new Panel(store,managed:!render)) {
                     if(render) {panel.Render(Path.GetFullPath(args[1]));return 0;}
-                    if(!panel.ClaimInstance()) return 0;
+                    if(!panel.ClaimInstance()) {UpdateInstaller.ConfirmRestart(restart,true);return 0;}
                     panel.MigrateStartup();
                     panel.AnnouncementCheck=Announcements.Check;
                     panel.AutoShowReleaseNotes=true;
                     var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};
                     app.DispatcherUnhandledException+=(s,e)=>{RuntimeStore.Append(store.FilePath("panel-launcher-error.log"),e.Exception.Message+"\n");e.Handled=true;};
                     panel.FitToWorkArea(SystemParameters.WorkArea.Height);
-                    panel.InitializeTray();panel.StartTimer();panel.Refresh();app.Run(panel.Window);
+                    panel.InitializeTray();panel.StartTimer();panel.Refresh();
+                    if(restart!=null)panel.Window.Loaded+=async(s,e)=>{
+                        if(restart==null)return;
+                        UpdateInstaller.ConfirmRestart(restart);
+                        restart=null;
+                        if(lockedStage!=null)await UpdateInstaller.CleanupWhenReleased(lockedStage);
+                    };
+                    app.Run(panel.Window);
                 }
                 return 0;
             } catch(Exception error) {
@@ -82,7 +90,7 @@ namespace Tappo {
                 }}catch { }
                 store.Write("launcher-status.json",new LauncherStatus {failedAt=DateTimeOffset.UtcNow.ToString("o"),error=error.Message});
                 RuntimeStore.Append(store.FilePath("panel-launcher-error.log"),DateTimeOffset.Now.ToString("o")+" "+error+"\n");
-                if(!headless) MessageBox.Show(UiText.Display(error.Message),UiText.Get("Wuwa Tappo · 后台助手"),MessageBoxButton.OK,MessageBoxImage.Error);
+                if(!headless&&restart==null) MessageBox.Show(UiText.Display(error.Message),UiText.Get("Wuwa Tappo · 后台助手"),MessageBoxButton.OK,MessageBoxImage.Error);
                 return 1;
             }
         }

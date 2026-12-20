@@ -52,6 +52,13 @@ namespace Tappo {
             Check((snapshot.initialErrorMode&snapshot.errorMode&FixtureRestart.UnattendedMode)==FixtureRestart.UnattendedMode,
                 role+" did not inherit and retain unattended error handling");
         }
+        internal static int RestartFixture(RuntimeStore store,string ticket) {
+            if(ticket==null||UpdateInstaller.TakeRestartTicket()!=null)return 7;
+            store.Write("update-restarted.json",new {readme=File.ReadAllText(Path.Combine(store.Root,"README.md")),context=FixtureRestart.LaunchContext()});
+            UpdateInstaller.ConfirmRestart(ticket);
+            return 0;
+        }
+
         static async Task CrossProcess(string root,string zip,FixtureProcesses children) {
             Tests.Stage("InstallerChecks.Participants");
             var install=Path.Combine(root,"用户 目录","助手 更新");Directory.CreateDirectory(install);
@@ -91,8 +98,10 @@ namespace Tappo {
             CheckContext("restart",Json.Decode<Context>(RuntimeStore.ReadText(primary.FilePath("update-restarted.json"))).context,reopened.Pid);
             var evidence=UpdateEvidence.Read(install);
             Check(evidence.Any(e=>e.phase=="start-updater"&&e.outcome=="spawned")&&
-                evidence.Any(e=>e.phase=="mark-completed"&&e.outcome=="completed")&&evidence.Any(e=>e.phase=="restart"&&e.outcome=="spawned"),
+                evidence.Any(e=>e.phase=="mark-completed"&&e.outcome=="completed")&&evidence.Any(e=>e.phase=="restart"&&e.outcome=="spawned")&&
+                evidence.Any(e=>e.phase=="restart"&&e.outcome=="ready"&&e.processId==reopened.Pid),
                 "install or restart handoff evidence was lost");
+            Reject(()=>UpdateInstaller.ValidatePlan(stage),"completed update could be installed twice");
             if(!hasCallerConfig)Check(evidence.Any(e=>e.phase=="copy-updater-config"&&e.outcome=="source-missing"),
                 "updater did not start when the caller config was missing");
         }
@@ -222,8 +231,14 @@ namespace Tappo {
                         signal.Reset();
                     }
                 }
-                File.WriteAllText(Path.Combine(stage,"completed"),"ok");UpdateInstaller.Cleanup(root);
-                Check(!Directory.Exists(stage),"completed update not cleaned");
+                File.WriteAllText(Path.Combine(stage,"completed"),"ok");
+                string locked;
+                using(var runner=new FileStream(Path.Combine(stage,"updater.exe"),FileMode.Create,FileAccess.Write,FileShare.None)) {
+                    locked=UpdateInstaller.Cleanup(root);
+                    Check(locked==stage&&File.Exists(Path.Combine(stage,"completed")),"cleanup removed the active updater");
+                }
+                await UpdateInstaller.CleanupWhenReleased(locked).ConfigureAwait(false);
+                Check(!Directory.Exists(stage),"completed update not cleaned after the updater exited");
                 var bundle=Path.Combine(root,"update-evidence.zip");
                 using(var diagnostics=new DiagnosticSession(extra,"panel",background:false))diagnostics.Export(bundle);
                 using(var archive=ZipFile.OpenRead(bundle))

@@ -588,8 +588,10 @@ v{0} 更新内容	v{0} Release notes
 助手未能启动。	The helper could not start.
 更新计划无效。	The update plan is invalid.
 没有可下载的更新。	No update is available to download.
-请手动打开助手：{0}	Open Helper manually: {0}
-重新打开助手失败	Could not reopen Helper
+更新已安装	Update installed
+助手可能还在启动。请先查看任务栏和托盘，确认助手已退出后再打开 WuwaTappoHelper.exe。	Helper may still be starting. Check the taskbar and system tray. If Helper has exited, open WuwaTappoHelper.exe.
+助手没有自动打开。请从原目录运行 WuwaTappoHelper.exe。	Helper didn't reopen automatically. Run WuwaTappoHelper.exe from its original folder.
+退出码：0x{0}	Exit code: 0x{0}
 GitHub 配额已用完，{0} 后重试	GitHub quota exhausted. Retry after {0}.
 GitHub 暂时限流，{0} 后重试	GitHub temporarily rate-limited requests. Retry after {0}.
 发布包含重复更新包	The release contains duplicate update packages.

@@ -55,10 +55,10 @@ namespace Tappo {
             System.Windows.Forms.Application.SetUnhandledExceptionMode(System.Windows.Forms.UnhandledExceptionMode.CatchException);
             System.Windows.Forms.Application.ThreadException+=(sender,evt)=>FailCallback(evt.Exception);
             Dispatcher.CurrentDispatcher.UnhandledException+=(sender,evt)=>FailCallback(evt.Exception);
-            try {return Run(args);}
+            try {return Run(args,UpdateInstaller.TakeRestartTicket());}
             catch(Exception error) {Console.Error.WriteLine(error);return 1;}
         }
-        static int Run(string[] args) {
+        static int Run(string[] args,string restart) {
             if(args.Length==2&&args[0]=="--update-retry-fixture") {
                 using(var release=EventWaitHandle.OpenExisting(args[1]))return release.WaitOne(15000)?1:2;
             }
@@ -82,7 +82,7 @@ namespace Tappo {
             }
             if(File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"update-test-mode"))&&(args.Length==0||args.Length==2&&args[0]=="--instance")) {
                 var isolatedStore=Instances.Open(AppDomain.CurrentDomain.BaseDirectory,args.Length==0?null:args[1]);
-                isolatedStore.Write("update-restarted.json",new {readme=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"README.md")),context=FixtureRestart.LaunchContext()});return 0;
+                return InstallerChecks.RestartFixture(isolatedStore,restart);
             }
             var startupCheck=Array.IndexOf(args,"--startup-args-check");
             if(startupCheck>=0&&startupCheck+2<args.Length) {

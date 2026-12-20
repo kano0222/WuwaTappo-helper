@@ -20,8 +20,7 @@ namespace Tappo {
         internal const string PackageName="WuwaTappoHelper-win-x64.zip";
         internal static readonly string[] Files={"WuwaTappoHelper.exe","WuwaTappoHelper.exe.config","README.md","config.example.json","LICENSE"};
         const long MaxPackage=16*1024*1024,MaxExpanded=32*1024*1024;
-        // The compiler erases these hooks when the test-only implementations are absent.
-        static partial void ConfigureFixtureLaunch(ProcessStartInfo info);
+        // The compiler erases this hook when the test-only implementation is absent.
         static partial void ObserveRestart(Process process,string root);
         static string Key(string root) {return Panel.InstanceKey(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar));}
         internal static string EventName(string root) {return "Local\\TappoUpdate-"+Key(root);}
@@ -123,6 +122,7 @@ namespace Tappo {
         }
         static UpdatePlan ReadPlan(string stage) {
             stage=Path.GetFullPath(stage);
+            if(File.Exists(Path.Combine(stage,"completed")))throw new InvalidOperationException("更新已安装。");
             var plan=Json.Decode<UpdatePlan>(RuntimeStore.ReadText(Path.Combine(stage,"plan.json")));
             if(plan==null||plan.root==null||plan.hashes==null||plan.hashes.Count!=Files.Length)throw new InvalidOperationException("更新计划无效。");
             Updates.ParseVersion(plan.version);
@@ -162,9 +162,7 @@ namespace Tappo {
                     UpdateEvidence.Record(root,stage,phase,"source-missing",error);
                 }
                 phase="start-updater";
-                var start=new ProcessStartInfo(runner,"--apply-update \""+stage+"\"") {UseShellExecute=true,WorkingDirectory=stage};
-                ConfigureFixtureLaunch(start);
-                var process=Process.Start(start);
+                var process=StartDirect(runner,"--apply-update \""+stage+"\"",stage,null);
                 if(process==null)throw new InvalidOperationException("更新程序未能启动，请重试。");
                 UpdateEvidence.Record(root,stage,phase,"spawned",processId:process.Id);
                 return process;
@@ -234,7 +232,7 @@ namespace Tappo {
         }
         internal static int Apply(string stage,Action<string,string> reportError=null) {
             if(reportError==null)reportError=(message,title)=>MessageBox.Show(message,title,MessageBoxButton.OK,MessageBoxImage.Error);
-            UpdatePlan plan=null;var restart=new List<RuntimeStore>();bool reopen=false;
+            UpdatePlan plan=null;bool reopen=false,installed=false;
             var root=StageRoot(stage);var phase="validate-apply-plan";int result=0;
             try {
                 plan=ValidatePlan(stage);
@@ -247,8 +245,7 @@ namespace Tappo {
                         if(!owned)throw new InvalidOperationException("另一个更新正在进行。");
                         phase="wait-for-exit";
                         using(var signal=new EventWaitHandle(false,EventResetMode.ManualReset,EventName(plan.root))) {
-                            restart=Stores(plan.root).Where(PanelOpen).ToList();
-                            reopen=true;
+                            reopen=Stores(plan.root).Any(PanelOpen);
                             signal.Set();
                             UpdateEvidence.Record(root,stage,phase,"requested");
                             var until=DateTime.UtcNow.AddSeconds(100);
@@ -263,6 +260,7 @@ namespace Tappo {
                             phase="install";
                             UpdateEvidence.Record(root,stage,phase,"participants-exited");
                             try {Replace(stage);}catch(AggregateException){reopen=false;throw;}
+                            installed=true;
                             phase="mark-completed";
                             File.WriteAllText(Path.Combine(stage,"completed"),"ok");
                             UpdateEvidence.Record(root,stage,phase,"completed");
@@ -274,35 +272,39 @@ namespace Tappo {
                 UpdateEvidence.Record(root,stage,phase,"aborted",error);
                 reportError(UiText.Display(error.Message),UiText.Get("更新未完成"));
             }
-            if(reopen&&restart.Count!=0)try {
-                var start=new ProcessStartInfo(Path.Combine(plan.root,Files[0])) {UseShellExecute=true,WorkingDirectory=plan.root};
-                ConfigureFixtureLaunch(start);
-                using(var process=Process.Start(start)) {
-                    if(process==null)throw new InvalidOperationException(UiText.Get("助手未能启动。"));
-                    UpdateEvidence.Record(root,stage,"restart","spawned",processId:process.Id);
-                    ObserveRestart(process,plan.root);
-                }
-            } catch(Exception error) {
-                result=1;
-                UpdateEvidence.Record(root,stage,"restart","failed",error);
-                reportError(UiText.Format("请手动打开助手：{0}",error.Message),UiText.Get("重新打开助手失败"));
-            }
+            if(reopen&&!Restart(plan.root,stage,installed,reportError))result=1;
             return result;
         }
-        internal static void Cleanup(string root) {
+        internal static string Cleanup(string root) {
+            string locked=null;
             var updates=Path.Combine(root,"runtime","updates");string[] stages;
             try {stages=Directory.Exists(updates)?Directory.GetDirectories(updates):new string[0];}
-            catch(IOException){return;}catch(UnauthorizedAccessException){return;}
+            catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}
             foreach(var stage in stages)if(System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(stage),"^[a-f0-9]{32}$")&&File.Exists(Path.Combine(stage,"completed"))) {
                 // Check before deleting anything: otherwise a locked runner could leave a directory without its completion marker.
                 try {
                     if((File.GetAttributes(stage)&FileAttributes.ReparsePoint)!=0)continue;
                     // Older updaters already leave the real previous executable in a completed stage.
                     PreserveReleaseNotesUpgrade(root,stage,Updates.BuildVersion);
-                    var runner=Path.Combine(stage,"updater.exe");
-                    if(File.Exists(runner))using(var unlocked=new FileStream(runner,FileMode.Open,FileAccess.ReadWrite,FileShare.None)) { }
-                    Directory.Delete(stage,true);
+                    try {RemoveCompletedStage(stage);}
+                    catch(IOException) {locked=stage;}
                 }catch(IOException){ }catch(UnauthorizedAccessException){ }
+            }
+            return locked;
+        }
+        static void RemoveCompletedStage(string stage) {
+            if(!File.Exists(Path.Combine(stage,"completed"))||(File.GetAttributes(stage)&FileAttributes.ReparsePoint)!=0)return;
+            var runner=Path.Combine(stage,"updater.exe");
+            if(File.Exists(runner))using(var unlocked=new FileStream(runner,FileMode.Open,FileAccess.ReadWrite,FileShare.None)) { }
+            Directory.Delete(stage,true);
+        }
+        // The updater keeps its image open until the new window acknowledges startup.
+        internal static async Task CleanupWhenReleased(string stage) {
+            for(int attempt=0;attempt<6;attempt++) {
+                await Task.Delay(250<<attempt).ConfigureAwait(false);
+                try {RemoveCompletedStage(stage);return;}
+                catch(IOException) { }
+                catch(UnauthorizedAccessException) {return;}
             }
         }
         internal static void PreserveReleaseNotesUpgrade(string root,string stage,string current) {
