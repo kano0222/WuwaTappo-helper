@@ -1518,11 +1518,30 @@ namespace Tappo {
             try {
                 var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};var store=new RuntimeStore(directory);
                 using(var panel=new Panel(store)) {
-
-                    if(!panel.ClaimInstance()) return 2;panel.InitializeTray();panel.StartTimer();int step=0;
-                    var timer=new DispatcherTimer {Interval=TimeSpan.FromSeconds(1)};
-                    timer.Tick+=async(s,e)=>{try{step++;if(step==1)panel.Window.Close();if(step==5){Check(panel.Window.IsVisible,"duplicate did not restore");timer.Stop();await panel.Exit();}}catch(Exception error){File.WriteAllText(store.FilePath("test-error.txt"),error.ToString());Environment.Exit(1);}};
-                    timer.Start();app.Run(panel.Window);
+                    if(!panel.ClaimInstance()) return 2;
+                    panel.InitializeTray();panel.StartTimer();
+                    EventHandler rendered=null;
+                    rendered=async(s,e)=>{
+                        panel.Window.ContentRendered-=rendered;
+                        try {
+                            // Closing queues the hide. Resume after Show returns, outside the visibility callback.
+                            var restored=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                            bool hidden=false;
+                            panel.Window.IsVisibleChanged+=(sender,change)=>{
+                                if(!panel.Window.IsVisible)hidden=true;
+                                else if(hidden)restored.TrySetResult(true);
+                            };
+                            panel.Window.Close();
+                            await Task.WhenAny(restored.Task,Task.Delay(8000));
+                            Check(hidden,"close did not hide the panel");
+                            Check(restored.Task.IsCompleted&&panel.Window.IsVisible,"duplicate did not restore");
+                            await panel.Exit();
+                        } catch(Exception error) {
+                            File.WriteAllText(store.FilePath("test-error.txt"),error.ToString());Environment.Exit(1);
+                        }
+                    };
+                    panel.Window.ContentRendered+=rendered;
+                    app.Run(panel.Window);
                 }
                 return 0;
             }catch(Exception error){Console.Error.WriteLine(error);return 1;}
@@ -1538,9 +1557,11 @@ namespace Tappo {
                 for(int round=0;round<2;round++) {
                     var first=children.Start(new ProcessStartInfo(typeof(Tests).Assembly.Location,"--panel-child \""+store.Root+"\"")
                         {UseShellExecute=false,CreateNoWindow=true});
-                    var deadline=RuntimeStore.Now+12000;var log=store.FilePath("panel-lifecycle.log");int expected=round+1;
-                    while(RuntimeStore.Now<deadline&&!first.HasExited) {
-                        if(File.Exists(log)&&RuntimeStore.ReadText(log).Split(new[]{"hidden-to-tray"},StringSplitOptions.None).Length>expected)break;Thread.Sleep(100);
+                    var wait=Stopwatch.StartNew();var log=store.FilePath("panel-lifecycle.log");
+                    var hidden=" pid="+first.Id+" hidden-to-tray";
+                    while(!File.Exists(log)||!RuntimeStore.ReadText(log).Contains(hidden)) {
+                        if(first.HasExited||wait.ElapsedMilliseconds>=12000)throw new Exception("panel did not hide to tray: PID "+first.Id);
+                        Thread.Sleep(50);
                     }
                     var duplicateInfo=new ProcessStartInfo(copy) {UseShellExecute=false,CreateNoWindow=true};
                     duplicateInfo.EnvironmentVariables["PATH"]=Environment.GetFolderPath(Environment.SpecialFolder.System);

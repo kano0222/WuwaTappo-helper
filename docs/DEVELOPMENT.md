@@ -4,7 +4,9 @@
 
 从仓库根目录运行 `.\scripts\Build.ps1`。助手使用 Windows 自带的 .NET Framework 编译器构建 x64 WPF 程序，最低支持 Windows 10 22H2 和 .NET Framework 4.8。选用 API 和 XAML 属性时按此环境核对。默认开发构建写入独立的 `build/X.Y.Z.N/`，显示为 `X.Y.Z.N-dev`；末位只区分本地构建。指定三位版本可用 `-Version X.Y.Z`。[构建脚本](../scripts/Build.ps1) · [验证选择](TESTING.md#选择验证)
 
-**构建与 CI。** 本地按改动选测。[工作流](../.github/workflows/build.yml) 在推送 `main`、推送 `v*` 标签或手动触发时执行原生和桥接全量回归、校验分发文件并打包。需要提前验证 CI 环境或取得分支产物时可手动触发。分支构建带 `-dev`，即使提交相同，发布验收也以标签构建的 ZIP 为准。
+**构建与 CI。** 本地按改动选测。推送 `main` 时，若只改了根目录的 `AGENTS.md` 或 `docs/` 下的文件，[工作流](../.github/workflows/build.yml) 会跳过构建。`README.md` 随包分发，`CHANGELOG.md` 嵌入程序，修改任一文件仍会触发构建。
+
+`main` 构建、`v*` 标签推送和手动触发均执行原生和桥接全量回归、校验分发文件并打包。需要提前验证 CI 环境或取得分支产物时可手动触发。分支构建带 `-dev`，即使提交相同，发布验收也以标签构建的 ZIP 为准。
 
 **准备发布。** 在 [CHANGELOG](../CHANGELOG.md) 新增 `## [X.Y.Z] - YYYY-MM-DD`，测试版使用 `X.Y.Z-beta.N`。条目同时供程序内更新窗口和 GitHub Release 使用。需要本地验证时，可用 `Build.ps1 -Version X.Y.Z-beta.N -Test` 构建候选版本并运行原生测试。Beta 的程序显示版本带后缀，程序集版本为 `X.Y.Z.0`。
 
