@@ -128,6 +128,14 @@ namespace Tappo {
             var first=children.Start(new ProcessStartInfo(helper,"--update-participant primary") {UseShellExecute=false,CreateNoWindow=true});
             var second=children.Start(new ProcessStartInfo(helper,"--update-participant "+id) {UseShellExecute=false,CreateNoWindow=true});
             await WaitFor(()=>primary.Exists("update-ready.json")&&secondary.Exists("update-ready.json"),"participants not ready").ConfigureAwait(false);
+            Check(UpdateInstaller.ProcessesRunning(helper,new[]{first,second},Platform.ProcessPath),"same-directory helpers did not block replacement");
+            Check(!UpdateInstaller.ProcessesRunning(Path.Combine(root,"WuwaTappoHelper.exe"),new[]{first,second},Platform.ProcessPath),"another installation blocked replacement");
+            bool blocked=false;
+            try {UpdateInstaller.ProcessesRunning(helper,new[]{first},pid=>null);}
+            catch(InvalidOperationException error) {blocked=error.Message=="无法核实助手进程归属，已停止更新。";}
+            Check(blocked,"unreadable live helper bypassed ownership check");
+            using(var unknown=new Process())
+                Check(!Platform.ConfirmedExited(unknown),"unavailable process state was accepted as proof of exit");
             Tests.Stage("InstallerChecks.Apply");
             var runner=Path.Combine(stage,"updater.exe");
             var reopened=children.ExpectRestart(helper,install);
@@ -143,6 +151,9 @@ namespace Tappo {
                 "restarted fixture PID "+reopened.Pid+" failed before completion (exit 0x"+unchecked((uint)reopened.ExitCode).ToString("X8")+")");
             Check(!secondary.Exists("update-restarted.json"),"updater reopened a separate instance window");
             Check(first.HasExited&&first.ExitCode==0&&second.HasExited&&second.ExitCode==0&&primary.Exists("update-stopped.json")&&secondary.Exists("update-stopped.json"),"participants did not stop cleanly before replacement");
+            Check(!UpdateInstaller.ProcessesRunning(helper,new[]{first},pid=>null),"helper exiting after enumeration blocked replacement");
+            using(var live=Process.GetCurrentProcess())
+                Check(UpdateInstaller.ProcessesRunning(helper,new[]{first,live},pid=>pid==live.Id?helper:null),"exited helper hid a remaining participant");
             Check(updater.WaitForExit(5000)&&updater.ExitCode==0&&File.Exists(Path.Combine(stage,"completed"))&&
                 File.ReadAllText(Path.Combine(install,"README.md"))=="new README.md","cross-process installation incomplete");
             Check(primary.Exists("pending.json")&&secondary.Exists("pending.json"),"cross-process update lost pending journals");

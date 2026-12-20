@@ -189,9 +189,17 @@ namespace Tappo {
         }
         static bool ProcessesRunning(string root) {
             var exe=Path.Combine(root,Files[0]);
-            foreach(var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))using(process) {
-                var path=Platform.ProcessPath(process.Id);
-                if(path==null)throw new InvalidOperationException("无法核实助手进程归属，已停止更新。");
+            var processes=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe));
+            try {return ProcessesRunning(exe,processes,Platform.ProcessPath);}
+            finally {foreach(var process in processes)process.Dispose();}
+        }
+        internal static bool ProcessesRunning(string exe,Process[] processes,Func<int,string> readPath) {
+            foreach(var process in processes) {
+                var path=readPath(process.Id);
+                if(path==null) {
+                    if(Platform.ConfirmedExited(process))continue;
+                    throw new InvalidOperationException("无法核实助手进程归属，已停止更新。");
+                }
                 if(string.Equals(path,exe,StringComparison.OrdinalIgnoreCase))return true;
             }
             return false;
