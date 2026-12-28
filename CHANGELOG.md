@@ -2,46 +2,30 @@
 
 ## [0.3.7] - 2026-12-28
 
-### 启动与窗口
+### 更新内容
 
-- 在「全局设置 → 运行偏好」开启「静默启动」后，手动启动或开机自启时，助手会直接进入托盘，各桌宠仍按原设置自动运行。双击托盘图标或再次打开助手即可显示面板。静默启动默认关闭，重启更新后仍会显示面板。
-- 完整面板和迷你模式分别记住所在显示器、窗口位置和宽度。完整面板还会记住高度和最大化状态。显示器暂时不可用时，窗口会移到主屏，原布局仍会保留。
-- 点击「运行偏好」右侧的「重置窗口大小与位置」，可同时重置两种模式的布局，并将当前窗口居中。其他设置不变。
-
-### 异常通知
-
-- 领取、补数或合成需要人工核对，或需要切回原账号时，助手会通过 Windows 通知提醒。自动运行失败、后台意外退出、连接需要处理或等待登录满 3 分钟时也会提醒。正常核对和自动重试期间不会打扰你。
-- 点击通知即可打开对应桌宠的运行总览，核对或确认仍由你操作。两个桌宠同时出现异常时会合并提醒。正在查看对应总览时不会重复弹出通知。异常通知默认开启，可在「全局设置 → 运行偏好」中关闭。
-
-### 软件更新
-
-- 恢复自动检查更新。助手启动时和运行期间每 6 小时随公告检查一次。发现新正式版时，「全局设置」会显示小圆点，迷你模式和托盘菜单也会提供更新入口。新版提示不会弹窗、发送系统通知或自动下载。
-- 修复更新时其他助手进程恰好退出，可能导致更新中断的问题。
+- 在「全局设置 → 运行偏好」开启「静默启动」，助手启动后直接进入托盘，不影响桌宠自动运行。
+- 完整面板和迷你模式分别记住窗口大小与位置，可在「运行偏好」中一键重置。
+- 需要人工核对或后台意外退出时，点击通知即可打开对应桌宠的总览。「异常通知」默认开启。
+- 恢复自动检查更新。发现新版时「全局设置」会显示小圆点，不弹窗、不自动下载。
+- 修复其他助手进程退出时可能导致更新中断的问题。
 
 <!-- en
-### Startup and window layout
+### What’s new
 
-- Enable “Start in tray” under Settings → Behavior to keep the panel hidden when you launch the helper manually or sign in to Windows. Each pet keeps its auto-run settings. Double-click the tray icon or launch the helper again to show the panel. This option is off by default. The panel still opens after an update.
-- The full panel and Mini now remember their monitor, position and width separately. The full panel also remembers its height and whether it was maximized. If a monitor is unavailable, the window opens on the primary display and keeps the saved layout for later.
-- Select “Reset window size and position” next to Behavior to reset both layouts and center the current window. Other settings stay unchanged.
-
-### Issue notifications
-
-- Windows now alerts you when a claim, refill or synthesis operation needs manual review or you need to switch back to the original account. Alerts also cover auto-run failures, unexpected worker exits, connection issues that need attention and sign-in waits of three minutes or more. Routine checks and automatic retries stay quiet.
-- Click a notification to open the affected pet’s Overview. You still decide when to recheck or confirm. Issues affecting both pets at once are grouped into one notification. Alerts stay quiet while you’re viewing the relevant Overview. “Issue notifications” is on by default and can be turned off under Settings → Behavior.
-
-### Software updates
-
-- Automatic update checks are back. The helper checks for new stable releases alongside announcements at startup and every six hours. Look for a dot on Settings or use the update shortcut in Mini or the tray menu. There are no pop-ups, system notifications or automatic downloads.
-- Fixed an issue that could interrupt an update if another helper process exited during the check.
+- Enable “Start in tray” under Settings → Behavior to hide the panel at startup. Each pet keeps its auto-run settings.
+- The full panel and Mini remember their sizes and positions separately. Reset both under Behavior.
+- Click a notification to open the pet’s Overview when a check needs your attention or a worker exits unexpectedly. “Issue notifications” is on by default.
+- Automatic update checks are back. A dot on Settings signals a new version, with no pop-ups or automatic downloads.
+- Fixed an issue that could interrupt updates when another helper process exited.
 -->
 
 <!-- release-only -->
-### 升级说明
+### 如何升级
 
-v0.3.6 用户请在「全局设置」中点击「检查更新」，选择「下载新版」，校验完成后点击「重启更新」。升级到 v0.3.7 后，助手会自动提示后续新版本。
+v0.3.6 用户可在「全局设置」依次点击「检查更新」「下载新版」「重启更新」。
 
-手动升级时，先退出助手及其后台，将 Windows x64 压缩包解压到原目录并覆盖同名文件。保留 `config.local.json` 和整个 `runtime/` 目录，以保留配置、领取记录和待核对的操作。
+手动升级请先退出助手及后台，将压缩包解压到原目录并覆盖同名文件，保留 `config.local.json` 和整个 `runtime/` 目录。
 <!-- /release-only -->
 
 ## [0.3.6] - 2026-12-19
