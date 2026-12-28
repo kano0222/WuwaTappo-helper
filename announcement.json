@@ -2,10 +2,10 @@
   {
     "id": "helper.latest",
     "maxVersion": "0.0.0",
-    "latestVersion": "0.3.6",
+    "latestVersion": "0.3.7",
     "en": {
       "title": "Wuwa Tappo Helper",
-      "body": "v0.3.6"
+      "body": "v0.3.7"
     }
   }
 ]
