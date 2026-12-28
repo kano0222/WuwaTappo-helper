@@ -13,6 +13,7 @@ namespace Tappo {
 
     internal sealed class Announcement {
         public string id,minVersion,maxVersion;
+        public string latestVersion {get;set;}
         public AnnouncementText zh,en;
         internal AnnouncementText Text(string language) {
             var preferred=language=="en"?en:zh;
@@ -20,17 +21,39 @@ namespace Tappo {
         }
     }
 
-    internal sealed class AnnouncementState {
-        public string[] read,notified;
+    internal class AnnouncementFeed {
         public Announcement[] active;
+        public string latestVersion;
+    }
+
+    internal sealed class AnnouncementState : AnnouncementFeed {
+        public string[] read,notified;
+        public string rejectedVersion;
+        public long rejectedUntil;
     }
 
     internal static class Announcements {
         internal const string StateFile="announcements.json";
         internal const string Url="https://raw.githubusercontent.com/kano0222/WuwaTappo-helper/main/announcement.json";
 
-        internal static Announcement[] Parse(string json,string current) {
-            return ForVersion(Json.Decode<Announcement[]>(json),current);
+        internal static string NewerRelease(string value,string current) {
+            if(value==null)return null;
+            try {
+                var version=Updates.ParseVersion(value);
+                return version.ToString(3)==value&&Updates.IsNewer(version,current)?value:null;
+            } catch(InvalidOperationException) {return null;}
+        }
+
+        internal static AnnouncementFeed Parse(string json,string current) {
+            var items=Json.Decode<Announcement[]>(json);
+            if(items==null)throw new InvalidOperationException();
+            // Older clients filter the metadata row by maxVersion before displaying notices.
+            var metadata=Array.FindAll(items,item=>item!=null&&item.id=="helper.latest");
+            var notices=Array.FindAll(items,item=>item==null||item.id!="helper.latest");
+            return new AnnouncementFeed {
+                active=ForVersion(notices,current.Split('-')[0]),
+                latestVersion=metadata.Length==1?NewerRelease(metadata[0].latestVersion,current):null
+            };
         }
 
         internal static Announcement[] ForVersion(Announcement[] items,string current) {
@@ -50,11 +73,11 @@ namespace Tappo {
             return active.ToArray();
         }
 
-        internal static async Task<Announcement[]> Check(CancellationToken cancellation) {
-            return await Check(new HttpClientHandler(),Updates.CurrentVersion,cancellation).ConfigureAwait(false);
+        internal static async Task<AnnouncementFeed> Check(CancellationToken cancellation) {
+            return await Check(new HttpClientHandler(),Updates.DisplayVersion,cancellation).ConfigureAwait(false);
         }
 
-        internal static async Task<Announcement[]> Check(HttpMessageHandler handler,string current,CancellationToken cancellation) {
+        internal static async Task<AnnouncementFeed> Check(HttpMessageHandler handler,string current,CancellationToken cancellation) {
             var json=await RemoteFeed.Get(handler,Url,current,"application/json",cancellation).ConfigureAwait(false);
             return Parse(json,current);
         }

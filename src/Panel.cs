@@ -172,6 +172,7 @@ namespace Tappo {
             internal string runAction="start";
             internal bool autoRun;
             internal bool autoRunAttempted;
+            internal readonly AlertTracker alerts=new AlertTracker();
             internal bool busy;
         }
         InstanceView active;
@@ -211,7 +212,8 @@ namespace Tappo {
         public readonly Window Window;
         readonly Size fullMinimum;
         Size fullSize;
-        double miniWidth=480;
+        const double DefaultMiniWidth=480;
+        double miniWidth=DefaultMiniWidth;
         bool mini;
         readonly bool verifyIdentity;
         public bool Busy {get{return active.busy;}} public bool AllowExit;
@@ -243,7 +245,9 @@ namespace Tappo {
         AppearanceSettings appearance;
         internal Task InitialBackground {get;private set;}
         int backgroundRequest;
+        readonly bool preview;
         public Panel(RuntimeStore initialStore,bool preview=false,bool managed=false) {
+            this.preview=preview;
             this.managed=managed;
             UseRewardResources=!preview;
             ReadActivityInBackground=!preview;
@@ -264,12 +268,15 @@ namespace Tappo {
             InitialBackground=RestoreBackground();
             fullMinimum=new Size(Window.MinWidth,Window.MinHeight);
             fullSize=new Size(Window.Width,Window.Height);
+            BindWindowLayout();
             E<Border>("RootSurface").SizeChanged+=(s,e)=>LayoutNavigation(e.NewSize.Width);
             E<Image>("LilyCluster").Source=ReadDecoration("lily-spray.png");
             var flower=ReadDecoration("lily-front.png");
             E<Image>("LilySingle").Source=flower;
             E<Image>("LilyCardButterfly").Source=ReadDecoration("lily-glow.png");
             UpdateTitleIcon(VisualTreeHelper.GetDpi(Window));
+            BindSilentStartup();
+            BindAlerts();
             BindCloseBehavior();
             BindPages();
             BindAnnouncements();
@@ -279,7 +286,8 @@ namespace Tappo {
             };
             Window.DpiChanged+=(s,e)=>{
                 UpdateTitleIcon(e.NewDpi);
-                Window.Dispatcher.BeginInvoke(new Action(FitCurrentMonitor));
+                if(movingWindow)Window.Dispatcher.BeginInvoke(new Action(FitCurrentMonitor));
+                else ScheduleScreenFit();
             };
              if(!preview) {
                 var startup=new LogonStartup(System.Reflection.Assembly.GetExecutingAssembly().Location,managed?install:store);
@@ -359,6 +367,7 @@ namespace Tappo {
                 notesButton.Click+=(s,e)=>ShowReleaseNotes(manual:true);
             }
             UpdateCaption("检查更新");
+            ApplyUpdateHint();
             E<Button>("UpdateButton").Click+=async(s,e)=>await UpdateAction();
             E<Button>("ProjectHomeButton").Click+=(s,e)=>OpenProjectLink(Updates.ProjectUrl);
             E<Button>("ReleasesButton").Click+=(s,e)=>OpenProjectLink(Updates.ReleasesUrl);
@@ -370,20 +379,16 @@ namespace Tappo {
                     if(e.ClickCount==2) Window.WindowState=Window.WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;
                     else if(e.LeftButton==MouseButtonState.Pressed) Window.DragMove();
                 };
-            Window.Closing+=(s,e)=>{if(!AllowExit){e.Cancel=true;Window.Dispatcher.BeginInvoke(new Action(async()=>await RequestClose()));}};
+            Window.Closing+=(s,e)=>{SaveWindowLayout();if(!AllowExit){e.Cancel=true;Window.Dispatcher.BeginInvoke(new Action(async()=>await RequestClose()));}};
             Window.Closed+=(s,e)=>Life("closed");
             Window.ContentRendered+=async(s,e)=>{
                 if(disposed)return;
                 Life("visible");
-                var warmRewards=PreloadRewardMetadata();
-                var startupAnnouncements=CheckAnnouncements();
                 if(!preview) {
                     FitCurrentMonitor();
                     if(AutoShowReleaseNotes)ShowReleaseNotes();
-                    if(managed) {await DiscoverManagedOnOpen();if(!disposed)await AutoRunInstances();}
-                    else await AutoRunOnOpen();
                 }
-                await Task.WhenAll(startupAnnouncements,warmRewards);
+                await StartBackgroundTasks();
             };
             if(managed) {
                 var entries=Instances.Managed(install);
@@ -750,7 +755,7 @@ namespace Tappo {
                     startup.MigrateLegacy(new[]{new LogonStartup(Platform.Executable,target)},allowEnable:false);
                 } catch(Exception error) {SetNotice("实例已移除，但旧开机启动项未能清理："+error.Message);}
             } catch(Exception error) {if(!noticeActionFailure||notice!=error.Message)SetNotice(error.Message);}
-            finally {choosingInstance=false;Refresh();}
+            finally {choosingInstance=false;Refresh();TryOpenAlert();}
         }
         string PickProgram(Window owner=null) {
             var dialog=new Microsoft.Win32.OpenFileDialog {Title=UiText.Get("选择已安装的 WuwaTappo.exe"),
@@ -776,7 +781,7 @@ namespace Tappo {
                 var form=MakeAdditionDialog(entries[0],discovered,result=>added=result);
                 if(form.Show()==ConfirmationChoice.Primary)ActivateAddedInstance(added);
             } catch(Exception error) {SetNotice(error.Message);Refresh();}
-            finally {choosingInstance=false;}
+            finally {choosingInstance=false;TryOpenAlert();}
         }
         internal ConfirmationDialog MakeAdditionDialog(Instances.ManagedEntry existing,string discovered,Action<RuntimeStore> added) {
             var defaultName=Instances.NextDefaultName(existing);
@@ -820,7 +825,7 @@ namespace Tappo {
                 PaintInstances();
                 RefreshTray();
             } catch(Exception error) {SetNotice(error.Message);}
-            finally {choosingInstance=false;}
+            finally {choosingInstance=false;TryOpenAlert();}
         }
         async Task AutoRunInstances() {
             startingInstances=true;
@@ -855,6 +860,7 @@ namespace Tappo {
             catch(Exception) {return false;}
         }
         void ToggleView() {
+            SaveWindowLayout();
             try {(managed?install:store).Write(ViewModeFile,!mini);}
             catch(Exception) {SetNotice("未能保存窗口模式，请重试。");Refresh();return;}
 
@@ -869,10 +875,13 @@ namespace Tappo {
                 center=new Point((bounds.left+(double)bounds.right)/2,(bounds.top+(double)bounds.bottom)/2);
             }
             if(mini)miniWidth=Window.Width;else fullSize=new Size(Window.Width,Window.Height);
-            Window.WindowState=WindowState.Normal;
-            ApplyView(!mini);
-            Refresh();
-            if(screen!=null)FitViewOnScreen(screen.WorkingArea,center);
+            applyingLayout=true;
+            try {
+                Window.WindowState=WindowState.Normal;
+                ApplyView(!mini);
+                Refresh();
+                if(screen!=null&&!RestoreWindowLayout())FitViewOnScreen(screen.WorkingArea,center);
+            } finally {applyingLayout=false;}
             if(restoreFocus)E<Button>(mini?"MiniViewModeButton":"ViewModeButton").Focus();
         }
         void ApplyView(bool compact) {
@@ -936,7 +945,7 @@ namespace Tappo {
             if(disposed||handle==IntPtr.Zero||!Window.IsVisible||Window.WindowState!=WindowState.Normal)return;
             FitViewOnScreen(Forms.Screen.FromHandle(handle).WorkingArea);
         }
-        void FitViewOnScreen(System.Drawing.Rectangle area,Point? center=null) {
+        void FitViewOnScreen(System.Drawing.Rectangle area,Point? center=null,WindowPlacement saved=null) {
             var handle=new WindowInteropHelper(Window).Handle;
             var dpi=VisualTreeHelper.GetDpi(Window);
             var width=area.Width/dpi.DpiScaleX;
@@ -944,8 +953,8 @@ namespace Tappo {
             Window.MinWidth=Math.Min(mini?MiniMinimumWidth:fullMinimum.Width,width);
             Window.MinHeight=mini?0:Math.Min(fullMinimum.Height,height);
             if(mini)Window.MaxHeight=Math.Max(Window.MinHeight,height);
-            else if(Window.Height>height)Window.Height=height;
-            if(Window.Width>width)Window.Width=width;
+            else if(saved!=null||Window.Height>height)Window.Height=Math.Min(saved==null?Window.Height:saved.height.Value,height);
+            if(saved!=null||Window.Width>width)Window.Width=Math.Min(saved==null?Window.Width:saved.width,width);
             Window.UpdateLayout();
             NativeRect bounds;
             if(!GetWindowRect(handle,out bounds))return;
@@ -953,8 +962,13 @@ namespace Tappo {
             var pixelHeight=bounds.bottom-bounds.top;
             var left=center.HasValue?CenterCoordinate(center.Value.X,pixelWidth):bounds.left;
             var top=center.HasValue?CenterCoordinate(center.Value.Y,pixelHeight):bounds.top;
-            left=Math.Max(area.Left,Math.Min(left,area.Right-pixelWidth));
-            top=Math.Max(area.Top,Math.Min(top,area.Bottom-pixelHeight));
+            if(saved!=null&&!center.HasValue) {
+                var origin=saved.Origin(area,dpi);
+                left=(int)origin.X;
+                top=(int)origin.Y;
+            }
+            left=ClampCoordinate(left,area.Left,area.Right,pixelWidth);
+            top=ClampCoordinate(top,area.Top,area.Bottom,pixelHeight);
             if(left!=bounds.left||top!=bounds.top)
                 SetWindowPos(handle,IntPtr.Zero,left,top,0,0,0x0001|0x0004|0x0010); // NOSIZE, NOZORDER, NOACTIVATE
         }
@@ -1042,7 +1056,10 @@ namespace Tappo {
                 handled=true;
                 return IntPtr.Zero;
             }
-            const int wmExitSizeMove=0x0232;
+            const int wmEnterSizeMove=0x0231,wmExitSizeMove=0x0232,wmDisplayChange=0x007e,wmSettingChange=0x001a,spiSetWorkArea=0x002f;
+            if(message==wmEnterSizeMove)movingWindow=true;
+            if(message==wmExitSizeMove) {movingWindow=false;RememberWindowBounds(hwnd);}
+            if(message==wmDisplayChange||message==wmSettingChange&&wParam.ToInt64()==spiSetWorkArea)ScheduleScreenFit();
             if(message==wmExitSizeMove&&mini) {
                 // WPF switches SizeToContent to Manual during native resizing, including side drags.
                 Window.Dispatcher.BeginInvoke(new Action(()=>{
@@ -1113,6 +1130,8 @@ namespace Tappo {
                 foreach(ListBoxItem item in navigation.Items)
                     E<FrameworkElement>((string)item.Tag).Visibility=item.IsSelected?Visibility.Visible:Visibility.Collapsed;
                 UpdateInstanceTabsVisibility();
+                if((string)navigation.SelectedValue=="GlobalSettingsPage"&&!HasUnreadAnnouncements&&latestVersion!=null)
+                    E<ScrollViewer>("GlobalSettingsScroll").ScrollToBottom();
                 if((string)navigation.SelectedValue=="SettingsPage")Refresh();
                 if((string)navigation.SelectedValue=="ActivityPage"||(string)navigation.SelectedValue=="Overview")
                     ShowActivity(lastDisplayedStatus,active.activityIdentity);
@@ -1718,7 +1737,10 @@ namespace Tappo {
             else Window.Height=Math.Max(Window.MinHeight,Math.Min(Window.Height,height-40));
         }
         public void Show() {
-            Window.ShowInTaskbar=true;Window.Show();Window.WindowState=WindowState.Normal;Window.Activate();
+            var restore=!Window.IsVisible||Window.WindowState==WindowState.Minimized;
+            Window.ShowInTaskbar=true;Window.Show();
+            if(restore)RestoreOnShow();
+            Window.Activate();
             if(releaseNotesDialog!=null) {
                 if(!releaseNotesDialog.Window.IsVisible)releaseNotesDialog.Window.Show();
                 releaseNotesDialog.Window.Activate();
@@ -1726,8 +1748,48 @@ namespace Tappo {
             Life("restored");
         }
         void HideToTray() {
+            SaveWindowLayout();
             if(releaseNotesDialog!=null)releaseNotesDialog.Window.Hide();
             Window.Hide();Window.ShowInTaskbar=false;Life("hidden-to-tray");
+        }
+        internal bool SilentStartup {get;private set;}
+        void BindSilentStartup() {
+            const string file="silent-startup.json";
+            try {SilentStartup=install.Read<bool>(file);}catch(Exception) {SilentStartup=false;}
+            var toggle=E<CheckBox>("SilentStartupCheckBox");
+            toggle.IsChecked=SilentStartup;
+            toggle.Click+=(s,e)=>{
+                var enabled=toggle.IsChecked==true;
+                try {
+                    install.Write(file,enabled);
+                    SilentStartup=enabled;
+                } catch(Exception) {
+                    toggle.IsChecked=SilentStartup;
+                    SetNotice("设置未能保存，请重试。");
+                }
+            };
+        }
+        internal void Run(Application app,bool afterUpdate) {
+            // Update confirmation requires a loaded window.
+            if(!SilentStartup||afterUpdate) {app.Run(Window);return;}
+            app.MainWindow=Window;
+            app.Startup+=async(s,e)=>{
+                Life("started-in-tray");
+                await StartBackgroundTasks();
+            };
+            app.Run();
+        }
+        bool backgroundStarted;
+        internal async Task StartBackgroundTasks() {
+            if(disposed||backgroundStarted)return;
+            backgroundStarted=true;
+            var warmRewards=PreloadRewardMetadata();
+            var startupAnnouncements=CheckAnnouncements();
+            if(!preview) {
+                if(managed) {await DiscoverManagedOnOpen();if(!disposed)await AutoRunInstances();}
+                else await AutoRunOnOpen();
+            }
+            await Task.WhenAll(startupAnnouncements,warmRewards);
         }
         void BindCloseBehavior() {
             const string file="exit-on-close.json";
@@ -1762,7 +1824,7 @@ namespace Tappo {
                     return;
                 }
                 if(showEvent!=null&&showEvent.WaitOne(0)) Show();
-                Refresh();await CheckAnnouncements();
+                RefreshWithAlerts();await CheckAnnouncements();
             };timer.Start();
         }
         internal void SetStartup(bool enabled) {
@@ -1809,7 +1871,7 @@ namespace Tappo {
                 if(runAction=="start"&&(managed?Instances.SavedPath(store.Root):Platform.Discover(store))==null) {
                     SetNotice("请先选择桌宠程序，再点击“启动后台”。");Refresh();return;
                 }
-                await UserAction(runAction);
+                await UserActionFor(view,runAction,false,automatic:true);
             } catch(Exception error) {SetNotice(view,error.Message);Refresh();}
         }
         internal void ShowReleaseNotes(string version=null,ReleaseNote[] entries=null,bool manual=false) {
@@ -1862,6 +1924,18 @@ namespace Tappo {
             if(TrayStartup!=null) {TrayStartup.Checked=startupEnabled;TrayStartup.Enabled=error==null;}
         }
         string updateCaption,updateCheckResult;
+        bool showingUpdateHint;
+        void ApplyUpdateHint() {
+            if(update!=null&&update.available) {
+                if(latestVersion==null||Updates.ParseVersion(latestVersion)<=Updates.ParseVersion(update.version))return;
+                update=null;
+            }
+            if(latestVersion==null&&!showingUpdateHint)return;
+            showingUpdateHint=latestVersion!=null;
+            E<Button>("UpdateButton").Tag=latestVersion==null?null:"update";
+            ShowUpdateCheckResult(latestVersion==null?null:"发现新版 v"+latestVersion);
+            UpdateCaption(latestVersion==null?"检查更新":"下载新版");
+        }
         void ShowUpdateCheckResult(string result) {
             updateCheckResult=result;
             Text("UpdateCheckResult",result);
@@ -1904,6 +1978,12 @@ namespace Tappo {
                 finally {launchingUpdate=false;if(!disposed&&updaterProcess==null)button.IsEnabled=true;}
                 return;
             }
+            if(showingUpdateHint) {
+                // The feed is only a hint. Confirm the exact version through Releases before downloading.
+                var expected=latestVersion;
+                await CheckForUpdates();
+                if(disposed||update==null||!update.available||update.version!=expected)return;
+            }
             if(update!=null&&update.available) {
                 downloadingUpdate=true;button.IsEnabled=false;UpdateCaption("下载中…");
                 try {
@@ -1920,12 +2000,14 @@ namespace Tappo {
         }
         internal async Task CheckForUpdates() {
             if(checkingUpdates||downloadingUpdate||launchingUpdate||updateStage!=null||disposed)return;
-            checkingUpdates=true;
+            checkingUpdates=true;showingUpdateHint=false;
             var button=E<Button>("UpdateButton");button.IsEnabled=false;ShowUpdateCheckResult(null);UpdateCaption("检查中…");
             try {
                 var result=await UpdateCheck(remoteCancellation.Token);
                 if(disposed)return;
                 update=result;button.Tag=result.available?"update":null;
+                RecordReleaseCheck(result);
+                RefreshAnnouncementIndicators();
                 ShowUpdateCheckResult(result.available?"发现新版 v"+result.version:"已是最新");
                 UpdateCaption(result.available?"下载新版":"检查更新");
             } catch(Exception error) {
@@ -1963,7 +2045,7 @@ namespace Tappo {
                 }
                 if(changed)feedbackExports.Remove(store.Root);
                 if(managed)Activate(store);else SetPath(path);
-                if(previous==null||Instances.Key(previous)!=Instances.Key(path))startupError=null;
+                if(changed) {startupError=null;active.alerts.startFailed=false;}
                 if(force&&(previous==null||Instances.Key(previous)!=Instances.Key(path))) {
                     try {store.Log("program-selected");}
                     catch {SetNotice("程序位置已保存，但活动记录写入失败。");}
@@ -2068,7 +2150,7 @@ namespace Tappo {
             }
             commandDepth++;
             try {await ActCore(target,action,pendingHash,useSavedPath);}
-            finally {commandDepth--;if(!disposed)RefreshTray();}
+            finally {commandDepth--;if(!disposed)RefreshTray();TryOpenAlert();}
         }
         internal Action<ProcessStartInfo> LaunchWorker=info=>{
             using(var process=Process.Start(info))
@@ -2087,9 +2169,10 @@ namespace Tappo {
                 } else {
                     commandDepth++;
                     try {if(!await ChoosePath(false))return;}
-                    finally {commandDepth--;}
+                    finally {commandDepth--;TryOpenAlert();}
                 }
                 target.startupError=null;
+                target.alerts.startFailed=false;
             }
             var readTarget=StatusReader(target);
             var session=target.diagnostics;
@@ -2145,7 +2228,10 @@ namespace Tappo {
                         return;
                     }
                     if((action=="start"||action=="pause"&&status.manuallyPaused||action=="resume"&&!status.paused&&!status.retrying)&&
-                        WorkerOwnership.MayBeRunning(targetStore,status,InspectIdentity))return;
+                        WorkerOwnership.MayBeRunning(targetStore,status,InspectIdentity)) {
+                        if(action=="start")target.alerts.liveSession=AlertTracker.Session(status);
+                        return;
+                    }
                     if((action=="stop"||action=="stop-background"||action=="disconnect")&&!status.running) {
                         if(!WorkerOwnership.Exited(WorkerOwnership.Inspect(targetStore,status,InspectIdentity))) continue;
                         if(action=="disconnect"&&!status.automationDisconnected) throw new InvalidOperationException("自动化停止尚未确认。");
@@ -2172,10 +2258,11 @@ namespace Tappo {
             }
         }
         Task UserAction(string action) {return UserActionFor(active,action,false);}
-        async Task UserActionFor(InstanceView target,string action,bool useSavedPath) {
+        async Task UserActionFor(InstanceView target,string action,bool useSavedPath,bool automatic=false) {
             try {await Act(target,action,null,useSavedPath);}
             catch(Exception error) {
                 SetActionFailure(target,action,error);
+                if(automatic&&!(error is TimeoutException))target.alerts.startFailed=true;
                 try {target.store.Log("panel-action-failed",new {action=action,errorType=error.GetType().Name,message=error.Message});} catch { }
                 if(!disposed)Refresh();
             }
@@ -2221,10 +2308,12 @@ namespace Tappo {
                 SetNotice("退出未完成："+error.Message,operationFailure:true);Refresh();Show();
             } finally {exiting=false;}
         }
-        public void Refresh() {
+        public void Refresh() {Refresh(false);}
+        internal void RefreshWithAlerts() {Refresh(true);}
+        void Refresh(bool checkAlerts) {
             InstanceRuntime current=null;
             try {RefreshPanel(out current);}
-            finally {RefreshTray(current);}
+            finally {RefreshTray(current,checkAlerts);}
         }
         void RefreshPanel(out InstanceRuntime current) {
             current=null;
@@ -2264,8 +2353,8 @@ namespace Tappo {
                     }
                 }
                 var pending=runtime.pending;
-                var canConfirm=pending&&(!alive||!stale&&!s.pauseSavePending&&s.paused&&s.fault!=null&&!s.recovering);
-                var journal=canConfirm?ReadPendingGuidance():null;
+                var canConfirm=runtime.NeedsReview;
+                var journal=canConfirm?runtime.Review:null;
                 var blockedReview=journal!=null&&journal.ReviewBlocked(s,alive);
                 if(blockedReview)canConfirm=false;
                 // Fold only known journal notices into the guidance. Preserve independent failures.
@@ -2415,8 +2504,9 @@ namespace Tappo {
                 Visibility.Visible:Visibility.Collapsed;
         }
         const string PendingReadError="暂时无法读取待确认记录，请稍后重试。如仍无法读取，请导出日志。";
-        Journal ReadPendingGuidance() {
-            try {return store.Read<Journal>("pending.json");}
+        Journal ReadPendingGuidance() {return ReadPendingGuidance(store);}
+        static Journal ReadPendingGuidance(RuntimeStore target) {
+            try {return target.Read<Journal>("pending.json");}
             catch(IOException) {} catch(UnauthorizedAccessException) {} catch(ArgumentException) {} catch(InvalidOperationException) {}
             catch(FormatException) {} catch(OverflowException) {} catch(InvalidCastException) {}
             return null;

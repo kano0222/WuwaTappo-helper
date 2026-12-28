@@ -1543,13 +1543,31 @@ namespace Tappo {
         static int PanelChild(string directory) {
             try {
                 var app=new Application {ShutdownMode=ShutdownMode.OnExplicitShutdown};var store=new RuntimeStore(directory);
+                using(WorkerOwnership.Acquire(store))
                 using(var panel=new Panel(store)) {
                     if(!panel.ClaimInstance()) return 2;
-                    panel.InitializeTray();panel.StartTimer();
+                    var owner=RuntimeIdentity.Create(store,"worker");
+                    panel.ReadStatus=()=>new Status {running=true,identity=owner,pid=owner.pid,at=DateTimeOffset.UtcNow.ToString("o"),
+                        connected=false,connectionFailure="incompatible"};
+                    panel.DispatchOverride=action=>Check(action=="disconnect","unexpected lifecycle command");
+                    panel.ForegroundOverride=()=>false;
+                    panel.BalloonSink=(title,body)=>File.AppendAllText(store.FilePath("alert-count.txt"),"1");
+                    panel.InitializeTray();panel.RefreshWithAlerts();panel.FinishBalloon(false);panel.StartTimer();
+                    Action checkRestored=()=>{
+                        panel.RefreshWithAlerts();panel.FinishBalloon(false);
+                        panel.RequestClose().GetAwaiter().GetResult();
+                        panel.RefreshWithAlerts();panel.Show();panel.RefreshWithAlerts();
+                    };
                     EventHandler rendered=null;
                     rendered=async(s,e)=>{
                         panel.Window.ContentRendered-=rendered;
                         try {
+                            if(panel.SilentStartup) {
+                                Check(panel.Window.IsVisible&&panel.Window.ShowInTaskbar,"silent startup did not restore");
+                                checkRestored();
+                                await panel.Exit();
+                                return;
+                            }
                             // Closing queues the hide. Resume after Show returns, outside the visibility callback.
                             var restored=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                             bool hidden=false;
@@ -1561,13 +1579,14 @@ namespace Tappo {
                             await Task.WhenAny(restored.Task,Task.Delay(8000));
                             Check(hidden,"close did not hide the panel");
                             Check(restored.Task.IsCompleted&&panel.Window.IsVisible,"duplicate did not restore");
+                            checkRestored();
                             await panel.Exit();
                         } catch(Exception error) {
                             File.WriteAllText(store.FilePath("test-error.txt"),error.ToString());Environment.Exit(1);
                         }
                     };
                     panel.Window.ContentRendered+=rendered;
-                    app.Run(panel.Window);
+                    panel.Run(app,afterUpdate:false);
                 }
                 return 0;
             }catch(Exception error){Console.Error.WriteLine(error);return 1;}
@@ -1580,20 +1599,24 @@ namespace Tappo {
                 var executable=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"WuwaTappoHelper.exe");
                 var copy=Path.Combine(store.Root,"WuwaTappoHelper.exe");
                 File.Copy(executable,copy);
-                for(int round=0;round<2;round++) {
+                for(int round=0;round<3;round++) {
+                    var silent=round==2;
+                    if(silent)store.Write("silent-startup.json",true);
                     var first=children.Start(new ProcessStartInfo(typeof(Tests).Assembly.Location,"--panel-child \""+store.Root+"\"")
                         {UseShellExecute=false,CreateNoWindow=true});
                     var wait=Stopwatch.StartNew();var log=store.FilePath("panel-lifecycle.log");
-                    var hidden=" pid="+first.Id+" hidden-to-tray";
+                    var hidden=" pid="+first.Id+(silent?" started-in-tray":" hidden-to-tray");
                     while(!File.Exists(log)||!RuntimeStore.ReadText(log).Contains(hidden)) {
                         if(first.HasExited||wait.ElapsedMilliseconds>=12000)throw new Exception("panel did not hide to tray: PID "+first.Id);
                         Thread.Sleep(50);
                     }
+                    if(silent)Check(!RuntimeStore.ReadText(log).Contains(" pid="+first.Id+" visible"),"silent startup showed the window");
                     var duplicateInfo=new ProcessStartInfo(copy) {UseShellExecute=false,CreateNoWindow=true};
                     duplicateInfo.EnvironmentVariables["PATH"]=Environment.GetFolderPath(Environment.SpecialFolder.System);
                     var duplicate=children.Start(duplicateInfo);
                     Check(duplicate.WaitForExit(8000)&&duplicate.ExitCode==0,"duplicate launch without runtimes failed");
                     Check(first.WaitForExit(12000)&&first.ExitCode==0,"test panel lifecycle failed");
+                    Check(RuntimeStore.ReadText(store.FilePath("alert-count.txt"))=="1","unchanged issue notified again on reopen, round "+round);
                 }
                 Check(!RuntimeStore.Alive(999999),"nonexistent process alive");
                 passed=true;

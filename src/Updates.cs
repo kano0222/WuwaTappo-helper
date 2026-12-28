@@ -21,13 +21,17 @@ namespace Tappo {
                 throw new InvalidOperationException("版本信息格式异常");
             return version;
         }
+        internal static bool IsNewer(Version version,string current) {
+            var beta=Regex.IsMatch(current,@"^\d+\.\d+\.\d+-beta\.[1-9]\d*$");
+            var local=ParseVersion(beta?current.Split('-')[0]:current);
+            return version>local||(beta&&version==local);
+        }
         internal static UpdateInfo Parse(string json,string current) {
             return Parse(Json.Decode<ReleaseInfo>(json),current);
         }
         internal static UpdateInfo Parse(ReleaseInfo release,string current) {
             if(release==null||release.draft||release.prerelease)throw new InvalidOperationException("暂未找到正式版本");
-            var beta=Regex.IsMatch(current,@"^\d+\.\d+\.\d+-beta\.[1-9]\d*$");
-            var version=ParseVersion(release.tag_name);var local=ParseVersion(beta?current.Split('-')[0]:current);
+            var version=ParseVersion(release.tag_name);
             var expected="https://github.com/kano0222/WuwaTappo-helper/releases/tag/"+release.tag_name;
             if(release.html_url!=expected)throw new InvalidOperationException("发布地址不匹配");
             ReleaseAsset asset=null;
@@ -35,7 +39,7 @@ namespace Tappo {
                 if(asset!=null)throw new InvalidOperationException("发布包含重复更新包");
                 UpdateInstaller.ValidateAsset(item,release.tag_name);asset=item;
             }
-            return new UpdateInfo {version=version.ToString(3),url=expected,available=version>local||(beta&&version==local),asset=asset};
+            return new UpdateInfo {version=version.ToString(3),url=expected,available=IsNewer(version,current),asset=asset};
         }
     }
 }

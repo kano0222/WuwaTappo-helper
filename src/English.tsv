@@ -27,6 +27,25 @@
 导出日志	Export logs
 展开或收起功能导航	Toggle navigation
 开机自启	Start with Windows
+静默启动	Start in tray
+重置窗口大小与位置	Reset window size and position
+同时重置完整面板和迷你模式的窗口大小与位置。	Reset the window size and position for both the full panel and Mini.
+窗口布局未能保存，请检查目录写入权限。	Could not save the window layout. Check folder permissions.
+异常通知	Issue notifications
+后台运行异常或需要手动处理时，通过系统通知提醒。	Show a system notification when the worker fails or needs your attention.
+宝箱领取结果未能确认，请打开助手核对。	Open the helper to verify the chest reward.
+次数补充结果未能确认，请打开助手核对。	Open the helper to verify the click refill.
+自动升阶合成已暂停，请核对合成结果。	Auto upgrade synthesis paused. Please verify the result.
+请切回原账号，继续核对未完成的操作。	Switch back to the original account to verify the pending action.
+请在桌宠中登录，登录后将自动继续。	Sign in to the pet app to continue automatically.
+无法连接桌宠，请检查程序路径和连接权限。	Cannot connect. Check the pet app path and permissions.
+当前桌宠版本暂不兼容，请检查助手更新。	Unsupported pet version. Check for helper updates.
+助手后台已意外停止，请打开助手查看。	The worker stopped unexpectedly. Open the helper for details.
+自动运行失败，请打开助手查看原因。	Auto-run failed. Open the helper for details.
+后台已暂停，请打开助手查看原因。	The worker paused. Open the helper for details.
+有未确认的操作，请打开助手核对。	Open the helper to review a pending action.
+两个桌宠需要处理	Two pets need attention
+启动助手时直接收起到托盘，双击托盘图标可打开面板。	Start in the system tray. Double-click the tray icon to open the panel.
 打开项目主页	Open project homepage
 搜索日志	Search logs
 清除日志搜索	Clear log search

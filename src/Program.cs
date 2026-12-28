@@ -80,7 +80,7 @@ namespace Tappo {
                         restart=null;
                         if(lockedStage!=null)await UpdateInstaller.CleanupWhenReleased(lockedStage);
                     };
-                    app.Run(panel.Window);
+                    panel.Run(app,afterUpdate:restart!=null);
                 }
                 return 0;
             } catch(Exception error) {

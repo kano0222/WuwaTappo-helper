@@ -22,6 +22,15 @@ namespace Tappo {
                 }
             }
             internal bool alive,canStart,stale,unknown,pending,pathUnavailable,unconfigured;
+            internal bool NeedsReview {get{return pending&&(!alive||!stale&&!status.pauseSavePending&&status.paused&&status.fault!=null&&!status.recovering);}}
+            Journal review;
+            bool reviewRead;
+            internal Journal Review {
+                get {
+                    if(!reviewRead) {review=ReadPendingGuidance(target.store);reviewRead=true;}
+                    return review;
+                }
+            }
         }
 
         sealed class TrayInstance {
@@ -115,6 +124,7 @@ namespace Tappo {
             menu=new Forms.ContextMenuStrip();
             trayOpen=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("打开控制面板"),null,(s,e)=>Show());
             trayAnnouncements=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("查看公告"),null,(s,e)=>OpenAnnouncements());
+            TrayUpdate=(Forms.ToolStripMenuItem)menu.Items.Add("",null,(s,e)=>OpenAnnouncements(true));
             trayGlobalSeparator=new Forms.ToolStripSeparator();
             menu.Items.Add(trayGlobalSeparator);
             TrayStartup=(Forms.ToolStripMenuItem)menu.Items.Add(UiText.Get("开机自启"),null,(s,e)=>SetStartup(!startupEnabled));
@@ -124,7 +134,8 @@ namespace Tappo {
                 icon=new Icon(stream,Forms.SystemInformation.SmallIconSize);
             tray=new Forms.NotifyIcon {Icon=icon,ContextMenuStrip=menu,Text=UiText.Get("Wuwa Tappo 助手"),Visible=true};
             tray.DoubleClick+=(s,e)=>Show();
-            tray.BalloonTipClicked+=(s,e)=>OpenAnnouncements();
+            tray.BalloonTipClicked+=(s,e)=>FinishBalloon(true);
+            tray.BalloonTipClosed+=(s,e)=>FinishBalloon(false);
             UpdateTrayAppearance();
             Refresh();
         }
@@ -172,7 +183,7 @@ namespace Tappo {
             await UserActionFor(target,item.action,managed);
         }
 
-        void RefreshTray(InstanceRuntime current=null) {
+        void RefreshTray(InstanceRuntime current=null,bool checkAlerts=false) {
             if(disposed||tray==null&&!managed)return;
             Instances.ManagedEntry[] entries;
             try {entries=TrayEntries();}
@@ -195,6 +206,7 @@ namespace Tappo {
                     trayInstances.Add(item);
                 }
             }
+            var alerts=checkAlerts&&tray!=null&&!exiting&&!AllowExit?new List<InstanceRuntime>():null;
             int running=0;
             string label="后台：状态读取失败";
             for(int index=0;index<entries.Length;index++) {
@@ -211,6 +223,7 @@ namespace Tappo {
                 try {
                     var target=managed?GetView(entry.Open(install)):active;
                     var runtime=current!=null&&current.target==target?current:InspectInstance(target,StatusReader(target)());
+                    if(alerts!=null)alerts.Add(runtime);
                     dot=runtime.Dot;
                     label=target.busy?"处理中":runtime.phase;
                     if(!target.busy&&runtime.countsAsRunning) {
@@ -235,6 +248,7 @@ namespace Tappo {
             var summary=entries.Length==2?UiText.Format("{0}/{1} 运行中",running,entries.Length):UiText.Get(label);
             var caption=UiText.Get("Wuwa Tappo 助手")+" · "+summary;
             tray.Text=caption.Substring(0,Math.Min(63,caption.Length));
+            if(alerts!=null)CheckAlerts(alerts,entries);
         }
 
         internal static Icon CreateTrayIcon(Bitmap bitmap) {

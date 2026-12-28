@@ -44,6 +44,7 @@ namespace Tappo {
             var output=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"console-previews");Directory.CreateDirectory(output);
             try {
                 var store=new RuntimeStore(root);var now=RuntimeStore.Now;
+                checks+=WindowLayoutChecks.Run(Path.Combine(root,"window-layout"));
                 ManagedRegions(Path.Combine(root,"managed-regions"),output);
                 HarvestPagination(Path.Combine(root,"harvest-pagination"),output);
                 RecentActivityLimit(new RuntimeStore(Path.Combine(root,"recent-limit")));

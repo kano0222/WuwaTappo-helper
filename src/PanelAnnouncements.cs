@@ -17,12 +17,18 @@ namespace Tappo {
             public bool ParagraphBreak {get;set;}
         }
         static readonly Regex AnnouncementListItem=new Regex(@"^([-+*]|\d+[.)])\s+(.+)$");
-        internal Func<CancellationToken,Task<Announcement[]>> AnnouncementCheck;
+        internal Func<CancellationToken,Task<AnnouncementFeed>> AnnouncementCheck;
+        string latestVersion;
+        string rejectedVersion;
+        long rejectedUntil;
+        static readonly long HintBackoff=(long)TimeSpan.FromDays(1).TotalMilliseconds;
+        internal Forms.ToolStripMenuItem TrayUpdate;
         Announcement[] announcements=new Announcement[0];
         readonly HashSet<string> readAnnouncements=new HashSet<string>(StringComparer.Ordinal);
         readonly HashSet<string> notifiedAnnouncements=new HashSet<string>(StringComparer.Ordinal);
         Forms.ToolStripMenuItem trayAnnouncements;
         long nextAnnouncementCheck;
+        bool announcementWaiting;
 
         void BindAnnouncements() {
             try {
@@ -31,9 +37,12 @@ namespace Tappo {
                     readAnnouncements.UnionWith(state.read??new string[0]);
                     notifiedAnnouncements.UnionWith(state.notified??new string[0]);
                     if(state.active!=null)announcements=Announcements.ForVersion(state.active,Updates.CurrentVersion);
+                    rejectedVersion=state.rejectedVersion;
+                    rejectedUntil=state.rejectedUntil;
+                    latestVersion=FilterReleaseHint(Announcements.NewerRelease(state.latestVersion,Updates.DisplayVersion));
                 }
             } catch(System.IO.IOException) {} catch(UnauthorizedAccessException) {} catch(ArgumentException) {} catch(InvalidOperationException) {}
-            E<Button>("MiniAnnouncementButton").Click+=(s,e)=>OpenAnnouncements();
+            E<Button>("MiniAnnouncementButton").Click+=(s,e)=>OpenAnnouncements(!HasUnreadAnnouncements);
             E<Button>("ReadAnnouncements").Click+=(s,e)=>{
                 var ids=announcements.Select(item=>item.id);
                 if(SaveAnnouncements(readAnnouncements.Concat(ids),notifiedAnnouncements)) {
@@ -44,10 +53,32 @@ namespace Tappo {
             RenderAnnouncements();
         }
 
+        string FilterReleaseHint(string version) {
+            var now=ReadClock();
+            if(rejectedUntil<=now||rejectedUntil>now+HintBackoff) {
+                rejectedVersion=null;rejectedUntil=0;
+            }
+            return version==rejectedVersion?null:version;
+        }
+
+        void RecordReleaseCheck(UpdateInfo result) {
+            // Only an authoritative successful lookup can contradict a feed hint.
+            if(result.available&&result.version==rejectedVersion) {
+                rejectedVersion=null;rejectedUntil=0;
+            }
+            if(latestVersion!=null&&(!result.available||Updates.ParseVersion(result.version)<Updates.ParseVersion(latestVersion))) {
+                rejectedVersion=latestVersion;
+                rejectedUntil=ReadClock()+HintBackoff;
+            }
+            latestVersion=result.available?result.version:null;
+            SaveAnnouncements(readAnnouncements,notifiedAnnouncements);
+        }
+
         bool SaveAnnouncements(IEnumerable<string> read,IEnumerable<string> notified) {
             try {
                 install.Write(Announcements.StateFile,new AnnouncementState {
-                    active=announcements,
+                    active=announcements,latestVersion=latestVersion,
+                    rejectedVersion=rejectedVersion,rejectedUntil=rejectedUntil,
                     read=read.Distinct(StringComparer.Ordinal).ToArray(),
                     notified=notified.Distinct(StringComparer.Ordinal).ToArray()
                 });
@@ -58,21 +89,32 @@ namespace Tappo {
         internal async Task CheckAnnouncements() {
             if(AnnouncementCheck==null||disposed||ReadClock()<nextAnnouncementCheck)return;
             nextAnnouncementCheck=ReadClock()+(long)TimeSpan.FromHours(6).TotalMilliseconds;
-            Announcement[] result;
+            AnnouncementFeed result;
             try {result=await AnnouncementCheck(remoteCancellation.Token);}
-            catch {return;}
+            catch {if(!disposed)NotifyAnnouncements();return;}
             if(disposed||result==null)return;
-            announcements=result;
+            announcements=result.active;
+            if(!checkingUpdates&&!downloadingUpdate&&updateStage==null) {
+                latestVersion=FilterReleaseHint(result.latestVersion);
+                ApplyUpdateHint();
+            }
             RenderAnnouncements();
-            var fresh=result.Where(item=>tray!=null&&!readAnnouncements.Contains(item.id)&&!notifiedAnnouncements.Contains(item.id)).ToArray();
-            var ids=fresh.Select(item=>item.id);
-            if(!SaveAnnouncements(readAnnouncements,notifiedAnnouncements.Concat(ids))||fresh.Length==0)return;
-            notifiedAnnouncements.UnionWith(ids);
+            SaveAnnouncements(readAnnouncements,notifiedAnnouncements);
+            NotifyAnnouncements();
+        }
+
+        void NotifyAnnouncements() {
+            announcementWaiting=false;
+            if(tray==null||disposed||AllowExit)return;
+            var fresh=announcements.Where(item=>!readAnnouncements.Contains(item.id)&&!notifiedAnnouncements.Contains(item.id)).ToArray();
+            if(fresh.Length==0)return;
+            // Re-evaluate the current feed after the preceding balloon closes. Unsent IDs
+            // remain eligible after a restart, a withdrawal or a read while queued is respected.
+            if(balloonClick!=null) {announcementWaiting=true;return;}
             var message=fresh[0].Text(appearance.language);
-            tray.BalloonTipTitle=message.title;
-            tray.BalloonTipText=AnnouncementSummary(message.body);
-            tray.BalloonTipIcon=Forms.ToolTipIcon.None;
-            tray.ShowBalloonTip(5000);
+            if(!ShowBalloon(message.title,AnnouncementSummary(message.body),()=>OpenAnnouncements()))return;
+            notifiedAnnouncements.UnionWith(fresh.Select(item=>item.id));
+            SaveAnnouncements(readAnnouncements,notifiedAnnouncements);
         }
 
         static IEnumerable<AnnouncementLine> AnnouncementLines(string body) {
@@ -99,22 +141,40 @@ namespace Tappo {
             return summary.Substring(0,end).TrimEnd()+"…";
         }
 
-        void OpenAnnouncements() {
+        bool HasUnreadAnnouncements {get{return announcements.Any(item=>!readAnnouncements.Contains(item.id));}}
+        void OpenAnnouncements(bool showUpdate=false) {
+            pendingAlertTarget=null;
             if(mini)ToggleView();
             if(mini)return;
             E<ListBox>("Navigation").SelectedValue="GlobalSettingsPage";
-            E<ScrollViewer>("GlobalSettingsScroll").ScrollToTop();
+            var scroll=E<ScrollViewer>("GlobalSettingsScroll");
+            if(showUpdate)scroll.ScrollToBottom();
+            else scroll.ScrollToTop();
             if(!Window.IsVisible||Window.WindowState==WindowState.Minimized)Show();
             else Window.Activate();
         }
 
         void RefreshAnnouncementIndicators() {
-            bool unread=announcements.Any(item=>!readAnnouncements.Contains(item.id));
+            bool unread=HasUnreadAnnouncements;
             var visibility=unread?Visibility.Visible:Visibility.Collapsed;
-            E<FrameworkElement>("AnnouncementsBadge").Visibility=visibility;
-            E<FrameworkElement>("TitleAnnouncementsBadge").Visibility=visibility;
+            var version=update!=null&&update.available?update.version:latestVersion;
+            var caption=version==null?null:UiText.Format("发现新版 v{0}",version);
+            var label=unread||caption==null?UiText.Get("有未读公告"):caption;
+            var badge=unread||caption!=null?Visibility.Visible:Visibility.Collapsed;
+            foreach(var name in new[]{"AnnouncementsBadge","TitleAnnouncementsBadge"}) {
+                var dot=E<FrameworkElement>(name);
+                dot.Visibility=badge;
+                dot.ToolTip=label;
+                System.Windows.Automation.AutomationProperties.SetName(dot,label);
+            }
             E<Button>("ReadAnnouncements").Visibility=visibility;
-            E<Button>("MiniAnnouncementButton").Visibility=mini?visibility:Visibility.Collapsed;
+            var shortcut=E<Button>("MiniAnnouncementButton");
+            shortcut.Content=label;
+            shortcut.Visibility=mini?badge:Visibility.Collapsed;
+            if(TrayUpdate!=null) {
+                TrayUpdate.Available=caption!=null;
+                TrayUpdate.Text=caption??"";
+            }
             if(trayAnnouncements!=null) {
                 trayAnnouncements.Available=announcements.Length>0;
                 trayAnnouncements.Text=UiText.Get(unread?"查看公告（未读）":"查看公告");

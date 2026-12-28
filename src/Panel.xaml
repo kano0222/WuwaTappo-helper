@@ -1731,11 +1731,36 @@
               </app:FrostedBorder>
               <app:FrostedBorder Style="{StaticResource SettingsCard}" Margin="0,0,0,8">
                 <StackPanel>
-                  <TextBlock Text="运行偏好" Style="{StaticResource GroupHeading}" Margin="0,0,0,3"/>
+                  <DockPanel Margin="0,0,0,3">
+                    <Button x:Name="ResetWindowLayout" DockPanel.Dock="Right" Style="{StaticResource ButtonBase}"
+                            Height="28" Padding="10,0" AutomationProperties.Name="重置窗口大小与位置"
+                            ToolTip="同时重置完整面板和迷你模式的窗口大小与位置。">
+                      <StackPanel Orientation="Horizontal">
+                        <Path Data="M1.5,1.5 V5.5 H5.5 M1.5,5.5 A5.5,5.5 0 1 1 2,10"
+                              Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center"
+                              Stroke="{DynamicResource AccentInk}" StrokeThickness="1.5" StrokeLineJoin="Round"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        <TextBlock Text="重置窗口大小与位置" VerticalAlignment="Center"/>
+                      </StackPanel>
+                    </Button>
+                    <TextBlock Text="运行偏好" Style="{StaticResource GroupHeading}" VerticalAlignment="Center"/>
+                  </DockPanel>
                   <DockPanel Style="{StaticResource SettingsRow}">
                     <CheckBox x:Name="StartupCheckBox" DockPanel.Dock="Right" Template="{StaticResource FooterToggleTemplate}"
                               Height="32" VerticalAlignment="Center" Cursor="Hand" AutomationProperties.Name="开机自启"/>
                     <TextBlock Text="开机自启" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <Border Style="{StaticResource SettingsDivider}"/>
+                  <DockPanel Style="{StaticResource SettingsRow}" ToolTip="启动助手时直接收起到托盘，双击托盘图标可打开面板。">
+                    <CheckBox x:Name="SilentStartupCheckBox" DockPanel.Dock="Right" Template="{StaticResource FooterToggleTemplate}"
+                              Height="32" VerticalAlignment="Center" Cursor="Hand" AutomationProperties.Name="静默启动"/>
+                    <TextBlock Text="静默启动" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <Border Style="{StaticResource SettingsDivider}"/>
+                  <DockPanel Style="{StaticResource SettingsRow}" ToolTip="后台运行异常或需要手动处理时，通过系统通知提醒。">
+                    <CheckBox x:Name="AlertCheckBox" DockPanel.Dock="Right" Template="{StaticResource FooterToggleTemplate}"
+                              Height="32" VerticalAlignment="Center" Cursor="Hand" AutomationProperties.Name="异常通知"/>
+                    <TextBlock Text="异常通知" Foreground="{DynamicResource Ink}" VerticalAlignment="Center"/>
                   </DockPanel>
                   <Border Style="{StaticResource SettingsDivider}"/>
                   <DockPanel Style="{StaticResource SettingsRow}">

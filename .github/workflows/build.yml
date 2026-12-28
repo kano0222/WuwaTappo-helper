@@ -33,6 +33,8 @@ jobs:
         run: ./scripts/Build.ps1 -Test
       - name: Test bridge resources and transactions
         run: ./scripts/Test.ps1 -Suite Bridge
+      - name: Test stable version metadata
+        run: node tests/sync-release.cjs
       - name: Stage portable distribution
         run: |
           $stage = Join-Path $PWD 'dist/WuwaTappoHelper-win-x64'

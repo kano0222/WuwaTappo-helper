@@ -32,6 +32,7 @@ namespace Tappo {
                 InstanceRemoval(root,pet);
                 ManagedTray(root,pet);
                 FreshManagedDiscovery(root,pet);
+                SilentStartup(root,pet);
                 LauncherConflict(root,pet);
                 ControlSession(root);
                 var freshRoot=Path.Combine(root,"first-open");Directory.CreateDirectory(freshRoot);
@@ -101,6 +102,9 @@ namespace Tappo {
                     store.ClearPending();
                 }
                 StartupAnnouncements(root);
+                ReleaseHints(root);
+                RejectedReleaseHint(root);
+                checks+=NotificationChecks.Run(root,pet);
                 var missing=new RuntimeStore(Path.Combine(root,"missing"),"missing-pet");missing.Write("preferences.json",new Preference {mode="clicker",autoRun=true});
                 using(var panel=new Panel(missing,true)) {
                     int calls=0;panel.DispatchOverride=action=>calls++;panel.AutoRunOnOpen().GetAwaiter().GetResult();
@@ -112,6 +116,28 @@ namespace Tappo {
                 }
                 return checks;
             } finally {Directory.Delete(root,true);}
+        }
+        static void SilentStartup(string root,string pet) {
+            var install=new RuntimeStore(Path.Combine(root,"silent"));
+            Platform.SavePath(install,pet);
+            install.Write("preferences.json",new Preference {autoRun=true});
+            using(var panel=new Panel(install,preview:true,managed:true)) {
+                var toggle=panel.E<CheckBox>("SilentStartupCheckBox");
+                Check(toggle.IsChecked==false&&!panel.SilentStartup,"silent startup should default off");
+                toggle.IsChecked=true;
+                toggle.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+            }
+            using(var panel=new Panel(install,managed:true)) {
+                Check(panel.SilentStartup&&panel.E<CheckBox>("SilentStartupCheckBox").IsChecked==true,"silent startup not persisted");
+                panel.UseRewardResources=false;
+                int calls=0;
+                panel.DispatchOverride=action=>{if(action=="start")calls++;};
+                panel.StartBackgroundTasks().GetAwaiter().GetResult();
+                Check(calls==1&&!panel.Window.IsVisible,"hidden panel skipped automatic run or showed itself");
+                panel.Show();
+                panel.StartBackgroundTasks().GetAwaiter().GetResult();
+                Check(calls==1&&panel.Window.IsVisible,"restore repeated startup or failed to show");
+            }
         }
         static void FreshManagedDiscovery(string root,string pet) {
             var install=new RuntimeStore(Path.Combine(root,"managed-first-open"));
@@ -496,18 +522,132 @@ namespace Tappo {
             }
         }
 
+        static void RejectedReleaseHint(string root) {
+            var store=new RuntimeStore(Path.Combine(root,"rejected-hint"));
+            long now=RuntimeStore.Now,start=now;
+            int requests=0,downloads=0;
+            string version="99.1.2";
+            Func<System.Threading.CancellationToken,Task<AnnouncementFeed>> feed=token=>
+                Task.FromResult(new AnnouncementFeed {active=new Announcement[0],latestVersion=version});
+            using(var panel=new Panel(store,true)) {
+                panel.InitializeTray();panel.ReadClock=()=>now;panel.AnnouncementCheck=feed;
+                panel.UpdateCheck=token=>{requests++;return Task.FromResult(new UpdateInfo {available=false});};
+                panel.UpdateDownload=(info,progress,token)=>{downloads++;return Task.FromResult("unexpected");};
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                panel.UpdateAction().GetAwaiter().GetResult();
+                now+=21600000;panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(!panel.TrayUpdate.Available&&panel.E<Button>("UpdateButton").Content.ToString()=="检查更新"&&
+                    requests==1&&downloads==0,"rejected hint returned on the next feed check");
+            }
+            using(var panel=new Panel(store,true)) {
+                panel.InitializeTray();panel.ReadClock=()=>now;panel.AnnouncementCheck=feed;
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(!panel.TrayUpdate.Available,"restart forgot rejected version");
+                now+=21600000;version="99.1.3";panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(panel.TrayUpdate.Available&&panel.TrayUpdate.Text.Contains(version),"different release was suppressed");
+                panel.UpdateCheck=token=>{throw new IOException("offline");};
+                panel.UpdateAction().GetAwaiter().GetResult();
+                now+=21600000;panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(panel.E<Button>("UpdateButton").Content.ToString()=="下载新版","offline error rejected valid hint");
+            }
+            version="99.1.2";
+            using(var panel=new Panel(store,true)) {
+                panel.InitializeTray();panel.ReadClock=()=>now;panel.AnnouncementCheck=feed;
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(!panel.TrayUpdate.Available,"old hint returned before expiry");
+                now=start+86400000;panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(panel.TrayUpdate.Available,"hint suppression never expired");
+                panel.UpdateCheck=token=>Task.FromResult(new UpdateInfo());
+                panel.UpdateAction().GetAwaiter().GetResult();
+                panel.UpdateCheck=token=>{requests++;return Task.FromResult(new UpdateInfo {available=true,version=version});};
+                panel.UpdateAction().GetAwaiter().GetResult();
+                Check(requests==2&&panel.TrayUpdate.Available,"manual check did not override a rejection");
+            }
+        }
+
+        static void ReleaseHints(string root) {
+            var store=new RuntimeStore(Path.Combine(root,"release-hints"));
+            store.Write("panel-mini.json",true);
+            var metadata=new Announcement {id="helper.latest",maxVersion="0.0.0",latestVersion="99.1.2",
+                en=new AnnouncementText {title="Helper",body="v99.1.2"}};
+            var json=Json.Encode(new[]{metadata});
+            Check(Announcements.ForVersion(Json.Decode<Announcement[]>(json),"0.3.6").Length==0,"legacy client saw version as news");
+            Check(Announcements.Parse(json,"99.1.2-beta.2").latestVersion=="99.1.2"&&
+                Announcements.Parse(json,"99.1.2").latestVersion==null&&Announcements.Parse(json,"99.1.3").latestVersion==null,
+                "beta promotion or installed version comparison failed");
+            var notice=new Announcement {id="notice",en=metadata.en};
+            var mixed=Json.Encode(new[]{metadata,notice});
+            var invalid=Announcements.Parse(mixed.Replace("99.1.2","99.1.2-beta.3"),"0.3.6");
+            Check(invalid.latestVersion==null&&invalid.active.Single().id=="notice","invalid version blocked maintenance or advertised beta");
+            long now=RuntimeStore.Now;
+            int requests=0,downloads=0,feeds=0;
+            using(var panel=new Panel(store,true)) {
+                panel.ReadClock=()=>now;
+                panel.InitializeTray();
+                panel.AnnouncementCheck=token=>{feeds++;return Task.FromResult(Announcements.Parse(json,Updates.DisplayVersion));};
+                panel.UpdateCheck=token=>{requests++;return Task.FromResult(new UpdateInfo {available=true,version="99.1.2"});};
+                panel.UpdateDownload=(info,progress,token)=>{downloads++;return Task.FromResult("isolated-stage");};
+                panel.StartBackgroundTasks().GetAwaiter().GetResult();
+                now+=6*60*60*1000L-1;
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                var mini=panel.E<Button>("MiniAnnouncementButton");
+                var tray=(System.Windows.Forms.NotifyIcon)typeof(Panel).GetField("tray",
+                    System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(panel);
+                Check(feeds==1&&requests==0&&downloads==0&&!panel.Window.IsVisible&&string.IsNullOrEmpty(tray.BalloonTipTitle)&&
+                    store.Read<AnnouncementState>(Announcements.StateFile).notified.Length==0,"hint made a request or interrupted user");
+                Check(panel.TrayUpdate.Available&&panel.TrayUpdate.Text.Contains("99.1.2")&&mini.Visibility==Visibility.Visible&&
+                    panel.E<FrameworkElement>("AnnouncementsBadge").Visibility==Visibility.Visible&&
+                    panel.E<FrameworkElement>("AnnouncementsCard").Visibility==Visibility.Collapsed,"update shortcut or badge missing");
+                now++;
+                panel.AnnouncementCheck=token=>Task.FromResult(Announcements.Parse(mixed,Updates.DisplayVersion));
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(mini.Content.ToString()=="有未读公告"&&store.Read<AnnouncementState>(Announcements.StateFile).notified.SequenceEqual(new[]{"notice"}),
+                    "maintenance alert not kept separate from version");
+                panel.E<Button>("ReadAnnouncements").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(mini.Content.ToString().Contains("99.1.2"),"reading news cleared the release hint");
+                mini.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                panel.Window.UpdateLayout();
+                Check(panel.E<ListBoxItem>("GlobalSettingsNav").IsSelected&&requests==0&&
+                    panel.E<Button>("UpdateButton").Content.ToString()=="下载新版","Mini shortcut did not open update settings");
+                panel.UpdateAction().GetAwaiter().GetResult();
+                Check(requests==1&&downloads==1&&panel.E<Button>("UpdateButton").Content.ToString()=="重启更新","explicit download did not verify once");
+                now+=6*60*60*1000L;
+                panel.AnnouncementCheck=token=>Task.FromResult(Announcements.Parse("[]",Updates.DisplayVersion));
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(panel.E<Button>("UpdateButton").Content.ToString()=="重启更新","announcement refresh replaced staged update");
+            }
+            using(var panel=new Panel(store,true)) {
+                panel.InitializeTray();
+                panel.AnnouncementCheck=token=>{throw new IOException("offline");};
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(panel.TrayUpdate.Available,"offline restart lost cached release");
+                panel.TrayUpdate.PerformClick();
+                Check(panel.Window.IsVisible&&panel.E<ListBoxItem>("GlobalSettingsNav").IsSelected,"tray update did not restore settings");
+                panel.UpdateCheck=token=>Task.FromResult(new UpdateInfo {available=true,version="99.1.3"});
+                panel.UpdateDownload=(info,progress,token)=>{downloads++;return Task.FromResult("unexpected");};
+                panel.UpdateAction().GetAwaiter().GetResult();
+                Check(downloads==1&&panel.TrayUpdate.Text.Contains("99.1.3"),"different version downloaded without confirmation");
+            }
+            using(var panel=new Panel(store,true)) {
+                panel.InitializeTray();
+                panel.AnnouncementCheck=token=>Task.FromResult(Announcements.Parse("[]",Updates.DisplayVersion));
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(!panel.TrayUpdate.Available&&panel.E<Button>("UpdateButton").Content.ToString()=="检查更新","withdrawn hint persisted");
+            }
+        }
+
         static void StartupAnnouncements(string root) {
             var store=new RuntimeStore(Path.Combine(root,"announcements"));
             store.Write("panel-mini.json",true);
             var version=Updates.CurrentVersion;
             var news=Announcements.Parse("[{\"id\":\"a\",\"minVersion\":\""+version+"\",\"maxVersion\":\""+version+
                 "\",\"en\":{\"title\":\"Notice\",\"body\":\"Details\"}}]",version);
-            Check(news.Length==1&&news[0].Text("zh-Hans").title=="Notice","inclusive version bounds or language fallback");
-            Check(Announcements.Parse(Json.Encode(news),"0.0.0").Length==0,"out-of-range announcement visible");
+            Check(news.active.Length==1&&news.active[0].Text("zh-Hans").title=="Notice","inclusive version bounds or language fallback");
+            Check(Announcements.Parse(Json.Encode(news.active),"0.0.0").active.Length==0,"out-of-range announcement visible");
             long now=RuntimeStore.Now;
             int checks=0,updates=0;
             using(var panel=new Panel(store)) {
-                var waiting=new TaskCompletionSource<Announcement[]>();
+                var waiting=new TaskCompletionSource<AnnouncementFeed>();
                 panel.ReadClock=()=>now;
                 panel.AnnouncementCheck=token=>{checks++;return waiting.Task;};
                 panel.UpdateCheck=token=>{updates++;return Task.FromResult(new UpdateInfo());};
@@ -574,7 +714,7 @@ namespace Tappo {
                 panel.CheckAnnouncements().GetAwaiter().GetResult();
                 Check(panel.E<FrameworkElement>("AnnouncementsBadge").Visibility==Visibility.Collapsed,"read indicator returned after restart");
                 now+=6*60*60*1000L;
-                panel.AnnouncementCheck=token=>Task.FromResult(new Announcement[0]);
+                panel.AnnouncementCheck=token=>Task.FromResult(Announcements.Parse("[]",version));
                 panel.CheckAnnouncements().GetAwaiter().GetResult();
                 Check(panel.E<FrameworkElement>("AnnouncementsCard").Visibility==Visibility.Collapsed,"withdrawn announcements remained visible");
                 var entry=(System.Windows.Forms.ToolStripMenuItem)typeof(Panel).GetField("trayAnnouncements",

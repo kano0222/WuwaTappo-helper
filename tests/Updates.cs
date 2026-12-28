@@ -86,7 +86,7 @@ namespace Tappo {
             reply=()=>Task.FromResult(Reply(HttpStatusCode.OK,"## [0.1.2] - 2026-01-01\n- Raw notes"));
             Check(ReleaseNotesFeed.Parse(await ReleaseNotesFeed.Check(transport(),token))["0.1.2"].body=="- Raw notes");
             reply=()=>Task.FromResult(Reply(HttpStatusCode.OK,"[]"));
-            Check((await Announcements.Check(transport(),"0.1.2",token)).Length==0&&
+            Check((await Announcements.Check(transport(),"0.1.2",token)).active.Length==0&&
                 requests[2]==ReleaseNotesFeed.Url&&requests[3]==Announcements.Url);
             Check((await RateLimit(client.CheckUpdate(token))).RetryAt==retryAt&&requests.Count==4);
 
