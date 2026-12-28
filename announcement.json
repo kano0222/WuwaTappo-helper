@@ -7,5 +7,18 @@
       "title": "Wuwa Tappo Helper",
       "body": "v0.3.7"
     }
+  },
+  {
+    "id": "release-037",
+    "minVersion": "0.3.3",
+    "maxVersion": "0.3.6",
+    "zh": {
+      "title": "助手 v0.3.7 已发布",
+      "body": "此前为避免频繁请求 GitHub 触发访问限制，旧版本暂停了自动检查更新功能。本次更新优化了检查机制，恢复自动检查更新。\n\n同时新增静默启动、窗口记忆和异常通知功能。\n\n可在「全局设置」中点击「检查更新」进行升级。升级后，新版本将通过界面提示，不会弹窗打扰。"
+    },
+    "en": {
+      "title": "Wuwa Tappo Helper v0.3.7 is available",
+      "body": "We paused automatic update checks in earlier versions to avoid hitting GitHub’s rate limits. This release brings them back with fewer requests.\n\nYou can now start the helper in the system tray, save window sizes and positions, and receive notifications when something needs your attention.\n\nGo to Settings and click “Check updates” to upgrade. After you upgrade, new versions will be indicated in the app without pop-ups."
+    }
   }
 ]
