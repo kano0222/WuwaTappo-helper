@@ -57,7 +57,8 @@ namespace Tappo {
                     Appearance(Path.Combine(root,"appearance"),output);
                     WindowHover(new RuntimeStore(Path.Combine(root,"window-hover")),output);
                 } finally {System.Threading.SynchronizationContext.SetSynchronizationContext(context);}
-                ResizeBorders(store,output);
+                // Maximizing saves the restored bounds, which depend on the monitor work area.
+                ResizeBorders(new RuntimeStore(Path.Combine(root,"resize-borders")),output);
                 PendingOverview(Path.Combine(root,"pending-overview"),output);
                 PendingOverview(Path.Combine(root,"pending-96dpi"),output,true);
                 CenterViewToggle(new RuntimeStore(Path.Combine(root,"center-view")));
