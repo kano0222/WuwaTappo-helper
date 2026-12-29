@@ -21,6 +21,7 @@ namespace Tappo {
         bool stop,closeRequested,paused; string lastCommand,lastAppVersion;
         IAppClient client; long nextBoost,serverCacheUntil; int claimRejections; ServerState serverCache; string lastOperationState;
         Journal pendingClaim;
+        Snapshot unsavedClaimClick;
         string lastClaimReceipt;
         string lastClaimBlock;
         string lastClaimTiming;
@@ -104,8 +105,11 @@ namespace Tappo {
         async Task<ServerState> ReadServer(bool fresh=false) {
             if(!fresh&&serverCache!=null&&now()<serverCacheUntil&&Status.state!=null&&serverCache.accountKey==Status.state.accountKey)return serverCache;
             ServerState result;
+            var startedAt=now();
             try {
                 result=await client.Server().ConfigureAwait(false);
+                // A joined page query can predate this caller. Missing timestamps from old pages use zero.
+                result.queryStartedAt=Math.Min(startedAt,result.queryStartedAt??startedAt);
                 if(Status.state==null||string.IsNullOrEmpty(Status.state.accountKey)||result.accountKey!=Status.state.accountKey)
                     throw new InvalidOperationException(Connection.QueryAccountChanged);
             }
@@ -164,6 +168,10 @@ namespace Tappo {
                 if(!journal.clickNum.HasValue&&after.clickNum>=0&&after.clickNum<=9007199254740991L) {
                     journal.clickNum=after.clickNum;changed=true;
                 }
+                if(after.code==70003&&after.outcome=="unknown"&&journal.clickNum.HasValue&&
+                   (after.failureStage=="request"||after.failureStage=="receipt-missing")) {
+                    journal.claimErrorCode=after.code;changed=true;
+                }
                 if(journal.singleReward==null&&journal.clickNum>=journal.server.total&&after.claimReceivedAt>0&&
                    after.reward!=null&&after.reward.assetId>0&&after.reward.quantityBefore>=0) {
                     journal.singleReward=after.reward;changed=true;
@@ -173,11 +181,10 @@ namespace Tappo {
                    after.receiptCooldown>now()&&after.receiptCooldown<=253402300799999L&&after.Slot(action.side)==after.receiptCooldown) {
                     journal.receiptCooldown=after.receiptCooldown;changed=true;
                 }
-                // Losing optional evidence must not turn a submitted request into a new failure.
                 if(changed) {
-                    try {store.Write("pending.json",journal);}
-                    catch(IOException) { }
-                    catch(UnauthorizedAccessException) { }
+                    if(journal.claimErrorCode==70003)unsavedClaimClick=after;
+                    store.SaveClaimEvidence(journal);
+                    unsavedClaimClick=null;
                 }
             }
             pendingClaim=journal;
@@ -422,9 +429,13 @@ namespace Tappo {
                 Status.fault="当前账号与待确认操作不一致，已保留记录。";Retry("等待原账号恢复","account","AccountChanged",0,0,30000);
                 await RefreshPendingClock().ConfigureAwait(false);return;
             }
-            Snapshot after;
-            try {after=await client.Recover(journal).ConfigureAwait(false);}
-            catch(Exception error) {throw new ReadQueryException("核对领取结果",error);}
+            // Both files may have been locked. Retry saving the same observation without querying the page again.
+            var after=unsavedClaimClick;
+            if(after==null||after.operationId!=journal.id||after.accountKey!=journal.ReviewAccount) {
+                unsavedClaimClick=null;
+                try {after=await client.Recover(journal).ConfigureAwait(false);}
+                catch(Exception error) {throw new ReadQueryException("核对领取结果",error);}
+            }
             await AcceptClaim(journal,after,true).ConfigureAwait(false);
             if(heldOperation!=journal.id)await RefreshPendingClock(after).ConfigureAwait(false);
         }
@@ -902,7 +913,11 @@ namespace Tappo {
                                         if(action.kind=="claim")LogClaimBlock("version-changed",action.side);
                                         Publish("桌宠版本已变化，等待重新同步");await delay(loopDelay).ConfigureAwait(false);continue;
                                     }
+                                    var block=action.kind=="claim"?store.ClickBlock(decision.accountKey,now()):null;
                                     var server=retryServer??await ReadServer().ConfigureAwait(false);server.Validate();
+                                    // An in-flight read or cached balance from before the deadline cannot authorize a retry.
+                                    if(block!=null&&block.AppliesTo(server)&&now()>=block.retryAt&&server.queryStartedAt<block.retryAt)
+                                        server=await ReadServer(true).ConfigureAwait(false);
                                     if(string.IsNullOrEmpty(Status.state.accountKey)||server.accountKey!=Status.state.accountKey) {
                                         if(action.kind=="claim")LogClaimBlock("account-changed",action.side);
                                         serverCache=null;Publish("账号状态已变化，等待重新同步");
@@ -916,6 +931,7 @@ namespace Tappo {
                                     }
                                     else {
                                         string blocked=null;
+                                        long? blockedClickNum=null;
                                         if(action.kind=="claim") {
                                             var side=Policy.ClaimSide(decision.time,server.left,server.right);
                                             if(side!=null)action.side=side;
@@ -923,6 +939,13 @@ namespace Tappo {
                                             else if(server.total<Status.state.serverTotal&&Status.state.reportedClickTotal!=Status.state.serverTotal)
                                                 blocked="server-total-behind";
                                             else if(side==null||server.Slot(action.side)>now()) blocked="server-slot-not-due";
+                                            else {
+                                                if(block!=null&&block.AppliesTo(server)&&server.queryStartedAt<block.retryAt)
+                                                    blockedClickNum=block.clickNum;
+                                                var selected=Math.Max(server.total.Value,decision.serverTotal??0);
+                                                if(block!=null&&block.retryAt==long.MaxValue)blocked="click-guard-unavailable";
+                                                else if(selected<=blockedClickNum||selected<decision.recentReportTotal)blocked="click-sync";
+                                            }
                                             LogClaimTiming(Status.state,server,blocked??"preflight-passed");
                                         }
                                         if(blocked!=null) {
@@ -931,7 +954,9 @@ namespace Tappo {
                                         }
                                         if(action.kind=="wait") {
                                             if(action.delayMs>0) nextBoost=now()+action.delayMs;
-                                            Publish(blocked=="server-slot-not-due"?"等待服务器确认槽位到期":"等待桌宠同步服务器余额");
+                                            Publish(blocked=="click-guard-unavailable"?"无法读取领取保护记录，稍后自动重试":
+                                                blocked=="click-sync"?"等待桌宠同步点击数":
+                                                blocked=="server-slot-not-due"?"等待服务器确认槽位到期":"等待桌宠同步服务器余额");
                                         }
                                         else {
                                             if(UpdateInstaller.Requested(AppDomain.CurrentDomain.BaseDirectory)) {stop=true;closeRequested=false;break;}
@@ -953,6 +978,7 @@ namespace Tappo {
                                             if(action.kind=="claim") {
                                                 lastClaimBlock=null;
                                                 before=Json.Decode<Snapshot>(Json.Encode(before));
+                                                before.blockedClickNum=blockedClickNum;
                                                 before.left=server.left;before.right=server.right;
                                             }
                                             if(startPair) {

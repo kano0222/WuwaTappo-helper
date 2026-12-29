@@ -2373,6 +2373,7 @@ namespace Tappo {
                 var connectionHint=runtime.connectionHint;
                 if(alive) {
                     color=label=="运行中"?"#E2EFDD":"#FFF0D1";
+                    if(label=="运行中"&&(s.message=="等待桌宠同步点击数"||s.message=="无法读取领取保护记录，稍后自动重试"))message=s.message;
                     if(label=="等待登录") {message="请在桌宠中登录";detail="登录后会自动继续。";}
                     if(label=="等待重试") {
                         var seconds=Math.Max(0,(long)Math.Ceiling((s.readRetryAt.Value-ReadClock())/1000.0));

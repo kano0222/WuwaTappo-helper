@@ -87,8 +87,9 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
       .replaceAll('__BAGLIST__','"bag"').replaceAll('__REFRESHPANEL__','"ready"')
       .replaceAll('__CHESTHOST__',JSON.stringify(quiet?'https://api-mc-wuwatappo.kurogames-global.com':'')).replaceAll('__CHESTCOOKIE__','"cookie"').replaceAll('__CHESTTOAST__','"toast"').replaceAll('__CHESTRENEW__','""')
       .replaceAll('__BEFORE_OPERATIONID__',JSON.stringify(id)).replaceAll('__BEFORE_ACCOUNTKEY__','"test-key"')
-      .replace('__CLAIM_SERVER__',saved?JSON.stringify({total:3000,consumed:1000,left:3000,right:2000}):'null')
+      .replace('__CLAIM_SERVER__',kind==='lower-query'?'{total:3015}':saved?JSON.stringify({total:3000,consumed:1000,left:3000,right:2000}):'null')
       .replace('__CLAIM_RECOVERY__',JSON.stringify(saved))
+      .replace('__BEFORE_BLOCKEDCLICKNUM__',kind==='blocked-click'?'3000':'null')
       .replaceAll('__BEFORE_LEFT__','3000').replaceAll('__BEFORE_RIGHT__','2000').replaceAll('__BEFORE_CONSUMED__',kind==='server-poor'?'2010':'1000');
     let timer;
     try{return await Promise.race([vm.runInContext(script,context),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('observer blocked on a remote request')),1000)})]);}
@@ -320,6 +321,15 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
     assert.equal(result.outcome,'rejected');assert.equal(result.rejectionLocalObserved,true);assert.equal(result[side],990000);
     assert.equal(result.confirmedServer[side],side==='left'?3000:2000);
     assert.equal((await f.evaluate(true))[side],990000);assert.equal(f.stats().calls,1);checks+=6;
+  }
+  {
+    const blocked=fixture('blocked-click');await blocked.evaluate();
+    assert.equal((await blocked.settle()).outcome,'skipped');assert.equal(blocked.stats().calls,0);
+    const lower=fixture('lower-query');await lower.evaluate();
+    assert.equal((await lower.settle()).outcome,'skipped');assert.equal(lower.stats().calls,0);
+    const f=fixture('reject70003');await f.evaluate();const result=await f.settle();
+    assert.equal(result.failureStage,'receipt-missing');assert.equal(result.code,70003);
+    assert.equal(result.clickNum,3000);assert.equal(f.stats().calls,1);checks++;
   }
   for(const code of [70004,70005,70006]){
     const f=fixture('reject'+code);await f.evaluate();const result=await f.settle();assert.equal(result.outcome,'rejected');assert.equal(result.code,code);assert.equal(f.stats().calls,1);assert.equal(f.stats().applies,0);checks++;

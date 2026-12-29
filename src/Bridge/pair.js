@@ -72,8 +72,11 @@
   };
   let stage='account', sent=false, request, observed;
   try{
-    if(!context()||command==='observe'&&!spendClear())return answer('unknown',stage);
+    if(!context())return answer('unknown',stage);
     if(command==='observe'){
+      const last=journal.right??journal.left;
+      const invalidClick=last?.outcome==='unknown'&&last.code===70003&&last.sentAt>0;
+      if(!invalidClick&&!spendClear())return answer('unknown',stage);
       if(live?.id===journal.id&&live.store===s&&live.accountKey===accountKey){
         const recovered={};
         for(const side of slots){
@@ -86,6 +89,8 @@
         }
         if(Object.keys(recovered).length)return answer('recovered','slot-result',{recovered});
       }
+      // A balance query cannot supply a missing reward receipt. Keep the original slot for manual review.
+      if(invalidClick)return answer('unknown','receipt-missing');
       stage='local-sync';
       syncReceiptSlots(journal.right);
       stage='verify';
@@ -187,7 +192,7 @@
       attempt.bagBefore=first?(await readBag()).quantities:null;
       const server=observed=await readAccount(first?base:null);
       const local=snapshot(), expected=base.consumed+(first?0:1000);
-      const clickNum=claimClickNum(server.total,local);
+      const clickNum=claimClickNum(server.total,local,journal.before.blockedClickNum);
       if(clickNum===null||!first&&clickNum<journal.left.clickNum)return answer('skipped','click-baseline',{server});
       if(!owned()||!due('left')||!due('right')||server.total<base.total||
          server.right!==base.right||server.left<base.left||

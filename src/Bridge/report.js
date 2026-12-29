@@ -24,15 +24,37 @@ function observeClickReportTiming() {
 
 function observeClickReports(store,environment) {
   let report=globalThis.__TAPPO_HELPER_CLICK_REPORT__;
-  if(report?.store===store&&report.environment===environment)return report;
+  const previous=report?.store===store&&report.environment===environment?report:null;
+  if(previous?.observerVersion===2)return previous;
   report?.unsubscribe?.();
   if(typeof store.$onAction!=='function')return null;
   const timing=observeClickReportTiming();
   timing.store=store;
-  report={store,environment,account:null,total:null,registeredAt:Date.now(),registeredLoggedIn:!!store.isLoggedIn,
+  report={store,environment,observerVersion:2,account:null,total:null,regressedTotal:null,registeredAt:Date.now(),registeredLoggedIn:!!store.isLoggedIn,
     timingAccount:null,timingLoginAt:null,firstStoreSuccessAt:null,evidenceAt:null,evidenceLostAt:null,evidenceLostReason:null};
+  // An in-place helper update replaces the listener, not the pet's login or ledger.
+  if(previous&&store.isLoggedIn&&previous.timingAccount!=null&&previous.timingAccount===store.userInfo?.cuid&&
+     previous.timingLoginAt===timing.loginAt){
+    report.timingAccount=previous.timingAccount;
+    report.timingLoginAt=previous.timingLoginAt;
+    report.firstStoreSuccessAt=previous.firstStoreSuccessAt;
+    report.evidenceAt=previous.evidenceAt;
+    if(previous.account===report.timingAccount&&Number.isSafeInteger(previous.total)&&
+       previous.total>=0&&previous.total===store.serverClickTotal){
+      report.account=previous.account;
+      report.total=previous.total;
+    }else if(previous.evidenceLostAccount===report.timingAccount&&Number.isSafeInteger(previous.regressedTotal)){
+      report.regressedTotal=previous.regressedTotal;
+      report.evidenceLostAccount=previous.evidenceLostAccount;
+      report.evidenceLostAt=previous.evidenceLostAt;
+      report.evidenceLostReason=previous.evidenceLostReason;
+    }
+  }
   const invalidate=reason=>{
+    if(reason!=='store-total-changed'&&reason!=='new-report-action')report.regressedTotal=null;
     if(report.total!==null){
+      // A stale account refresh can overwrite a newer successful report. Never send the lost value.
+      report.regressedTotal=reason==='store-total-changed'&&store.serverClickTotal<report.total?report.total:null;
       report.evidenceLostAt=Date.now();
       report.evidenceLostReason=reason;
       report.evidenceLostAccount=report.account;
@@ -70,6 +92,7 @@ function observeClickReports(store,environment) {
         if(store.isLoggedIn&&store.userInfo?.cuid===account&&store.serverClickTotal===reported&&store.localClickCount===0){
           report.account=account;
           report.total=reported;
+          report.regressedTotal=null;
           report.evidenceAt=Date.now();
           if(report.evidenceLostReason==='new-report-action'&&report.evidenceLostAt===replacedAt&&report.evidenceLostAccount===account) {
             report.evidenceLostAt=report.evidenceLostReason=report.evidenceLostAccount=null;

@@ -6,7 +6,7 @@ const transport=bridge('claim-transport');
 const injected=`
   const s=store,m=api,account='fixture',accountKey='fixture',sameAccount=()=>store.userInfo.cuid==='fixture',locked=()=>false;
   const claimClickNum=${selection}
-  const readServer=async()=>({accountKey,total:projection.total_click_count,consumed:projection.total_click_consume,
+  const readServer=async()=>projection.offline?Promise.reject(Error('offline')):({accountKey,total:projection.total_click_count,consumed:projection.total_click_consume,
     left:projection.left_treasure_chest,right:projection.right_treasure_chest,observedAt:Date.now()});
   const freshClaimRead=server=>Date.now()-server.observedAt<5000;
   const snapshot=()=>({time:Date.now(),accountKey,consumed:s.userInfo.total_click_consume,
@@ -46,6 +46,7 @@ function fixture(kind,receiptFields={}){
     fetch:async(url,options)=>{
       const body=JSON.parse(options.body);
       requests.push({body,trace:options.headers['X-BLM-FRID']});
+      if(kind==='invalid-right'&&body.place==='right')return {ok:true,json:async()=>({code:70003})};
       if(kind==='invalid-click'||kind==='cooldown-rejected')
         return {ok:true,json:async()=>({code:kind==='invalid-click'?70003:70006})};
       if(kind==='unknown-right'&&body.place==='right')throw Error('reply lost');
@@ -225,14 +226,31 @@ function fixture(kind,receiptFields={}){
   }
   {
     const f=fixture('invalid-click');
+    f.journal.before.blockedClickNum=3000;
+    assert.equal((await f.execute('left')).outcome,'skipped');
+    assert.equal(f.requests.length,0);
+  }
+  {
+    const f=fixture('invalid-click');
     const failed=await f.execute('left');
     assert.equal(failed.slot.code,70003);
     assert.equal(failed.outcome,'unknown');
     assert.equal((await f.execute('observe')).recovered.left.slot.code,70003);
     f.journal.left=failed.slot;
+    f.projection.offline=true;
+    f.store.serverClickSpend=1;
     assert.equal((await f.execute('observe')).stage,'receipt-missing');
     assert.equal(f.requests.length,1);
     assert.equal(f.store.userInfo.total_click_consume,1000);
+  }
+  {
+    const f=fixture('invalid-right');
+    assert.equal((await f.submit('left')).outcome,'success');f.armRight();
+    assert.equal((await f.submit('right')).slot.code,70003);
+    f.projection.offline=true;
+    assert.equal((await f.execute('observe')).stage,'receipt-missing');
+    assert.equal(f.journal.left.outcome,'success');assert.equal(f.requests.length,2);
+    assert.equal(f.store.userInfo.total_click_consume,2000);
   }
   {
     const f=fixture('cooldown-rejected');

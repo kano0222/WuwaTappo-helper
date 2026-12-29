@@ -654,6 +654,8 @@ GitHub 暂时限流，{0} 后重试	GitHub temporarily rate-limited requests. Re
 等待服务器查询间隔结束	Waiting for the server query interval
 等待服务器确认槽位到期	Waiting for the server to confirm the chest slot is due
 等待桌宠同步服务器余额	Waiting for the desktop pet to sync the server balance
+等待桌宠同步点击数	Waiting for the desktop pet to sync the click count
+无法读取领取保护记录，稍后自动重试	Cannot read the claim protection record. Retrying automatically.
 请切回原账号并连接桌宠后再核对。	Reconnect the pet with the original account before reviewing this operation.
 已停止运行，正在重试保存暂停状态。请暂勿退出后台。	Automation has stopped. Retrying the pause save. Keep the worker running for now.
 账号已变化，已暂停运行。	The account changed. Automation is paused.

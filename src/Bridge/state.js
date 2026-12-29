@@ -53,14 +53,14 @@ const checkQueryAccount=()=>{
   if(!sameAccount())throw accountChanged();
   if(locked())throw new Error('账号或更新状态已变化');
 };
-const accountState=data=>{
+const accountState=(data,queryStartedAt=0)=>{
   if(data?.cuid==null||data.cuid==='')throw new Error('服务端状态格式异常');
   if(String(data.cuid)!==String(account))throw accountChanged();
   const values=['total_click_count','total_click_consume','left_treasure_chest','right_treasure_chest']
     .map(key=>data[key]==null?NaN:Number(data[key]));
   if(!values.every(n=>Number.isSafeInteger(n)&&n>=0))throw Error('服务端状态格式异常');
   const [total,consumed,left,right]=values;
-  return {accountKey,total,consumed,left,right,observedAt:Date.now()};
+  return {accountKey,total,consumed,left,right,queryStartedAt,observedAt:Date.now()};
 };
 const readServer=async(timing,baseline)=>{
   checkQueryAccount();
@@ -81,10 +81,11 @@ const readServer=async(timing,baseline)=>{
       try{
         checkQueryAccount();
         // Bound the shared read itself, not just each observer. A late reply is discarded.
-        if(timing)timing.requestStartedAt=Date.now();
+        const startedAt=Date.now();
+        if(timing)timing.requestStartedAt=startedAt;
         const data=m[__DECODE__](await bounded(Promise.resolve().then(queryUser),8000));
         if(!sameAccount())throw accountChanged();
-        q.state=accountState(data);q.failures=0;return q.state;
+        q.state=accountState(data,startedAt);q.failures=0;return q.state;
       }catch(error){
         const info=failure(error,'query');q.failures++;
         const backoff=Math.min(60000,5000*2**Math.min(4,q.failures-1))+Math.floor(Math.random()*1000);
@@ -99,19 +100,25 @@ const readServer=async(timing,baseline)=>{
   const data=await bounded(q.promise,8000);
   if(!sameAccount())throw accountChanged();
   // A query started by an earlier helper on the same page still returns the original response.
-  return data===q.state?data:(q.state=accountState(data));
+  if(data!==q.state)return q.state=accountState(data);
+  // An older listener may have started this shared query without a timestamp.
+  return data.queryStartedAt==null?{...data,queryStartedAt:0}:data;
 };
 const snapshot=()=>({time:Date.now(),environment,accountKey:sameAccount()?accountKey:null,loggedIn:s.isLoggedIn,locked:locked(),
   available:s.totalClickCount,cumulative:s.cumulativeClickCount,local:s.localClickCount,consumed:s.serverClickConsume,serverTotal:s.serverClickTotal,
   reportedClickTotal:sameAccount()&&report&&report===globalThis.__TAPPO_HELPER_CLICK_REPORT__&&
     report.account===account&&report.total===s.serverClickTotal?report.total:null,
+  recentReportTotal:sameAccount()&&report?.evidenceLostAccount===account&&report.regressedTotal!=null&&
+    Date.now()>=report.evidenceLostAt&&Date.now()-report.evidenceLostAt<30000?report.regressedTotal:null,
   clickReportTiming:sameAccount()?clickReportTiming(report,account):null,
   left:Number(s.userInfo?.left_treasure_chest),right:Number(s.userInfo?.right_treasure_chest),
   claimBusy:!!(globalThis.__TAPPO_HELPER_TX__?.busy&&globalThis.__TAPPO_HELPER_TX__.accountKey===accountKey)});
-const claimClickNum=(total,local)=>{
+const claimClickNum=(total,local,blockedClickNum)=>{
   if(!Number.isSafeInteger(local.serverTotal))return null;
-  if(local.serverTotal<=total)return total;
-  return local.reportedClickTotal===local.serverTotal?local.serverTotal:null;
+  if(local.serverTotal>total&&local.reportedClickTotal!==local.serverTotal)return null;
+  const selected=Math.max(total,local.serverTotal);
+  if(selected<local.recentReportTotal||blockedClickNum!=null&&selected<=blockedClickNum)return null;
+  return selected;
 };
 const beginNativeCooldown=owner=>{
   const previous=globalThis.__TAPPO_HELPER_NATIVE_COOLDOWN__;

@@ -27,6 +27,7 @@
   if(!contextMatches())return {...snapshot(),operationId:id,outcome:'unknown',failureStage:'account'};
   const matches=tx?.id===id&&tx.accountKey===expectedAccount&&tx.store===s;
   const missing=()=>({...snapshot(),operationId:id,outcome:'unknown',failureStage:'receipt-missing',
+    clickNum:matches&&tx.sent&&tx.stage==='request'&&tx.error?.code===70003?tx.clickNum:null,
     code:matches?tx.error?.code??0:0,httpStatus:matches?tx.error?.httpStatus??0:0});
   if(__RECOVER__&&matches){
     if(!tx.busy&&tx.sent&&!tx.reward&&tx.rejection===null)return missing();
@@ -146,8 +147,8 @@
       const local=snapshot();
       tx.before={...local,left:tx.initial.left,right:tx.initial.right};const before=tx.before;
       const skip=(reason='领取条件已变化')=>({outcome:'skipped',skipped:true,reason,confirmedServer:tx.initial});
-      const clickNum=claimClickNum(tx.initial.total,before);
-      if(clickNum===null){tx.result=skip('等待服务器同步点击数');return;}
+      const clickNum=claimClickNum(tx.initial.total,before,__BEFORE_BLOCKEDCLICKNUM__);
+      if(clickNum===null||clickNum<baseline?.total){tx.result=skip('等待服务器同步点击数');return;}
       if(!Number.isSafeInteger(before.cumulative)||!Number.isSafeInteger(before.available)||before.available<1000||
          tx.initial.total-tx.initial.consumed<1000||hasUnsettledSpend()||
          before.left!==__BEFORE_LEFT__||before.right!==__BEFORE_RIGHT__||before[side]>Date.now()||

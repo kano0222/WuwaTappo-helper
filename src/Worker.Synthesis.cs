@@ -145,7 +145,7 @@ namespace Tappo {
                     throw new InvalidOperationException("操作仍在确认中，请等待完成后再处理。");
                 if(CompleteSynthesis(journal,journal.synthesisReceipt))return;
             }
-            store.ResolvePending(expectedHash);
+            store.ResolvePending(expectedHash,now());
         }
     }
 }
