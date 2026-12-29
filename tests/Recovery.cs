@@ -15,6 +15,48 @@ namespace Tappo {
             if(journal.action.side=="left")after.left=900000;else after.right=900000;
             after.confirmedServer=Server(after);client.State=Tests.Copy(after);return after;
         }
+        static async Task StalledSync(string root,bool pair) {
+            var store=new RuntimeStore(Path.Combine(root,"stalled-"+pair));
+            var client=new FakeClient();
+            var journal=store.Begin(new Plan {kind=pair?"claim-pair":"claim",side="left"},Tests.Copy(client.State),Server(client.State));
+            journal.singleReward=new RewardReceipt {assetId=123,quantityBefore=1};
+            journal.clickNum=4015;
+            if(pair) {
+                journal.bagBefore=new System.Collections.Generic.Dictionary<string,long>{{"123",1}};
+                journal.left=new PairSlot {id=journal.id,outcome="success",assetId=123,cost=1000,clickNum=4000,sentAt=1,receivedAt=2};
+                journal.right=new PairSlot {id="right",outcome="success",assetId=123,cost=1000,clickNum=4015,sentAt=3,receivedAt=40000};
+            }
+            store.Write("pending.json",journal);
+            // The first minute is normal. Neither cached reads nor partial progress restart the clock.
+            long[] times={100000,101000,171000,241000,340000,401000,500000};
+            int loop=0,calls=0;
+            Func<ServerState> observe=()=>{
+                calls++;
+                var server=Server(journal.before);
+                server.observedAt=loop==2?times[1]:times[loop];
+                if(loop>=3)server.consumed+=1000;
+                return server;
+            };
+            client.RecoveryResult=j=>new Snapshot {operationId=j.id,accountKey=j.before.accountKey,
+                observedServer=observe(),outcome="pending",failureStage="verify",syncWaiting=true,
+                reward=j.singleReward,claimReceivedAt=40000,verificationStopped=j.review!=null&&j.review.Due(times[loop])};
+            if(pair)client.PairResult=(j,cmd)=>new PairResult {operationId=j.id,accountKey=j.before.accountKey,
+                server=observe(),outcome="pending",stage=cmd=="observe"?"verify":"unexpected"};
+            Worker worker=null;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                var review=store.Read<Journal>("pending.json").review;
+                if(loop==0)Check(review==null,"first minute wrote review state");
+                else {
+                    Check(review!=null&&review.startedAt==101000&&review.held==(loop>=5),"wrong sync hold at "+times[loop]);
+                    Check(review.attempts==(loop<=2?1:loop<=4?2:3),"unexpected observation count");
+                }
+                if(++loop==times.Length)worker.RequestDisconnect();
+                return Task.FromResult(0);
+            },()=>times[Math.Min(loop,times.Length-1)]);
+            await worker.Run();
+            Check(calls==6&&client.Claims==0&&client.Boosts==0&&new ClaimHistory(store,null).Total==0,
+                "held sync repeated, sent a new operation or credited a reward");
+        }
         static async Task ReviewTimeout(string root,bool pair,bool localSync=false) {
             var store=new RuntimeStore(Path.Combine(root,pair?"pair-review":localSync?"local-sync-review":"single-review"));
             var client=new FakeClient();
@@ -308,6 +350,40 @@ namespace Tappo {
             }
         }
 
+        static async Task ArchiveCooldown(string root,bool pair) {
+            var store=new RuntimeStore(Path.Combine(root,"archive-cooldown-"+pair));
+            var client=new FakeClient();var local=client.State;
+            local.time=500000;local.left=local.right=1000;local.cumulative=local.serverTotal=5000;local.available=3000;
+            var journal=store.Begin(new Plan {kind=pair?"claim-pair":"claim",side="left"},Tests.Copy(local),Server(local));
+            journal.review=new ClaimReview {held=true,firstStage="verify",attempts=3};
+            local.left=900000;
+            if(pair) {
+                local.right=900000;
+                journal.left=new PairSlot {id=journal.id,outcome="success",assetId=123,cost=1000,clickNum=5000,sentAt=1,receivedAt=2,applied=true,receiptCooldown=local.left};
+                journal.right=new PairSlot {id="second",outcome="success",assetId=124,cost=1000,clickNum=5000,sentAt=3,receivedAt=4,applied=true,receiptCooldown=local.right};
+            } else {
+                journal.receiptCooldown=local.left;
+                journal.claimReceipt=ClaimEntry.FromReceipt(journal.id,2,new RewardReceipt {assetId=123,quantityBefore=0,quantityAfter=1});
+            }
+            store.Write("pending.json",journal);
+            local.consumed+=pair?2000:1000;local.available=local.cumulative-local.consumed;
+            client.ServerResult=()=>{var server=Server(local);server.left=server.right=1000;return server;};
+            string selected=null;
+            client.ClaimResult=()=>{selected=store.Read<Journal>("pending.json").action.side;return new Snapshot {accountKey=local.accountKey,skipped=true,outcome="skipped"};};
+            client.PairResult=(j,cmd)=>{selected=cmd;return new PairResult {operationId=j.id,accountKey=local.accountKey,outcome="skipped"};};
+            int loops=0;Worker worker=null;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                if(++loops==1)store.Write("control.json",new Command {targetSession=worker.Status.identity.session,
+                    id="archive",action="reset",pendingHash=store.PendingHash()});
+                if(loops>=3||selected!=null||client.Boosts>0)worker.RequestDisconnect();
+                local.time+=ms;return Task.FromResult(0);
+            },()=>local.time);
+            await worker.Run();
+            Check(worker.Status.resetError==null&&!store.Exists("pending.json")&&new ClaimHistory(store,null).Total==0&&
+                (pair?selected==null&&client.Boosts==1:selected=="right"&&client.Claims==1),
+                "stale server cooldown after archive dispatched "+selected+" pair="+pair);
+        }
+
         static async Task ArchiveSync(string root,string mode,bool claim) {
             var store=new RuntimeStore(Path.Combine(root,"archive-"+mode+"-"+claim));
             var client=new FakeClient();
@@ -449,6 +525,10 @@ namespace Tappo {
                 foreach(var mode in new[]{"server","locked","late","failed-switch","retry","unlock","normal"})
                     foreach(var claim in new[]{false,true})await ArchiveSync(root,mode,claim);
                 await LateSync(root);
+                await ArchiveCooldown(root,false);
+                await ArchiveCooldown(root,true);
+                await StalledSync(root,false);
+                await StalledSync(root,true);
                 await ReviewTimeout(root,false);
                 await ReviewTimeout(root,false,localSync:true);
                 await ReviewTimeout(root,true);

@@ -118,10 +118,10 @@ namespace Tappo {
                     Check(panel.E<StackPanel>("RunDetails").Visibility==Visibility.Collapsed&&
                         panel.E<Border>("StatusArea").ActualHeight==normalHeight,"running status adds a redundant row");
                     Check(panel.E<TextBlock>("AvailableValue").ToolTip==null,"current count shows a redundant read timestamp hint");
-                    status.message="等待桌宠同步点击数";panel.Refresh();
-                    Check(panel.E<TextBlock>("MainMessage").Text==status.message,"click sync wait was hidden");
-                    status.message="无法读取领取保护记录，稍后自动重试";panel.Refresh();
-                    Check(panel.E<TextBlock>("MainMessage").Text==status.message,"guard read error was hidden");
+                    foreach(var wait in new[]{"等待桌宠同步点击数","等待桌宠同步已消耗次数","等待桌宠上报点击数","无法读取领取保护记录，稍后自动重试"}) {
+                        status.message=wait;panel.Refresh();
+                        Check(panel.E<TextBlock>("MainMessage").Text==wait,"sync wait was hidden: "+wait);
+                    }
                     status.message=null;panel.Refresh();
                     RunButtonStates(panel,output,"stop");
                     status.paused=true;status.manuallyPaused=true;Render(panel,output,"paused");command=null;

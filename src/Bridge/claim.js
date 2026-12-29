@@ -35,19 +35,22 @@
     if(!tx.sent||tx.busy||Date.now()<(tx.nextRetryAt??0)||['confirmed','rejected','skipped'].includes(observed.outcome))return observed;
     // A surviving page may still run the previous helper's tx.start closure.
     // Classify only completed, receipt-backed observations using fields shared by both versions.
-    // syncSlots returns null when local spending blocks a write. Do not count
-    // an incomplete server projection, an in-flight read or a cached error.
+    // A completed account read may still be waiting for debit, cooldown or total.
     const server=tx.observedServer;
-    const localConflict=tx.stage==='local-sync'&&tx.applied&&tx.initial&&server&&
+    const localConflict=tx.stage==='local-sync'&&tx.initial&&server&&
       server.accountKey===expectedAccount&&server.consumed===tx.initial.consumed+1000&&
       server[side]>tx.initial[side]&&server[other]===tx.initial[other]&&server.total>=tx.clickNum&&
       !tx.bagTask&&Date.now()>=(tx.bagRetryAt??0)&&
-      (hasUnsettledSpend()||observed.consumed!==server.consumed);
+      (tx.applied&&(hasUnsettledSpend()||observed.consumed!==server.consumed)||
+       tx.reward?.quantityAfter>tx.reward?.quantityBefore);
     const failed=observed.outcome==='unknown'&&!tx.error&&tx.receipt&&tx.reward&&tx.observedServer&&
       (localConflict||tx.stage==='verify'||(tx.stage==='reward-verify'&&tx.waitReason==='reward'&&
         tx.reward.quantityAfter<=tx.reward.quantityBefore));
     if(failed)observed.verificationFailed=true;
-    const finalCheck=failed&&saved?.reviewDue;
+    const waiting=observed.outcome==='pending'&&!tx.error&&tx.receipt&&tx.reward&&server&&
+      tx.stage==='verify'&&!!tx.waitReason&&tx.waitReason!=='reward';
+    if(waiting)observed.syncWaiting=true;
+    const finalCheck=(failed||waiting)&&saved?.reviewDue;
     tx.result=null;
     // The cached result can predate this poll by a full retry interval. Only stop
     // on a failed check started after the deadline, never on the cached result.
@@ -107,8 +110,8 @@
     if(!waits.length)tx.accountSatisfiedAt??=server.observedAt;
     // The account query can supply a fresh slot before the debit or reward is visible.
     const olderThanReceipt=local[side]===tx.receiptCooldown&&server[side]<tx.receiptCooldown;
-    if(tx.applied&&!waits.includes('cooldown')&&server.total>=tx.initial.total&&!olderThanReceipt){
-      if(!syncSlots(server,false)){tx.result={outcome:'unknown'};return;}
+    if(tx.applied&&local.consumed===tx.before.consumed+1000&&!waits.includes('cooldown')&&server.total>=tx.initial.total&&!olderThanReceipt){
+      if(!syncSlots(server,false)&&!waits.length){tx.result={outcome:'unknown'};return;}
       tx.stage='verify';
     }
     if(waits.length){tx.waitReason=waits.join('.');tx.result=null;return;}
@@ -119,12 +122,17 @@
     const bag=await finalClaimBag(tx,readBag,qualifies,bagAttempt,server.observedAt);check();
     tx.reward.quantityAfter=quantity(bag,tx.reward.assetId);
     if(tx.reward.quantityAfter<=tx.reward.quantityBefore){tx.waitReason='reward';tx.result=Date.now()-tx.startedAt>60000?{outcome:'unknown'}:null;return;}
-    if(!tx.applied){
-      const current=snapshot();
+    // A late native refresh can roll back the local debit. Only reconcile after
+    // the receipt, account and inventory all agree on this exact purchase.
+    const current=snapshot();
+    if(!tx.applied||current.consumed===tx.before.consumed){
+      tx.stage='local-sync';
       if(hasUnsettledSpend()||current[other]!==server[other]||
          ![tx.before[side],server[side],tx.receiptCooldown].includes(current[side])||
          ![tx.before.consumed,server.consumed].includes(current.consumed)||
-         (current.consumed!==server.consumed&&current.available<1000))throw uncertain();
+         (current.consumed!==server.consumed&&(!Number.isSafeInteger(current.available)||current.available<1000))){
+        tx.result={outcome:'unknown'};return;
+      }
       if(current.consumed!==server.consumed)
         s.updateUserInfo({...s.userInfo,total_click_consume:server.consumed});
       const applied=snapshot();
@@ -151,7 +159,7 @@
       if(clickNum===null||clickNum<baseline?.total){tx.result=skip('等待服务器同步点击数');return;}
       if(!Number.isSafeInteger(before.cumulative)||!Number.isSafeInteger(before.available)||before.available<1000||
          tx.initial.total-tx.initial.consumed<1000||hasUnsettledSpend()||
-         before.left!==__BEFORE_LEFT__||before.right!==__BEFORE_RIGHT__||before[side]>Date.now()||
+         before.left!==__BEFORE_LEFT__||before.right!==__BEFORE_RIGHT__||before[side]>Date.now()||local[side]>Date.now()||
          before.consumed!==__BEFORE_CONSUMED__||tx.initial.consumed!==before.consumed){tx.result=skip();return;}
       tx.stage='request';
       let data,invalidated=false;

@@ -47,7 +47,7 @@ namespace Tappo {
         public long? serverObservedAt, receiptCooldown, clickNum, reportedClickTotal, claimReceivedAt;
         public long? recentReportTotal, blockedClickNum;
         public long? bagSatisfiedAt, accountSatisfiedAt;
-        public bool verificationFailed, verificationStopped;
+        public bool verificationFailed, verificationStopped, syncWaiting;
         public RewardReceipt reward; public bool rewardVerified,uiRefreshRequested;
         public string nativeCooldownProbe;
         public ClickReportTiming clickReportTiming;
@@ -161,6 +161,7 @@ namespace Tappo {
     internal sealed class ClaimReview {
         public long startedAt;
         public int attempts;
+        public long lastSyncAt;
         public string firstStage;
         public long? firstQuantity, secondQuantity;
         public bool held,manuallyPaused;
@@ -199,69 +200,49 @@ namespace Tappo {
         public ClaimEntry claimReceipt;
         public RewardReceipt singleReward;
     }
-    internal sealed class PendingClaimClick {
-        public string operationId,accountKey;
-        public long clickNum;
-        public int code;
-    }
     internal sealed class ClaimClickBlock {
         // Absent JSON fields must not become valid zero-valued baselines.
         public long clickNum=-1, consumed=-1, deadline=-1;
-        public string side,operationId;
+        public string side;
         public long retryAt;
-        public int waitSeconds=-1;
-        // A temporary account hold carries at most one known failure, never another hold.
-        public ClaimClickBlock lastFailure;
+        internal const int DelayMs=300000;
         const long MaxCount=9007199254740991L;
         internal bool Valid(string key,long current) {
-            if(string.IsNullOrEmpty(key)||retryAt<=0||retryAt>current+300000)return false;
-            if(waitSeconds==0)return side=="left"&&clickNum==MaxCount&&consumed==MaxCount&&deadline==MaxCount&&
-                (lastFailure==null||key!="*"&&lastFailure.waitSeconds>0&&lastFailure.Valid(key,current));
-            return key!="*"&&lastFailure==null&&(side=="left"||side=="right")&&consumed>=0&&clickNum>=1000&&clickNum<=MaxCount&&consumed<=clickNum-1000&&
-                deadline>=0&&deadline<=MaxCount&&(waitSeconds==60||waitSeconds==120||waitSeconds==240||waitSeconds==300);
+            if(string.IsNullOrEmpty(key)||retryAt<=0||retryAt>current+ClaimClickBlock.DelayMs)return false;
+            if(clickNum==MaxCount&&consumed==MaxCount&&deadline==MaxCount)
+                return side=="left";
+            return key!="*"&&(side=="left"||side=="right")&&consumed>=0&&clickNum>=1000&&clickNum<=MaxCount&&consumed<=clickNum-1000&&
+                deadline>=0&&deadline<=MaxCount;
         }
         internal static ClaimClickBlock Unavailable(long until) {
             return new ClaimClickBlock {side="left",clickNum=MaxCount,consumed=MaxCount,
-                deadline=MaxCount,retryAt=until,waitSeconds=0};
+                deadline=MaxCount,retryAt=until};
         }
 
         internal bool AppliesTo(ServerState server) {
             return server.consumed<=consumed&&server.Slot(side)<=deadline;
         }
-        internal void Schedule(long confirmedAt,ClaimClickBlock previous) {
-            // A failed archive can be retried with different access to the same backup.
-            if(previous!=null&&previous.waitSeconds==0)previous=previous.lastFailure;
-            if(waitSeconds==0) {
-                lastFailure=previous;
-                return;
-            }
-            bool repeated=previous!=null&&previous.clickNum==clickNum&&previous.consumed==consumed&&
-                previous.side==side&&previous.deadline==deadline;
-            // The guard can survive a failed archive. Only a new request counts as another failure.
-            bool sameOperation=repeated&&!string.IsNullOrEmpty(operationId)&&operationId==previous.operationId;
-            waitSeconds=!repeated?60:sameOperation?previous.waitSeconds:Math.Min(300,previous.waitSeconds*2);
-            retryAt=confirmedAt+waitSeconds*1000L;
-        }
-
-        internal static ClaimClickBlock From(Journal journal) {
-            if(journal==null||string.IsNullOrEmpty(journal.ReviewAccount)||journal.server==null||
-               journal.server.accountKey!=journal.ReviewAccount||!journal.server.consumed.HasValue)return null;
+        internal static ClaimClickBlock From(Journal journal,long until) {
+            if(journal==null||string.IsNullOrEmpty(journal.ReviewAccount))return null;
             var side=journal.action.side;
             var number=journal.clickNum;
-            long consumed=journal.server.consumed.Value;
+            var server=journal.server;
+            long? consumed=server==null?null:server.consumed;
             if(journal.action.kind=="claim-pair") {
                 var slot=journal.right??journal.left;
-                if(slot==null||slot.code!=70003||slot.outcome!="unknown"||!slot.sentAt.HasValue)return null;
+                if(slot==null||slot.code!=70003||slot.outcome!="unknown")return null;
+                if(!slot.sentAt.HasValue)return Unavailable(until);
                 side=journal.right==null?"left":"right";
                 // The successful left debit belongs to the baseline of the failed right request.
                 if(side=="right")consumed+=1000;
                 number=slot.clickNum;
             } else if(journal.action.kind!="claim"||journal.claimErrorCode!=70003||journal.claimReceipt!=null)return null;
-            // Older single claims can have a lower on-wire count than the worker's first query.
-            if((side!="left"&&side!="right")||!journal.server.Slot(side).HasValue||
-               !(number>=consumed+1000&&number<=9007199254740991L))return null;
-            return new ClaimClickBlock {operationId=journal.id,side=side,deadline=journal.server.Slot(side).Value,
-                consumed=consumed,clickNum=number.Value};
+            // Only a known 70003 needs protection. Incomplete evidence cannot release it early.
+            if(server==null||server.accountKey!=journal.ReviewAccount||!(consumed>=0)||
+               (side!="left"&&side!="right")||!(server.Slot(side)>=0&&server.Slot(side)<=MaxCount)||
+               !(number>=consumed+1000&&number<=MaxCount))return Unavailable(until);
+            return new ClaimClickBlock {side=side,deadline=server.Slot(side).Value,
+                consumed=consumed.Value,clickNum=number.Value,retryAt=until};
         }
     }
     internal sealed class RuntimeStore {
@@ -313,47 +294,15 @@ namespace Tappo {
             return journal;
         }
         public void ClearPending() { File.Delete(FilePath("pending.json")); }
-        const string PendingClickFile="pending-claim-click.json";
         internal void SaveClaimEvidence(Journal journal) {
-            try {Write("pending.json",journal);return;}
-            catch(IOException) {}
-            catch(UnauthorizedAccessException) {}
-            // Other observations remain optional. A known 70003 is required for offline confirmation too.
-            if(journal.claimErrorCode==70003&&journal.clickNum.HasValue)
-                Write(PendingClickFile,new PendingClaimClick {operationId=journal.id,accountKey=journal.ReviewAccount,
-                    code=journal.claimErrorCode,clickNum=journal.clickNum.Value});
+            // Keep an uncertain 70003 observation in memory until its original journal is writable.
+            try {Write("pending.json",journal);}
+            catch(IOException) {if(journal.claimErrorCode==70003)throw;}
+            catch(UnauthorizedAccessException) {if(journal.claimErrorCode==70003)throw;}
         }
         static bool InvalidClickData(Exception error) {
             return error is ArgumentException||error is InvalidOperationException||error is FormatException||
                 error is OverflowException||error is InvalidCastException;
-        }
-        ClaimClickBlock PendingClickBlock(Journal pending,long current,out bool restored) {
-            restored=false;
-            var block=ClaimClickBlock.From(pending);
-            if(block!=null||pending==null||pending.action==null||pending.action.kind!="claim"||pending.claimReceipt!=null||
-               string.IsNullOrEmpty(pending.id)||string.IsNullOrEmpty(pending.ReviewAccount))return block;
-
-            // Only an incomplete single claim can need the backup. Never assume an unreadable file is unrelated.
-            var uncertain=ClaimClickBlock.Unavailable(current+300000);
-            uncertain.operationId=pending.id;
-            var absent=pending.claimErrorCode==70003?uncertain:null;
-            PendingClaimClick saved;
-            try {saved=Json.Decode<PendingClaimClick>(ReadText(FilePath(PendingClickFile)));}
-            catch(FileNotFoundException) {return absent;}
-            catch(Exception e) {
-                if(e is IOException||e is UnauthorizedAccessException||InvalidClickData(e))return uncertain;
-                throw;
-            }
-            if(saved==null)return uncertain;
-            if(!string.IsNullOrEmpty(saved.operationId)&&saved.operationId!=pending.id||
-               !string.IsNullOrEmpty(saved.accountKey)&&saved.accountKey!=pending.ReviewAccount)return absent;
-            if(saved.operationId!=pending.id||saved.accountKey!=pending.ReviewAccount||saved.code!=70003||
-               pending.clickNum.HasValue&&pending.clickNum!=saved.clickNum)return uncertain;
-            pending.claimErrorCode=saved.code;
-            pending.clickNum=saved.clickNum;
-            block=ClaimClickBlock.From(pending);
-            restored=block!=null;
-            return block??uncertain;
         }
         const string ClickBlocksFile="claim-click-blocks.json";
         Dictionary<string,ClaimClickBlock> ReadClickBlocks(long current) {
@@ -370,7 +319,7 @@ namespace Tappo {
             var path=FilePath(ClickBlocksFile);
             var backup=path+"."+File.GetLastWriteTimeUtc(path).Ticks+".invalid";
             if(!File.Exists(backup))File.Copy(path,backup);
-            var fallback=new Dictionary<string,ClaimClickBlock>{{"*",ClaimClickBlock.Unavailable(current+300000)}};
+            var fallback=new Dictionary<string,ClaimClickBlock>{{"*",ClaimClickBlock.Unavailable(current+ClaimClickBlock.DelayMs)}};
             Write(ClickBlocksFile,fallback);
             return fallback;
         }
@@ -409,24 +358,16 @@ namespace Tappo {
             }
             Directory.CreateDirectory(FilePath("history"));
             // Persist before removing pending.json, including when confirmed with the worker offline.
-            bool restored;
             var current=confirmedAt??Now;
-            var block=PendingClickBlock(pending,current,out restored);
+            var block=ClaimClickBlock.From(pending,current+ClaimClickBlock.DelayMs);
             if(block!=null) {
                 var blocks=ReadClickBlocks(current);
-                ClaimClickBlock previous;
-                blocks.TryGetValue(pending.ReviewAccount,out previous);
-                block.Schedule(current,previous);
                 blocks[pending.ReviewAccount]=block;
                 Write(ClickBlocksFile,blocks);
             }
             var name="history/pending-"+DateTimeOffset.UtcNow.ToString("yyyyMMddTHHmmssfffZ")+"-"+Guid.NewGuid().ToString("N")+".json";
             Write(name+".resolution.json",new {resolvedAt=DateTimeOffset.UtcNow.ToString("o"),resolution="user-confirmed-end-without-retry",originalOutcome="unknown",originalSha256=expectedHash,replayed=false});
             File.Move(FilePath("pending.json"),FilePath(name));
-            if(restored) {
-                try {File.Delete(FilePath(PendingClickFile));}
-                catch(IOException) {} catch(UnauthorizedAccessException) {}
-            }
             Log("pending-resolved",new {archive=name,originalSha256=expectedHash,disabledUpgrade,action=pending==null||pending.action==null?null:pending.action.kind});
             return name;
         }

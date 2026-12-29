@@ -142,8 +142,6 @@ namespace Tappo {
                     Stage("FixedPairWorker");FixedPairWorker().GetAwaiter().GetResult();
                     Stage("ClaimClickSync");ClaimClickSync().GetAwaiter().GetResult();
                     Stage("ClaimClickPersistence");ClaimClickPersistence().GetAwaiter().GetResult();
-                    Stage("ClaimClickBackup");ClaimClickBackup().GetAwaiter().GetResult();
-                    Stage("ClaimArchiveRetry");ClaimArchiveRetry().GetAwaiter().GetResult();
                     Stage("ClaimRetryDeadline");ClaimRetryDeadline().GetAwaiter().GetResult();
                     Stage("PairScheduling");PairScheduling().GetAwaiter().GetResult();
                     Stage("ConnectionChecks");checks+=ConnectionChecks.Run().GetAwaiter().GetResult();
@@ -730,7 +728,7 @@ namespace Tappo {
                 if(scenario=="pair") {
                     var reopened=new RuntimeStore(store.Root);var server=client.ServerResult();
                     var block=reopened.ClickBlock(server.accountKey);
-                    Check(block.clickNum==4000&&block.retryAt==heldAt+48000+60000,"restart lost click block or changed deadline");
+                    Check(block.clickNum==4000&&block.retryAt==heldAt+48000+300000,"restart lost click block or changed deadline");
                     Check(reopened.ClickBlock("another")==null,"block leaked across accounts");
                 }
             }
@@ -748,68 +746,44 @@ namespace Tappo {
             Check(rightStore.ClickBlock(baseline.accountKey).retryAt==rightBlock.retryAt,"lock release did not restore the original guard");
         }
         static async Task ClaimClickPersistence() {
-            const string guards="claim-click-blocks.json",backup="pending-claim-click.json";
+            const string guards="claim-click-blocks.json";
             var store=Store();var client=new FakeClient();var state=client.State;
             var baseline=new ServerState {accountKey=state.accountKey,total=4000,consumed=2000,left=1000,right=900000};
-            var claim=store.Begin(new Plan {kind="claim",side="left"},Copy(state),baseline);
-            var hash=store.PendingHash();
+            store.Begin(new Plan {kind="claim",side="left"},Copy(state),baseline);
             client.RecoveryResult=j=>new Snapshot {operationId=j.id,accountKey=state.accountKey,outcome="unknown",
                 failureStage="receipt-missing",clickNum=4015,code=70003};
-            Worker worker=null;int loops=0;
-            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
-                if(++loops>=2)worker.RequestDisconnect();
-                return Task.FromResult(0);
-            },()=>100000);
-            using(File.OpenRead(store.FilePath("pending.json")))await worker.Run();
-            Check(client.Recoveries==1&&client.Claims==0&&store.PendingHash()==hash&&store.Exists(backup),
-                "locked single claim lost its fallback or repeated recovery");
-            // Reopen with no worker memory. Losing the archive race must not count as another 70003.
-            store=new RuntimeStore(store.Root);
-            using(File.OpenRead(store.FilePath("pending.json")))Reject(()=>store.ResolvePending(hash,148000),"locked archive moved");
-            var first=store.ClickBlock(state.accountKey,148000);
-            Check(store.PendingHash()==hash&&store.Exists(backup)&&first!=null&&first.clickNum==4015&&
-                first.operationId==claim.id&&first.retryAt==208000,"offline confirmation lost the actual sent count");
-            store=new RuntimeStore(store.Root);
-            store.ResolvePending(hash,149000);
-            var retry=store.ClickBlock(state.accountKey,149000);
-            Check(!store.Exists(backup)&&!store.Exists("pending.json")&&retry.waitSeconds==60&&retry.retryAt==209000,
-                "archive retry doubled the wait or lost the confirmation deadline");
-            var next=store.Begin(new Plan {kind="claim",side="left"},Copy(state),baseline);
-            next.clickNum=4015;next.claimErrorCode=70003;store.Write("pending.json",next);
-            store.ResolvePending(store.PendingHash(),210000);
-            Check(store.ClickBlock(state.accountKey,210000).retryAt==330000,"a distinct failure did not double the wait");
-
-            var locked=Store();var recovering=new FakeClient {RecoveryResult=client.RecoveryResult};
-            locked.Begin(new Plan {kind="claim",side="left"},Copy(state),baseline);
-            locked.Write(backup,new {operationId=claim.id,accountKey=state.accountKey,code=70003,clickNum=4000});
-            long now=100000;bool deferred=false;loops=0;
-            using(var primary=File.OpenRead(locked.FilePath("pending.json")))
-            using(var secondary=File.OpenRead(locked.FilePath(backup))) {
-                worker=new Worker(locked,()=>Task.FromResult<IAppClient>(recovering),c=>Task.FromResult(0),ms=>{
+            Worker worker=null;int loops=0;long now=100000;
+            using(var primary=File.OpenRead(store.FilePath("pending.json"))) {
+                worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
                     if(++loops==1) {
-                        deferred=worker.Status.recovering&&worker.Status.readRetryAt.HasValue;
-                        primary.Dispose();secondary.Dispose();
+                        Check(worker.Status.recovering,"failed save allowed confirmation");
+                        primary.Dispose();
                     } else worker.RequestDisconnect();
                     now+=10000;return Task.FromResult(0);
                 },()=>now);
                 await worker.Run();
             }
-            var saved=locked.Read<Journal>("pending.json");
-            Check(deferred&&saved.claimErrorCode==70003&&saved.clickNum==4015&&recovering.Recoveries==1&&
-                recovering.Claims==0&&worker.Status.recoveryStage=="receipt-missing","double lock lost or repeated the observation");
-            using(File.Open(locked.FilePath(backup),FileMode.Open,FileAccess.Read,FileShare.None))
-                locked.ResolvePending(locked.PendingHash(),now);
-            Check(!locked.Exists("pending.json")&&locked.ClickBlock(state.accountKey,now).retryAt==now+60000,
-                "complete primary still depended on the locked backup");
-
-            foreach(var foreignAccount in new[]{false,true}) {
-                var other=Store();var j=other.Begin(new Plan {kind="claim",side="left"},Copy(state),baseline);
-                other.Write(backup,new {operationId=foreignAccount?j.id:claim.id,accountKey=foreignAccount?"other":state.accountKey,
-                    code=70003,clickNum=4015});
-                other.ResolvePending(other.PendingHash(),100000);
-                Check(!other.Exists(guards),"unrelated fallback blocked another claim");
+            var saved=store.Read<Journal>("pending.json");
+            Check(saved.claimErrorCode==70003&&saved.clickNum==4015&&client.Recoveries==1&&client.Claims==0,
+                "save retry lost or repeated the observation");
+            var hash=store.PendingHash();
+            using(File.OpenRead(store.FilePath("pending.json")))Reject(()=>store.ResolvePending(hash,148000),"locked archive moved");
+            store.ResolvePending(hash,149000);
+            var first=store.ClickBlock(state.accountKey,149000);
+            Check(first.retryAt==449000&&first.clickNum==4015&&!store.Exists("pending.json"),"archive retry changed fixed protection");
+            foreach(bool pair in new[]{false,true})foreach(bool invalidClick in new[]{false,true}) {
+                var incomplete=Store();
+                var j=incomplete.Begin(new Plan {kind=pair?"claim-pair":"claim",side="left"},Copy(state),baseline);
+                if(pair) {j.left.outcome="unknown";j.left.code=invalidClick?70003:0;}
+                else j.claimErrorCode=invalidClick?70003:0;
+                incomplete.Write("pending.json",j);
+                incomplete.ResolvePending(incomplete.PendingHash(),100000);
+                var guard=incomplete.ClickBlock(state.accountKey,100000);
+                Check(invalidClick?guard!=null&&guard.retryAt==400000&&guard.AppliesTo(baseline):!incomplete.Exists(guards),
+                    "missing receipt used the wrong protection");
+                Check(incomplete.ClickBlock("other",100000)==null,"protection leaked across accounts");
             }
-            foreach(var field in new[]{"retryAt","clickNum","consumed","side","deadline","waitSeconds"}) {
+            foreach(var field in new[]{"retryAt","clickNum","consumed","side","deadline"}) {
                 var broken=Store();
                 var record=Json.Decode<Dictionary<string,object>>(Json.Encode(first));record.Remove(field);
                 broken.Write(guards,new Dictionary<string,object>{{state.accountKey,record}});
@@ -819,112 +793,6 @@ namespace Tappo {
                     new RuntimeStore(broken.Root).ClickBlock("another",399999).retryAt==400000&&
                     RuntimeStore.ReadText(Directory.GetFiles(broken.Runtime,"*.invalid").Single())==original,
                     "missing "+field+" bypassed or extended the damaged-file wait");
-            }
-        }
-        static async Task ClaimClickBackup() {
-            const string backup="pending-claim-click.json";
-            foreach(var mode in new[]{"complete","empty","malformed","locked","conflict","missing-count","guard-locked"}) {
-                var store=Store();var client=new FakeClient();var state=client.State;
-                long now=100000;
-                state.time=now;state.left=1000;state.right=900000;state.serverTotal=4000;state.local=0;
-                var server=new ServerState {accountKey=state.accountKey,total=4000,consumed=2000,left=1000,right=900000};
-                var j=store.Begin(new Plan {kind="claim",side="left"},Copy(state),server);
-                if(mode=="complete"||mode=="missing-count")j.claimErrorCode=70003;
-                if(mode=="complete"||mode=="conflict")j.clickNum=4015;
-                store.Write("pending.json",j);
-                var hash=store.PendingHash();
-                if(mode=="conflict")store.Write(backup,new {operationId=j.id,accountKey=state.accountKey,code=70003,clickNum=4000});
-                else if(mode!="missing-count")File.WriteAllText(store.FilePath(backup),mode=="empty"?"":"{");
-                if(mode=="guard-locked") {
-                    using(File.Open(store.FilePath("claim-click-blocks.json"),FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))
-                        Reject(()=>store.ResolvePending(hash,now),"archived without persisting the fallback wait");
-                    Check(store.PendingHash()==hash&&store.Exists(backup),"failed guard write lost evidence");
-                    continue;
-                }
-                using(mode=="locked"?File.Open(store.FilePath(backup),FileMode.Open,FileAccess.Read,FileShare.None):null)
-                    store.ResolvePending(hash,now);
-                store=new RuntimeStore(store.Root);
-                var guard=store.ClickBlock(state.accountKey,now);
-                Check(!store.Exists("pending.json")&&guard!=null&&guard.operationId==j.id&&
-                    guard.retryAt==(mode=="complete"?160000:400000)&&store.ClickBlock("other",now)==null&&
-                    store.Exists(backup)==(mode!="missing-count"),mode+" wrong backup ownership or deadline");
-                if(mode=="complete") {
-                    Check(guard.clickNum==4015,"damaged backup changed the primary count");
-                    continue;
-                }
-                if(mode!="malformed")continue;
-                // A new trusted total cannot bypass an unknown sent count. Boosting must still work.
-                state.serverTotal=state.cumulative=server.total=4100;state.available=2100;
-                store.Write("preferences.json",new Preference {mode=Preference.UnifiedMode,reserveTarget=5000});
-                client.ServerResult=()=>new ServerState {accountKey=state.accountKey,total=4100,consumed=2000,
-                    left=1000,right=900000,observedAt=now,queryStartedAt=now};
-                long sentAt=0;int loops=0;
-                client.ClaimResult=()=>{sentAt=now;var s=Copy(client.State);s.outcome="pending";return s;};
-                Worker worker=null;
-                worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
-                    if(++loops==1)now=399999;
-                    else if(loops==2)now=400000;
-                    else worker.RequestDisconnect();
-                    client.State.time=now;return Task.FromResult(0);
-                },()=>now);
-                await worker.Run();
-                Check(client.Boosts==2&&client.Claims==1&&sentAt==400000&&client.Recoveries==0&&
-                    new ClaimHistory(store,null).Total==0,"backup uncertainty blocked boosting or released the claim too early");
-            }
-        }
-        static async Task ClaimArchiveRetry() {
-            foreach(var mode in new[]{"backup","already-counted","changed","still-unknown"}) {
-                var store=Store();var state=State();var account=state.accountKey;
-                state.left=1000;state.right=900000;state.serverTotal=4000;state.local=0;
-                var baseline=new ServerState {accountKey=account,total=4000,consumed=2000,left=1000,right=900000};
-                Func<Journal> begin=()=>store.Begin(new Plan {kind="claim",side="left"},Copy(state),baseline);
-                foreach(long at in new[]{100000L,210000L}) {
-                    var prior=begin();prior.claimErrorCode=70003;prior.clickNum=4000;
-                    store.SaveClaimEvidence(prior);
-                    store.ResolvePending(store.PendingHash(),at);
-                }
-                Check(store.ClickBlock(account,330000).waitSeconds==120,"missing second failure baseline");
-                var third=begin();third.claimErrorCode=70003;third.clickNum=mode=="changed"?4015:4000;
-                var hash=store.PendingHash();
-                using(File.OpenRead(store.FilePath("pending.json"))) {
-                    store.SaveClaimEvidence(third);
-                    if(mode=="already-counted") {
-                        Reject(()=>store.ResolvePending(hash,379000),"locked archive moved");
-                        Check(store.ClickBlock(account,379000).waitSeconds==240,"third failure not counted");
-                    }
-                    using(File.Open(store.FilePath("pending-claim-click.json"),FileMode.Open,FileAccess.Read,FileShare.None)) {
-                        foreach(long at in new[]{380000L,381000L}) {
-                            Reject(()=>store.ResolvePending(hash,at),"double lock moved pending");
-                            store=new RuntimeStore(store.Root);
-                            var hold=store.ClickBlock(account,at);
-                            Check(store.PendingHash()==hash&&hold.waitSeconds==0&&hold.retryAt==at+300000&&
-                                store.ClickBlock("other",at)==null,"temporary hold was lost or leaked across accounts");
-                        }
-                    }
-                }
-                long now=382000;
-                using(mode=="still-unknown"?File.Open(store.FilePath("pending-claim-click.json"),FileMode.Open,FileAccess.Read,FileShare.None):null)
-                    store.ResolvePending(hash,now);
-                store=new RuntimeStore(store.Root);
-                long due=mode=="changed"?442000:mode=="still-unknown"?682000:622000;
-                Check(!store.Exists("pending.json")&&store.ClickBlock(account,now).retryAt==due,
-                    mode+" archive retry lost the wait or counted the same failure twice");
-                if(mode!="backup")continue;
-
-                var client=new FakeClient {State=state};state.time=now;
-                long sentAt=0;int loops=0;
-                client.ClaimResult=()=>{sentAt=now;var result=Copy(state);result.outcome="pending";return result;};
-                Worker worker=null;
-                worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
-                    if(++loops==1)now=442000;
-                    else if(loops==2)now=621999;
-                    else if(loops==3)now=622000;
-                    else worker.RequestDisconnect();
-                    state.time=now;return Task.FromResult(0);
-                },()=>now);
-                await worker.Run();
-                Check(client.Claims==1&&sentAt==622000&&client.Recoveries==0&&store.Read<Journal>("pending.json").id!=third.id,
-                    "worker did not respect the third failure deadline after archive retry");
             }
         }
         static async Task ClaimRetryDeadline() {
@@ -937,12 +805,12 @@ namespace Tappo {
                 state.serverTotal=state.cumulative=4000;state.local=0;
                 client.ServerResult=()=>{
                     reads.Add(now);
-                    if(now==160000&&scenario=="query-error"){failed=true;throw new IOException("fixture");}
+                    if(now==400000&&scenario=="query-error"){failed=true;throw new IOException("fixture");}
                     // Old single journals may record a request below the worker's original query.
-                    bool joined=scenario=="joined"&&now==160000&&reads.Count(t=>t==now)==1;
-                    bool cooling=(scenario=="cooldown"||scenario=="joined"&&!joined)&&now>=160000;
+                    bool joined=scenario=="joined"&&now==400000&&reads.Count(t=>t==now)==1;
+                    bool cooling=(scenario=="cooldown"||scenario=="joined"&&!joined)&&now>=400000;
                     return new ServerState {accountKey=state.accountKey,total=scenario=="single"&&confirmed==0?4015:4000,consumed=2000,observedAt=now,
-                        queryStartedAt=joined?159999:now,left=cooling?900000:state.left,right=cooling?900000:state.right};
+                        queryStartedAt=joined?399999:now,left=cooling?900000:state.left,right=cooling?900000:state.right};
                 };
                 client.PairResult=(j,c)=>{
                     var r=new PairResult {operationId=j.id,accountKey=state.accountKey,outcome="unknown",stage="receipt-missing"};
@@ -956,7 +824,7 @@ namespace Tappo {
                 client.ClaimResult=()=>{attempts.Add(now);var s=Copy(state);s.outcome="pending";return s;};
                 client.RecoveryResult=j=>new Snapshot {operationId=j.id,accountKey=state.accountKey,outcome="unknown",
                     failureStage="receipt-missing",clickNum=4000,code=70003};
-                var waits=scenario=="repeat"?new[]{60,120,240,300,300}:new[]{60};
+                var waits=scenario=="repeat"?new[]{300,300,300}:new[]{300};
                 Worker worker=null;
                 worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
                     if(++loops>32)worker.RequestDisconnect();
@@ -971,7 +839,7 @@ namespace Tappo {
                                 action="reset",pendingHash=store.PendingHash()});
                         }
                     } else if(now<deadline)now=now<deadline-1?deadline-1:deadline;
-                    else if(failed||scenario=="cooldown"&&now>=160000||scenario=="joined"&&now>=161000)worker.RequestDisconnect();
+                    else if(failed||scenario=="cooldown"&&now>=400000||scenario=="joined"&&now>=401000)worker.RequestDisconnect();
                     else now+=Math.Max(ms,1000);
                     state.time=now;return Task.FromResult(0);
                 },()=>now);
@@ -980,12 +848,12 @@ namespace Tappo {
                 if(scenario=="single") {
                     Check(attempts.Count==2&&attempts[1]==deadline&&client.Recoveries==2,"single retry deadline or duplicate verification");
                 } else {
-                    var expected=scenario=="repeat"?"100000,160000,280000,520000,820000,1120000":"100000";
+                    var expected=scenario=="repeat"?"100000,400000,700000,1000000":"100000";
                     Check(string.Join(",",attempts)==expected&&ids.Count==attempts.Count&&observations==attempts.Count,
                         scenario+" unexpected attempts or observations: "+string.Join(",",attempts));
-                    Check(reads.Contains(159999)&&reads.Contains(160000)&&failed==(scenario=="query-error"),
+                    Check(reads.Contains(399999)&&reads.Contains(400000)&&failed==(scenario=="query-error"),
                         scenario+" deadline did not refresh the pre-expiry query");
-                    if(scenario=="joined")Check(reads.Any(t=>t>160000)||reads.Count(t=>t==160000)==2,"no fresh query after pre-expiry shared reply");
+                    if(scenario=="joined")Check(reads.Any(t=>t>400000)||reads.Count(t=>t==400000)==2,"no fresh query after pre-expiry shared reply");
                 }
                 Check(client.Boosts==0&&new ClaimHistory(store,null).Total==0,"retry changed balance or reward history");
             }

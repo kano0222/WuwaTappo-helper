@@ -168,7 +168,7 @@ namespace Tappo {
                 if(!journal.clickNum.HasValue&&after.clickNum>=0&&after.clickNum<=9007199254740991L) {
                     journal.clickNum=after.clickNum;changed=true;
                 }
-                if(after.code==70003&&after.outcome=="unknown"&&journal.clickNum.HasValue&&
+                if(after.code==70003&&after.outcome=="unknown"&&
                    (after.failureStage=="request"||after.failureStage=="receipt-missing")) {
                     journal.claimErrorCode=after.code;changed=true;
                 }
@@ -255,7 +255,8 @@ namespace Tappo {
                after.outcome=="unknown"&&after.failureStage=="receipt-missing") {
                 HoldUnverifiableOperation(journal);return;
             }
-            if(recovery&&after.verificationFailed&&after.outcome=="unknown"&&after.errorType==null&&
+            if(recovery&&(after.verificationFailed&&after.outcome=="unknown"||
+               after.syncWaiting&&after.outcome=="pending"&&after.failureStage=="verify"&&after.claimReceivedAt>0)&&after.errorType==null&&
                after.httpStatus==0&&after.retryAfterMs==0&&after.requiredRetryAfterMs==0&&
                (after.failureStage=="reward-verify"||after.failureStage=="verify"||
                  after.failureStage=="local-sync"&&after.claimReceivedAt>0&&after.loggedIn&&!after.locked)&&
@@ -264,7 +265,7 @@ namespace Tappo {
                journal.server!=null&&journal.server.accountKey==before.accountKey&&after.accountKey==before.accountKey&&
                observed!=null&&observed.accountKey==before.accountKey&&
                TrackClaimFailure(journal,after.failureStage,observed,after.verificationStopped,
-                   after.failureStage=="reward-verify"?(long?)after.reward.quantityAfter:null,null))return;
+                   after.failureStage=="reward-verify"?(long?)after.reward.quantityAfter:null,null,syncReceipt:after.syncWaiting?after.claimReceivedAt:null))return;
             Status.recovering=true;Status.recoveryStage=after.failureStage;
             if(after.outcome=="unknown"||after.outcome=="confirmed")Status.fault="奖励到账尚未确认，已保留记录并自动核对；可核对桌宠后点击“确认并继续”。";
             else Status.fault=null;
@@ -296,9 +297,16 @@ namespace Tappo {
             } catch(IOException) { }
               catch(UnauthorizedAccessException) { }
         }
-        bool TrackClaimFailure(Journal journal,string stage,ServerState server,bool idle,long? first,long? second,int rejection=0) {
+        bool TrackClaimFailure(Journal journal,string stage,ServerState server,bool idle,long? first,long? second,int rejection=0,long? syncReceipt=null) {
             var time=now();
             var review=journal.review??new ClaimReview();
+            if(syncReceipt.HasValue) {
+                // Ignore the normal first minute, cached replies and polls between checks.
+                var at=server.observedAt;
+                if(!at.HasValue||at.Value-syncReceipt.Value<=60000||at.Value<=review.lastSyncAt||at.Value>time||
+                   review.attempts>=2&&!review.Due(at.Value))return false;
+                review.lastSyncAt=at.Value;
+            }
             if(review.attempts==0) {review.startedAt=time;review.firstStage=stage;}
             review.held=idle&&review.Due(time);
             review.manuallyPaused=paused;
@@ -429,7 +437,7 @@ namespace Tappo {
                 Status.fault="当前账号与待确认操作不一致，已保留记录。";Retry("等待原账号恢复","account","AccountChanged",0,0,30000);
                 await RefreshPendingClock().ConfigureAwait(false);return;
             }
-            // Both files may have been locked. Retry saving the same observation without querying the page again.
+            // The journal may have been locked. Retry saving the same observation without querying the page again.
             var after=unsavedClaimClick;
             if(after==null||after.operationId!=journal.id||after.accountKey!=journal.ReviewAccount) {
                 unsavedClaimClick=null;
@@ -624,13 +632,14 @@ namespace Tappo {
             if(server!=null&&result.httpStatus==0&&result.retryAfterMs==0&&result.requiredRetryAfterMs==0&&
                (result.timing==null||result.timing.errorType==null)) {
                 var conflict=result.outcome=="unknown"&&result.stage=="conflict";
+                var sync=result.outcome=="pending"&&result.stage=="verify";
                 if(conflict&&journal.left.outcome=="rejected"&&journal.right==null&&Policy.ClaimRejected(journal.left.code)&&
                    TrackClaimFailure(journal,"rejected-conflict",server,true,null,null,journal.left.code))return;
                 if(journal.bagBefore!=null&&PairReceipt(journal.left,journal.server)&&
                    (journal.right==null||PairReceipt(journal.right,journal.server)||journal.right.outcome=="skipped"||journal.right.outcome=="rejected")&&
-                   (conflict||result.outcome=="unknown"&&result.stage=="local-slot-conflict"||
+                   (sync||conflict||result.outcome=="unknown"&&result.stage=="local-slot-conflict"||
                     result.outcome=="pending"&&result.stage=="reward-verify"&&result.leftQuantity.HasValue&&now()-lastReceiptAt>60000)&&
-                   TrackClaimFailure(journal,result.stage,server,true,result.leftQuantity,result.rightQuantity))return;
+                   TrackClaimFailure(journal,result.stage,server,true,result.leftQuantity,result.rightQuantity,syncReceipt:sync?(long?)lastReceiptAt:null))return;
             }
             if(accounted&&result.outcome=="pending"&&now()-lastReceiptAt<=60000) {
                 Status.claimSync=PairClaimSync(journal,result,server);
@@ -927,13 +936,17 @@ namespace Tappo {
                                             LogClaimTiming(Status.state,server,"consumed-mismatch");
                                             LogClaimBlock("consumed-mismatch",action.side,server);
                                         }
-                                        Publish("等待桌宠同步服务器余额");
+                                        Publish("等待桌宠同步已消耗次数");
                                     }
                                     else {
                                         string blocked=null;
                                         long? blockedClickNum=null;
                                         if(action.kind=="claim") {
-                                            var side=Policy.ClaimSide(decision.time,server.left,server.right);
+                                            // A successful receipt may advance the local timer before the account query.
+                                            // Do not select that slot again while its cooldown is still active.
+                                            var side=Policy.ClaimSide(decision.time,
+                                                Status.state.left>decision.time?null:server.left,
+                                                Status.state.right>decision.time?null:server.right);
                                             if(side!=null)action.side=side;
                                             if(server.total-server.consumed<1000) blocked="server-balance-low";
                                             else if(server.total<Status.state.serverTotal&&Status.state.reportedClickTotal!=Status.state.serverTotal)
@@ -956,6 +969,7 @@ namespace Tappo {
                                             if(action.delayMs>0) nextBoost=now()+action.delayMs;
                                             Publish(blocked=="click-guard-unavailable"?"无法读取领取保护记录，稍后自动重试":
                                                 blocked=="click-sync"?"等待桌宠同步点击数":
+                                                blocked=="server-total-behind"?"等待桌宠上报点击数":
                                                 blocked=="server-slot-not-due"?"等待服务器确认槽位到期":"等待桌宠同步服务器余额");
                                         }
                                         else {

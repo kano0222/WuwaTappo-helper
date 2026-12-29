@@ -178,6 +178,59 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
     assert.equal(result.claimReceivedAt,waiting.claimReceivedAt);
     assert.equal(f.stats().calls,1);assert.equal(f.stats().applies,1);assert.equal(f.stats().saves,0);checks++;
   }
+  for(const kind of ['unchanged','cooldown-first','server-regressed','reported-query-count']){
+    const f=fixture(kind);await f.evaluate();await drain();
+    const first=await f.evaluate(true);await drain();
+    assert.equal(first.syncWaiting,true,kind);
+    f.advance(300000);
+    const reads=f.stats().reads;
+    const due=()=>f.evaluate(true,'op-1',{reviewDue:true});
+    assert.equal((await due()).verificationStopped,undefined);await drain();
+    const held=await due();await drain();
+    assert.equal(held.syncWaiting,true);assert.equal(held.verificationStopped,true);
+    assert.equal(f.stats().reads,reads+1);assert.equal(f.stats().calls,1);
+    f.reflectDebit();f.reflectCooldown(9000);f.report(kind==='reported-query-count'?3006:3000);
+    assert.equal((await f.settle()).outcome,'confirmed');assert.equal(f.stats().calls,1);checks++;
+  }
+  for(const mode of ['restart-spend','restart-slot','debit-spend']){
+    const f=fixture('cooldown-first');await f.evaluate();await drain();
+    const first=await f.evaluate(true);await drain();
+    const saved={reward:first.reward,clickNum:first.clickNum,receivedAt:first.claimReceivedAt};
+    if(mode.startsWith('restart')){
+      vm.runInContext('globalThis.__TAPPO_HELPER_TX__=null',f.context);
+      f.store.userInfo.total_click_consume=1000;
+      if(mode==='restart-slot')f.store.userInfo.left_treasure_chest=1000;
+      f.reflectDebit();
+    }
+    if(mode.endsWith('spend'))f.store.serverClickSpend=10;
+    const recover=async reviewDue=>{
+      f.advance(61000);
+      const result=await f.evaluate(true,'op-1',{...saved,reviewDue});await drain();
+      return result;
+    };
+    await recover(false);
+    const waiting=await recover(false);
+    assert.equal(mode==='debit-spend'?waiting.syncWaiting:waiting.verificationFailed,true,mode);
+    f.advance(300000);
+    assert.equal((await recover(true)).verificationStopped,undefined);
+    assert.equal((await recover(true)).verificationStopped,true,mode);
+    assert.equal(f.store.serverClickSpend,mode.endsWith('spend')?10:0);
+    assert.equal(f.store.userInfo.total_click_consume,mode==='debit-spend'?2000:1000);
+    f.store.serverClickSpend=0;f.reflectDebit();
+    if(mode==='restart-slot')f.store.userInfo.left_treasure_chest=9000;
+    assert.equal((await f.settle()).outcome,'confirmed',mode);
+    assert.equal(f.stats().calls,1);assert.equal(f.store.userInfo.total_click_consume,2000);checks++;
+  }
+  for(const blocked of [false,true]){
+    const f=fixture('cooldown-first');await f.evaluate();await drain();
+    f.store.userInfo.total_click_consume=1000;
+    if(blocked)f.store.serverClickSpend=10;
+    f.reflectDebit();
+    const result=await f.settle();
+    assert.equal(f.store.userInfo.total_click_consume,blocked?1000:2000);
+    assert.equal(result.outcome,blocked?'unknown':'confirmed');
+    assert.equal(f.stats().calls,1);assert.equal(f.stats().saves,0);checks++;
+  }
   {
     const f=fixture('bad-inventory');await f.evaluate();await f.settle();assert.equal(f.stats().calls,0,'invalid inventory baseline allowed a claim');checks++;
   }
@@ -340,6 +393,14 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
     assert.equal(f.stats().toasts,0);assert.equal(f.stats().calls,1);
     if(kind==='reject70006'){assert.equal(result.code,70006);assert.equal(f.stats().applies,0);assert.equal(f.stats().saves,0);}
     await f.evaluate(true);await drain();assert.equal(f.stats().calls,1,'silent request replayed');checks++;
+  }
+  for(const side of ['left','right']){
+    const f=fixture('success',side);
+    // The pet accepted a receipt while preflight was reading the account.
+    f.store.userInfo[side+'_treasure_chest']=9000;
+    await f.evaluate();await drain();
+    assert.equal((await f.evaluate(true)).outcome,'skipped');
+    assert.equal(f.stats().calls,0);checks++;
   }
   for(const kind of ['future','server-poor','spend-before','locked','invalid-count','older-query-count']){
     const f=fixture(kind);const result=await f.evaluate();await drain();const final=kind==='locked'?result:await f.evaluate(true);

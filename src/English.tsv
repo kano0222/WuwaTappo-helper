@@ -653,6 +653,8 @@ GitHub 暂时限流，{0} 后重试	GitHub temporarily rate-limited requests. Re
 等待另一宝箱就绪	Waiting for the other chest
 等待服务器查询间隔结束	Waiting for the server query interval
 等待服务器确认槽位到期	Waiting for the server to confirm the chest slot is due
+等待桌宠同步已消耗次数	Waiting for the desktop pet to sync spent clicks
+等待桌宠上报点击数	Waiting for the desktop pet to report clicks
 等待桌宠同步服务器余额	Waiting for the desktop pet to sync the server balance
 等待桌宠同步点击数	Waiting for the desktop pet to sync the click count
 无法读取领取保护记录，稍后自动重试	Cannot read the claim protection record. Retrying automatically.
