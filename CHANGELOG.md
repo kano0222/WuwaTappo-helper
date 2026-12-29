@@ -1,9 +1,26 @@
 # 更新日志
 
-## 未发布
+## [0.3.8-beta.1] - 2026-12-29
 
-- 宝箱领取后账号数据长时间未同步时，助手会提示核对。修复部分本地扣数回退后一直等待的问题，避免确认后再次请求仍在冷却的宝箱。
-- 点击数异常确认后统一等待 5 分钟，同步有进展时可提前恢复。分别提示等待上报和消耗不一致。
+### 测试版 · 自动领取与异常恢复
+
+- 修复领取后桌宠显示的已消耗次数回退，导致助手一直等待的问题。账号数据长时间未同步时，助手会提示核对。
+- 确认异常记录后，助手会跳过仍在冷却的宝箱，另一侧到期仍可领取。
+- 确认点击数异常（70003）后，助手会等待 5 分钟再尝试领取。同步有进展时可提前恢复。总览会区分「等待桌宠上报点击数」和「等待桌宠同步已消耗次数」。
+
+<!-- en
+### Beta · Automatic claims and recovery
+
+- Fixed a case where the helper kept waiting after the pet reverted its spent click count. If account data stays out of sync after a claim, the helper now prompts you to review it.
+- After you acknowledge an issue, the helper skips a chest still on cooldown and can claim the other chest when ready.
+- After you acknowledge a click count error (70003), the helper waits five minutes before retrying a claim. It can resume sooner if syncing progresses. Overview now distinguishes pending click reports from mismatched spent click counts.
+-->
+
+<!-- release-only -->
+### 安装测试版
+
+退出助手及其后台，将 Windows x64 ZIP 解压到原助手目录并覆盖同名文件。保留 `config.local.json` 和整个 `runtime/` 目录。若有待核对的操作，请保留 `pending.json`，使用原账号启动后台继续核对。正式版用户不会自动更新到此测试版。
+<!-- /release-only -->
 
 ## [0.3.7] - 2026-12-28
 
