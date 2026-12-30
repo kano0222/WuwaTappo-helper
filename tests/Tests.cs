@@ -448,6 +448,11 @@ namespace Tappo {
             var before=State();before.time=7000;before.left=before.right=4000;var after=Copy(before);after.consumed+=1000;after.available-=1000;after.left=9000;
             var a=new ServerState {accountKey="test-key",total=4000,consumed=2000,left=4000,right=4000};var b=new ServerState {accountKey="test-key",total=4000,consumed=3000,left=9000,right=4000};
             Policy.Confirm("left",before,after,a,b);checks++;
+            b.right=0;after.right=0;b.observedAt=3999;
+            Reject(()=>Policy.Confirm("left",before,after,a,b),"early reset accepted");
+            b.observedAt=4000;Policy.Confirm("left",before,after,a,b);checks++;
+            after.right=4000;Reject(()=>Policy.Confirm("left",before,after,a,b),"stale local cooldown accepted");
+            b.right=4000;b.observedAt=null;
             Check(Policy.Choose(after,"brute",true,random).side=="right","second slot after confirmation");
             foreach(var damage in new Action<Snapshot>[] {x=>x.right=9000,x=>x.consumed=4000,x=>x.claimBusy=true,x=>{x.left=4000;x.right=9000;}}) {
                 var bad=Copy(after);damage(bad);Reject(()=>Policy.Confirm("left",before,bad,a,b),"invalid claim confirmed");

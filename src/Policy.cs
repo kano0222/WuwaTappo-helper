@@ -50,12 +50,17 @@ namespace Tappo {
                 after.boostReportTotal==before.cumulative&&after.cumulative==before.cumulative&&after.available==before.available&&
                 after.serverTotal==before.cumulative&&after.local==0;
         }
+        internal static bool UnchangedSlot(ServerState a,ServerState b,string side) {
+            var previous=a.Slot(side);
+            return b.Slot(side)==previous||(b.Slot(side)==0&&previous>0&&previous<=b.observedAt);
+        }
         public static void Confirm(string side,Snapshot before,Snapshot after,ServerState a,ServerState b) {
             if(side!="left"&&side!="right") throw new InvalidOperationException("领取槽位无效");
             a.Validate(); b.Validate();
             var other=side=="left"?"right":"left";
             if(after.consumed!=before.consumed+1000||b.consumed!=a.consumed+1000||b.Slot(side)<=a.Slot(side)||
-                after.Slot(side)!=b.Slot(side)||after.Slot(other)!=before.Slot(other)||b.Slot(other)!=a.Slot(other)||after.claimBusy)
+                after.Slot(side)!=b.Slot(side)||!UnchangedSlot(a,b,other)||
+                after.Slot(other)!=(b.Slot(other)==a.Slot(other)?before.Slot(other):b.Slot(other))||after.claimBusy)
                 throw new InvalidOperationException("领取结果未能按槽位确认，已暂停且不会自动重发");
         }
         internal static bool ClaimRejected(int code) {return code==70004||code==70005||code==70006;}

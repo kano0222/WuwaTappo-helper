@@ -116,7 +116,7 @@
       const local=snapshot(), localDebit=local.consumed-base.consumed;
       if(![0,1000,2000].includes(debit)||debit>expectedDebit||![0,1000,2000].includes(localDebit)||
          localDebit>expectedDebit||server.total<Math.max(...selected.map(slot=>slot.queryTotal??slot.clickNum))||
-         server.left<base.left||server.right<base.right||(selected.length===1&&server.right!==base.right))
+         server.left<base.left||(selected.length===1?!unchangedSlot(base,server,'right'):server.right<base.right))
         return answer('unknown','conflict',{server});
       const complete=debit===expectedDebit&&server.left>base.left&&(selected.length===1||server.right>base.right);
       const fields={};
@@ -154,6 +154,10 @@
       if(!context()||!spendClear()||final.consumed!==server.consumed)return answer('unknown','local-sync',{server});
       for(const side of slots){
         if(final[side]===server[side])continue;
+        if(side==='right'&&selected.length===1&&server.right===0&&final.right===base.right){
+          reconcile.right_treasure_chest=0;
+          continue;
+        }
         if(!wroteCooldown(side,final)||final[side]<=server[side])return answer('unknown','local-sync',{server});
         reconcile[side+'_treasure_chest']=server[side];
       }

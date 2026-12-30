@@ -60,6 +60,8 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
       if(kind==='cooldown-first')server.total_click_consume=1000;
       if(kind==='timeout-after-server')throw Error('response lost');
       if(kind==='other')server[other+'_treasure_chest']=9500;
+      if(['expired-other','early-clear','local-change'].includes(kind))server[other+'_treasure_chest']=0;
+      if(kind==='local-change')store.userInfo[other+'_treasure_chest']=12000;
       if(kind==='excess')server.total_click_consume=3000;
       if(kind==='server-regressed')server.total_click_count=2999;
       if(kind==='missing-time')server[side+'_treasure_chest']=null;
@@ -78,7 +80,7 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
       const data=['delayed','report-after'].includes(kind)&&calls&&reads<4?initial:server;
       const [total,consumed,left,right]=['total_click_count','total_click_consume','left_treasure_chest','right_treasure_chest'].map(key=>data[key]);
       if(![total,consumed,left,right].every(Number.isSafeInteger))throw Error('invalid query');
-      return {accountKey:'test-key',total,consumed,left,right,observedAt:time};
+      return {accountKey:'test-key',total,consumed,left,right,observedAt:kind==='early-clear'?1999:time};
     },Date:{now:()=>time},setTimeout,clearTimeout});
   const injected='const s=store,m=api,snapshot=takeSnapshot,readServer=read,account="test",accountKey="test-key",sameAccount=()=>store.isLoggedIn&&store.userInfo.cuid==="test",locked=()=>snapshot().locked;const freshClaimRead=s=>Date.now()-s.observedAt<5000;const bounded=observeBudget;const failure=(e,stage)=>({failureStage:stage,errorType:e.name??"Error",httpStatus:e.status??0,code:e.code??0,retryAfterMs:e.retryAfterMs??0,requiredRetryAfterMs:e.retryAfterMs??0});\nconst claimClickNum='+selection;
   async function evaluate(recover=false,id='op-1',saved=null){
@@ -139,6 +141,19 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
       assert.equal(toasts,stale||['success','private-renew','cooldown','http-cooldown','renew-error','account','missing-token'].includes(kind)?0:1);
       assert.equal(renews,kind==='private-renew'?0:1);assert.equal(native,0);checks++;
     }
+  }
+  for(const kind of ['early-clear','local-change']){
+    const f=fixture(kind);await f.evaluate();
+    assert.notEqual((await f.settle()).outcome,'confirmed',kind);
+    assert.equal(f.store.userInfo.right_treasure_chest,kind==='local-change'?12000:2000);
+    assert.equal(f.stats().calls,1);checks++;
+  }
+  for(const side of ['left','right']){
+    const f=fixture('expired-other',side);
+    f.store.userInfo.left_treasure_chest=3000;
+    await f.evaluate();const result=await f.settle();
+    assert.equal(result.outcome,'confirmed');assert.equal(result[side==='left'?'right':'left'],0);
+    assert.equal(result.rewardVerified,true);assert.equal(f.stats().calls,1);checks++;
   }
   for(const [kind,side]of [['success','left'],['success','right'],['clicks','left'],['delayed','left'],['query-ahead','left'],['query-error','left'],['report-before','left'],['bag-error','left'],['bag-delayed','left'],['ui-error','left'],['ui-transient','left']]){
     const f=fixture(kind,side);await f.evaluate();const result=await f.settle(),stats=f.stats();
