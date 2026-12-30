@@ -39,7 +39,9 @@ namespace Tappo {
                 if(asset!=null)throw new InvalidOperationException("发布包含重复更新包");
                 UpdateInstaller.ValidateAsset(item,release.tag_name);asset=item;
             }
-            return new UpdateInfo {version=version.ToString(3),url=expected,available=IsNewer(version,current),asset=asset};
+            var available=IsNewer(version,current);
+            if(available&&asset==null)throw new InvalidOperationException("新版安装包尚未就绪，请稍后重新检查更新。");
+            return new UpdateInfo {version=version.ToString(3),url=expected,available=available,asset=asset};
         }
     }
 }

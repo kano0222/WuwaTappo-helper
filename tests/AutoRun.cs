@@ -103,6 +103,7 @@ namespace Tappo {
                 }
                 StartupAnnouncements(root);
                 ReleaseHints(root);
+                PackageUpdates(root);
                 RejectedReleaseHint(root);
                 checks+=NotificationChecks.Run(root,pet);
                 var missing=new RuntimeStore(Path.Combine(root,"missing"),"missing-pet");missing.Write("preferences.json",new Preference {mode="clicker",autoRun=true});
@@ -554,14 +555,164 @@ namespace Tappo {
             using(var panel=new Panel(store,true)) {
                 panel.InitializeTray();panel.ReadClock=()=>now;panel.AnnouncementCheck=feed;
                 panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(panel.TrayUpdate.Available&&panel.TrayUpdate.Text.Contains("99.1.3"),"suppressed older hint displaced newer release");
+            }
+            using(var panel=new Panel(store,true)) {
+                panel.InitializeTray();panel.ReadClock=()=>now;
+                panel.AnnouncementCheck=token=>Task.FromResult(Announcements.Parse("[]",Updates.DisplayVersion));
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(!panel.TrayUpdate.Available,"explicit withdrawal kept newer hint");
+            }
+            using(var panel=new Panel(store,true)) {
+                panel.InitializeTray();panel.ReadClock=()=>now;panel.AnnouncementCheck=feed;
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
                 Check(!panel.TrayUpdate.Available,"old hint returned before expiry");
                 now=start+86400000;panel.CheckAnnouncements().GetAwaiter().GetResult();
-                Check(panel.TrayUpdate.Available,"hint suppression never expired");
+                Check(panel.TrayUpdate.Available&&panel.TrayUpdate.Text.Contains(version),"hint suppression never expired");
                 panel.UpdateCheck=token=>Task.FromResult(new UpdateInfo());
                 panel.UpdateAction().GetAwaiter().GetResult();
                 panel.UpdateCheck=token=>{requests++;return Task.FromResult(new UpdateInfo {available=true,version=version});};
                 panel.UpdateAction().GetAwaiter().GetResult();
                 Check(requests==2&&panel.TrayUpdate.Available,"manual check did not override a rejection");
+            }
+        }
+
+        static void PackageUpdates(string root) {
+            var store=new RuntimeStore(Path.Combine(root,"package-updates"));
+            var digest="sha256:"+new string('a',64);
+            var url=Updates.ReleasesUrl+"/download/v99.1.2/"+UpdateInstaller.PackageName;
+            var text=new AnnouncementText {title="Helper",body="v99.1.2"};
+            var row=new Announcement {id="helper.latest",latestVersion="99.1.2",maxVersion="0.0.0",en=text,
+                package=new {url=url,size=1234,digest=digest}};
+            var json=Json.Encode(new[]{row,new Announcement {id="notice",en=text}});
+            var feed=Announcements.Parse(json,"99.1.2-beta.1");
+            Check(feed.update!=null&&feed.update.available&&feed.update.asset.digest==digest&&
+                !Announcements.Parse(json,"99.1.2").update.available,"package broke beta promotion or stable comparison");
+            Check(Announcements.ForVersion(Json.Decode<Announcement[]>(json),"0.3.6").Single().id=="notice",
+                "package appeared as a legacy notice");
+            foreach(var invalid in new[]{json.Replace("github.com","example.org"),json.Replace("/v99.1.2/","/v99.1.1/"),
+                json.Replace(digest,"bad"),json.Replace("1234","16777217"),json.Replace("1234","\"bad\""),Json.Encode(new[]{row,row,new Announcement {id="notice",en=text}})}) {
+                var malformed=Announcements.Parse(invalid,"0.3.7");
+                Check(malformed.update==null&&malformed.active.Single().id=="notice","unsafe package used or notice lost");
+            }
+            using(var panel=new Panel(store,true)) {
+                int api=0,downloads=0;
+                var current=json.Replace(digest,"bad");
+                panel.AnnouncementCheck=token=>Task.FromResult(Announcements.Parse(current,Updates.DisplayVersion));
+                panel.UpdateCheck=token=>{api++;throw new GitHubRateLimitException(true,DateTimeOffset.UtcNow.AddMinutes(1));};
+                panel.UpdateDownload=(info,progress,token)=>{
+                    Check(info.asset.browser_download_url==url&&info.asset.size==1234&&info.asset.digest==digest,"wrong package selected");
+                    downloads++;return Task.FromResult("isolated-stage");
+                };
+                panel.CheckForUpdates().GetAwaiter().GetResult();
+                Check(api==1&&downloads==0,"invalid package did not fall back to Releases");
+                current=json;
+                panel.UpdateAction().GetAwaiter().GetResult();
+                Check(api==1&&downloads==0&&panel.E<Button>("UpdateButton").Content.ToString()=="下载新版","manual check required API quota");
+                panel.UpdateAction().GetAwaiter().GetResult();
+                Check(api==1&&downloads==1&&panel.E<Button>("UpdateButton").Content.ToString()=="重启更新","download required API quota");
+            }
+            using(var panel=new Panel(store,true)) {
+                int downloads=0,api=0;
+                panel.AnnouncementCheck=token=>Task.FromResult(Announcements.Parse(json,Updates.DisplayVersion));
+                panel.UpdateCheck=token=>{api++;throw new IOException();};
+                panel.UpdateDownload=(info,progress,token)=>{downloads++;return Task.FromResult("unexpected");};
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                panel.AnnouncementCheck=token=>Task.FromResult(Announcements.Parse(json.Replace("99.1.2","99.1.3"),Updates.DisplayVersion));
+                panel.UpdateAction().GetAwaiter().GetResult();
+                Check(api==0&&downloads==0&&panel.E<TextBlock>("UpdateCheckResult").Text.Contains("99.1.3"),
+                    "changed package downloaded without confirmation");
+            }
+            using(var panel=new Panel(new RuntimeStore(Path.Combine(root,"stale-package")),true)) {
+                int api=0,downloads=0;
+                var current=json.Replace("99.1.2",Updates.CurrentVersion);
+                panel.AnnouncementCheck=token=>Task.FromResult(Announcements.Parse(current,Updates.CurrentVersion));
+                panel.UpdateCheck=token=>{api++;return Task.FromResult(feed.update);};
+                panel.CheckForUpdates().GetAwaiter().GetResult();
+                Check(api==1&&panel.E<TextBlock>("UpdateCheckResult").Text.Contains("99.1.2"),"current feed masked a newer release");
+                current=json.Replace("99.1.2","99.1.3");
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                current=json;
+                panel.UpdateCheck=token=>{api++;throw new GitHubRateLimitException(true,DateTimeOffset.UtcNow.AddMinutes(1));};
+                panel.UpdateDownload=(info,progress,token)=>{downloads++;return Task.FromResult("unexpected");};
+                panel.UpdateAction().GetAwaiter().GetResult();
+                Check(api==2&&downloads==0&&panel.E<TextBlock>("UpdateCheckResult").Text.Contains("配额"),"older feed overrode the selected hint");
+                current=json.Replace("99.1.2","99.1.3");
+                panel.ReadClock=()=>RuntimeStore.Now+21600001L;
+                panel.CheckAnnouncements().GetAwaiter().GetResult();
+                Check(panel.E<TextBlock>("UpdateCheckResult").Text.Contains("99.1.3"),"stale feed suppressed a newer hint");
+            }
+            using(var panel=new Panel(new RuntimeStore(Path.Combine(root,"publishing-package")),true)) {
+                int requests=0,downloads=0;
+                panel.UpdateCheck=token=>Task.FromResult(Updates.Parse(UpdateChecks.Release("v99.1.2",++requests>1),Updates.DisplayVersion));
+                panel.UpdateDownload=(info,progress,token)=>{downloads++;return Task.FromResult("verified");};
+                var button=panel.E<Button>("UpdateButton");
+                panel.UpdateAction().GetAwaiter().GetResult();
+                Check(requests==1&&downloads==0&&button.Content.ToString()=="检查更新","missing package entered download retry");
+                panel.UpdateAction().GetAwaiter().GetResult();
+                Check(requests==2&&downloads==0&&button.Content.ToString()=="下载新版","published package was not rechecked");
+                panel.UpdateAction().GetAwaiter().GetResult();
+                Check(downloads==1&&button.Content.ToString()=="重启更新","published package not downloadable");
+            }
+            foreach(var retry in new[]{false,true}) {
+                var cache=new RuntimeStore(Path.Combine(root,"older-refresh-"+retry));
+                using(var panel=new Panel(cache,true)) {
+                    long now=RuntimeStore.Now;
+                    int api=0,downloads=0;
+                    var current=json;
+                    panel.ReadClock=()=>now;
+                    panel.AnnouncementCheck=token=>Task.FromResult(Announcements.Parse(current,Updates.DisplayVersion));
+                    panel.UpdateCheck=token=>{api++;return Task.FromResult(feed.update);};
+                    panel.UpdateDownload=(info,progress,token)=>{
+                        downloads++;
+                        if(retry&&downloads==1)throw new PackageMismatchException("bad digest");
+                        Check(info.version=="99.1.2","older refresh changed download target");
+                        return Task.FromResult("verified");
+                    };
+                    panel.CheckAnnouncements().GetAwaiter().GetResult();
+                    if(retry)panel.UpdateAction().GetAwaiter().GetResult();
+                    foreach(var version in new[]{Updates.CurrentVersion,"99.1.1"}) {
+                        current=json.Replace("99.1.2",version);
+                        now+=21600000;
+                        panel.CheckAnnouncements().GetAwaiter().GetResult();
+                        Check(cache.Read<AnnouncementState>(Announcements.StateFile).latestVersion=="99.1.2"&&api==0,
+                            "older refresh replaced the known release");
+                    }
+                    panel.UpdateAction().GetAwaiter().GetResult();
+                    Check(api==1&&downloads==(retry?2:1)&&panel.E<Button>("UpdateButton").Content.ToString()=="重启更新",
+                        "older refresh bypassed release verification");
+                }
+            }
+            foreach(var change in new[]{"feed","api","version","limited"}) {
+                using(var panel=new Panel(new RuntimeStore(Path.Combine(root,"retry-package-"+change)),true)) {
+                    int api=0,downloads=0;
+                    var current=json;
+                    var corrected=json.Replace(digest,"sha256:"+new string('b',64));
+                    var fresh=Announcements.Parse(corrected,Updates.DisplayVersion).update;
+                    panel.AnnouncementCheck=token=>Task.FromResult(Announcements.Parse(current,Updates.DisplayVersion));
+                    panel.UpdateCheck=token=>{
+                        api++;
+                        if(change=="limited")throw new GitHubRateLimitException(true,DateTimeOffset.UtcNow.AddMinutes(1));
+                        return Task.FromResult(fresh);
+                    };
+                    panel.UpdateDownload=(info,progress,token)=>{
+                        if(++downloads==1)throw new PackageMismatchException("bad digest");
+                        Check(info.asset.digest==fresh.asset.digest,"retry reused stale digest");
+                        return Task.FromResult("corrected");
+                    };
+                    panel.CheckForUpdates().GetAwaiter().GetResult();
+                    panel.UpdateAction().GetAwaiter().GetResult();
+                    Check(api==0&&downloads==1&&panel.E<Button>("UpdateButton").Content.ToString()=="重试下载","verification failure retried automatically");
+                    if(change=="feed")current=corrected;
+                    if(change=="version")current=corrected.Replace("99.1.2","99.1.3");
+                    panel.UpdateAction().GetAwaiter().GetResult();
+                    if(change=="limited") {
+                        Check(api==1&&downloads==1&&panel.E<TextBlock>("UpdateCheckResult").Text.Contains("配额"),"limit reused failed package");
+                        continue;
+                    }
+                    Check(api==(change=="api"?1:0)&&downloads==(change=="version"?1:2)&&
+                        panel.E<Button>("UpdateButton").Content.ToString()==(change=="version"?"下载新版":"重启更新"),"stale download retry: "+change);
+                }
             }
         }
 

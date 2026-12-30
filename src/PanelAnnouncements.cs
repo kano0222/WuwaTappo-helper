@@ -61,6 +61,27 @@ namespace Tappo {
             return version==rejectedVersion?null:version;
         }
 
+        ReleaseAsset failedPackage;
+        bool CanUsePackage(UpdateInfo candidate) {
+            // A feed can advertise a newer build, but cannot disprove a newer hint.
+            if(candidate==null||!candidate.available||FilterReleaseHint(candidate.version)==null)return false;
+            if(latestVersion!=null&&Updates.ParseVersion(candidate.version)<Updates.ParseVersion(latestVersion))return false;
+            var asset=candidate.asset;
+            return failedPackage==null||asset.browser_download_url!=failedPackage.browser_download_url||
+                asset.size!=failedPackage.size||!string.Equals(asset.digest,failedPackage.digest,StringComparison.OrdinalIgnoreCase);
+        }
+
+        async Task<UpdateInfo> CheckPublishedUpdate(CancellationToken token) {
+            if(AnnouncementCheck!=null) {
+                AnnouncementFeed feed=null;
+                try {feed=await AnnouncementCheck(token);}
+                catch(Exception) { /* A failed feed read can still use Releases. */ }
+                token.ThrowIfCancellationRequested();
+                if(feed!=null&&CanUsePackage(feed.update))return feed.update;
+            }
+            return await UpdateCheck(token);
+        }
+
         void RecordReleaseCheck(UpdateInfo result) {
             // Only an authoritative successful lookup can contradict a feed hint.
             if(result.available&&result.version==rejectedVersion) {
@@ -95,8 +116,12 @@ namespace Tappo {
             if(disposed||result==null)return;
             announcements=result.active;
             if(!checkingUpdates&&!downloadingUpdate&&updateStage==null) {
-                latestVersion=FilterReleaseHint(result.latestVersion);
-                ApplyUpdateHint();
+                var hint=FilterReleaseHint(result.latestVersion);
+                // An older feed (even one matching the installed version) is not a withdrawal.
+                if(result.hintWithdrawn||hint!=null&&(latestVersion==null||Updates.ParseVersion(hint)>=Updates.ParseVersion(latestVersion))) {
+                    latestVersion=hint;
+                    ApplyUpdateHint();
+                }
             }
             RenderAnnouncements();
             SaveAnnouncements(readAnnouncements,notifiedAnnouncements);

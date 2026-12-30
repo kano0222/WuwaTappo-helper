@@ -1979,7 +1979,7 @@ namespace Tappo {
                 return;
             }
             if(showingUpdateHint) {
-                // The feed is only a hint. Confirm the exact version through Releases before downloading.
+                // A cached hint never authorizes a download. Recheck the selected version online.
                 var expected=latestVersion;
                 await CheckForUpdates();
                 if(disposed||update==null||!update.available||update.version!=expected)return;
@@ -1992,8 +1992,15 @@ namespace Tappo {
                     })),remoteCancellation.Token);
                     if(disposed)return;
                     UpdateCaption("重启更新");
-                } catch {
+                } catch(Exception error) {
                     if(disposed)return;
+                    if(error is PackageMismatchException) {
+                        // Retry through the existing hint confirmation path, never automatically.
+                        failedPackage=update.asset;
+                        latestVersion=update.version;
+                        update=null;
+                        showingUpdateHint=true;
+                    }
                     UpdateCaption("重试下载");
                 } finally {downloadingUpdate=false;if(!disposed)button.IsEnabled=true;}
             } else await CheckForUpdates();
@@ -2003,7 +2010,7 @@ namespace Tappo {
             checkingUpdates=true;showingUpdateHint=false;
             var button=E<Button>("UpdateButton");button.IsEnabled=false;ShowUpdateCheckResult(null);UpdateCaption("检查中…");
             try {
-                var result=await UpdateCheck(remoteCancellation.Token);
+                var result=await CheckPublishedUpdate(remoteCancellation.Token);
                 if(disposed)return;
                 update=result;button.Tag=result.available?"update":null;
                 RecordReleaseCheck(result);

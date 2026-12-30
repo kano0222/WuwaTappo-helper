@@ -12,6 +12,9 @@ using System.Threading.Tasks;
 using System.Windows;
 
 namespace Tappo {
+    internal sealed class PackageMismatchException : InvalidOperationException {
+        internal PackageMismatchException(string message) : base(message) { }
+    }
     internal sealed class InvalidUpdateFilesException : InvalidOperationException {
         internal InvalidUpdateFilesException(Exception inner) : base("更新文件已失效，请重新下载。",inner) { }
     }
@@ -67,22 +70,22 @@ namespace Tappo {
                         httpStatus=(int)response.StatusCode;
                         response.EnsureSuccessStatusCode();
                         if(response.Content.Headers.ContentLength.HasValue&&response.Content.Headers.ContentLength.Value!=info.asset.size)
-                            throw new InvalidOperationException("更新包大小不匹配。");
+                            throw new PackageMismatchException("更新包大小不匹配。");
                         using(var input=await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
                         using(var output=new FileStream(zip,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
                             var buffer=new byte[8192];int count;long total=0;
                             while((count=await input.ReadAsync(buffer,0,buffer.Length,deadline.Token).ConfigureAwait(false))>0) {
-                                total+=count;if(total>info.asset.size)throw new InvalidOperationException("更新包大小超出预期。");
+                                total+=count;if(total>info.asset.size)throw new PackageMismatchException("更新包大小超出预期。");
                                 await output.WriteAsync(buffer,0,count,deadline.Token).ConfigureAwait(false);
                                 if(progress!=null)progress((int)(total*100/info.asset.size));
                             }
-                            if(total!=info.asset.size)throw new InvalidOperationException("更新包下载不完整。");
+                            if(total!=info.asset.size)throw new PackageMismatchException("更新包下载不完整。");
                         }
                     }
                 }
                 token.ThrowIfCancellationRequested();
                 phase="verify-download";
-                if(!string.Equals(Hash(zip),info.asset.digest.Substring(7),StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("更新包校验失败，请重新下载。");
+                if(!string.Equals(Hash(zip),info.asset.digest.Substring(7),StringComparison.OrdinalIgnoreCase))throw new PackageMismatchException("更新包校验失败，请重新下载。");
                 phase="extract-and-validate";
                 Prepare(zip,stage,root,info.version);
                 phase="finish-staging";

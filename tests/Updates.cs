@@ -17,7 +17,13 @@ namespace Tappo {
             }
         }
         static void Check(bool condition) {if(!condition)throw new Exception("update check failed");}
-        static string Release(string version) {return "{\"tag_name\":\""+version+"\",\"html_url\":\"https://github.com/kano0222/WuwaTappo-helper/releases/tag/"+version+"\",\"draft\":false,\"prerelease\":false}";}
+        internal static string Release(string version,bool withPackage=true) {
+            var asset=new ReleaseAsset {name=UpdateInstaller.PackageName,state="uploaded",size=1234,
+                browser_download_url=Updates.ReleasesUrl+"/download/"+version+"/"+UpdateInstaller.PackageName,
+                digest="sha256:"+new string('a',64)};
+            return Json.Encode(new ReleaseInfo {tag_name=version,html_url=Updates.ReleasesUrl+"/tag/"+version,
+                assets=withPackage?new[]{asset}:new ReleaseAsset[0]});
+        }
         public static async Task<int> Run() {
             int checks=0;
             Check(Updates.Parse(Release("v0.1.2"),"0.1.1").available);checks++;
@@ -39,6 +45,12 @@ namespace Tappo {
                 try {await client.CheckUpdate(CancellationToken.None);}catch(InvalidOperationException) {failed=true;}catch(HttpRequestException) {failed=true;}
                 Check(failed);checks++;
             }
+            int lookups=0;
+            var publishing=new GitHubReleases(()=>new FeedHandler(uri=>Task.FromResult(Reply(HttpStatusCode.OK,Release("v99.1.2",++lookups>1)))));
+            try {await publishing.CheckUpdate(CancellationToken.None);throw new Exception("missing Windows package offered");}
+            catch(InvalidOperationException) {checks++;}
+            var published=await publishing.CheckUpdate(CancellationToken.None);
+            Check(lookups==2&&published.available&&published.asset!=null);checks++;
             var oversized=new GitHubReleases(()=>new FeedHandler(uri=>Task.FromResult(Reply(HttpStatusCode.OK,new string('x',262145)))));
             bool tooLarge=false;
             try {await oversized.CheckUpdate(CancellationToken.None);}catch(InvalidOperationException) {tooLarge=true;}

@@ -14,6 +14,8 @@ namespace Tappo {
     internal sealed class Announcement {
         public string id,minVersion,maxVersion;
         public string latestVersion {get;set;}
+        // Decode the optional package separately so bad metadata cannot hide ordinary notices.
+        public object package {get;set;}
         public AnnouncementText zh,en;
         internal AnnouncementText Text(string language) {
             var preferred=language=="en"?en:zh;
@@ -24,6 +26,8 @@ namespace Tappo {
     internal class AnnouncementFeed {
         public Announcement[] active;
         public string latestVersion;
+        internal bool hintWithdrawn;
+        internal UpdateInfo update;
     }
 
     internal sealed class AnnouncementState : AnnouncementFeed {
@@ -44,6 +48,23 @@ namespace Tappo {
             } catch(InvalidOperationException) {return null;}
         }
 
+        static UpdateInfo PackageUpdate(Announcement item,string current) {
+            var fields=item.package as IDictionary<string,object>;
+            object url,size,digest;
+            if(fields==null||!fields.TryGetValue("url",out url)||!fields.TryGetValue("size",out size)||
+               !(size is int)||!fields.TryGetValue("digest",out digest))return null;
+            try {
+                var version=Updates.ParseVersion(item.latestVersion);
+                if(version.ToString(3)!=item.latestVersion)return null;
+                var tag="v"+item.latestVersion;
+                var asset=new ReleaseAsset {name=UpdateInstaller.PackageName,state="uploaded",
+                    browser_download_url=url as string,size=(int)size,digest=digest as string};
+                UpdateInstaller.ValidateAsset(asset,tag);
+                return new UpdateInfo {version=item.latestVersion,url=Updates.ReleasesUrl+"/tag/"+tag,
+                    available=Updates.IsNewer(version,current),asset=asset};
+            } catch(InvalidOperationException) {return null;}
+        }
+
         internal static AnnouncementFeed Parse(string json,string current) {
             var items=Json.Decode<Announcement[]>(json);
             if(items==null)throw new InvalidOperationException();
@@ -52,7 +73,9 @@ namespace Tappo {
             var notices=Array.FindAll(items,item=>item==null||item.id!="helper.latest");
             return new AnnouncementFeed {
                 active=ForVersion(notices,current.Split('-')[0]),
-                latestVersion=metadata.Length==1?NewerRelease(metadata[0].latestVersion,current):null
+                hintWithdrawn=metadata.Length==0,
+                latestVersion=metadata.Length==1?NewerRelease(metadata[0].latestVersion,current):null,
+                update=metadata.Length==1?PackageUpdate(metadata[0],current):null
             };
         }
 

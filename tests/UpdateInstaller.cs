@@ -218,12 +218,18 @@ namespace Tappo {
             try {
                 var zip=Path.Combine(root,"package.zip");Package(zip);
                 var asset=new ReleaseAsset {name=UpdateInstaller.PackageName,state="uploaded",size=new FileInfo(zip).Length,digest="sha256:"+UpdateInstaller.Hash(zip),browser_download_url="https://github.com/kano0222/WuwaTappo-helper/releases/download/v"+Updates.CurrentVersion+"/"+UpdateInstaller.PackageName};
-                var info=new UpdateInfo {version=Updates.CurrentVersion,available=true,asset=asset};
+                var feed=Json.Encode(new[]{new Announcement {id="helper.latest",maxVersion="0.0.0",latestVersion=Updates.CurrentVersion,
+                    en=new AnnouncementText {title="Helper",body="v"+Updates.CurrentVersion},
+                    package=new {url=asset.browser_download_url,asset.size,asset.digest}}});
+                var info=Announcements.Parse(feed,"0.0.0").update;
+                Check(info!=null&&info.available&&info.version==Updates.CurrentVersion,"feed package missing from installer");
+                asset=info.asset;
                 string json=Json.Encode(new ReleaseInfo {tag_name="v"+Updates.CurrentVersion,html_url="https://github.com/kano0222/WuwaTappo-helper/releases/tag/v"+Updates.CurrentVersion,assets=new[]{asset}});
                 Check(Updates.Parse(json,"0.0.0").asset.digest==asset.digest,"asset not parsed");
                 var stableTagUrl=Updates.ReleasesUrl+"/tag/v";
                 var olderStable=Json.Encode(new ReleaseInfo {tag_name="v0.3.2",html_url=stableTagUrl+"0.3.2"});
-                var nextStable=Json.Encode(new ReleaseInfo {tag_name="v0.3.3",html_url=stableTagUrl+"0.3.3"});
+                var nextStable=UpdateChecks.Release("v0.3.3");
+                Reject(()=>Updates.Parse(olderStable,"0.3.1"),"missing asset list offered a download");
                 var nextBeta=Json.Encode(new ReleaseInfo {tag_name="v0.3.3-beta.1",html_url=stableTagUrl+"0.3.3-beta.1",prerelease=true});
                 Reject(()=>Updates.Parse(nextBeta,"0.3.2"),"the stable channel accepted a prerelease response");
                 Check(!Updates.Parse(olderStable,"0.3.3-beta.1").available,"beta offered a downgrade to the prior stable version");
@@ -264,9 +270,9 @@ namespace Tappo {
                 }
                 Reject(()=>UpdateInstaller.Prepare(zip,Stage(root),root,"99.0.0"),"wrong executable version accepted");
                 var originalDigest=asset.digest;asset.digest="sha256:"+new string('0',64);
-                bool rejected=false;try {await UpdateInstaller.Download(info,root,null,CancellationToken.None,new PackageHandler {Data=bytes}).ConfigureAwait(false);}catch(InvalidOperationException){rejected=true;}
+                bool rejected=false;try {await UpdateInstaller.Download(info,root,null,CancellationToken.None,new PackageHandler {Data=bytes}).ConfigureAwait(false);}catch(PackageMismatchException){rejected=true;}
                 Check(rejected,"corrupt download accepted");asset.digest=originalDigest;
-                rejected=false;try {await UpdateInstaller.Download(info,root,null,CancellationToken.None,new PackageHandler {Data=bytes.Take(10).ToArray()}).ConfigureAwait(false);}catch(InvalidOperationException){rejected=true;}
+                rejected=false;try {await UpdateInstaller.Download(info,root,null,CancellationToken.None,new PackageHandler {Data=bytes.Take(10).ToArray()}).ConfigureAwait(false);}catch(PackageMismatchException){rejected=true;}
                 Check(rejected,"truncated download accepted");
                 using(var cancelled=new CancellationTokenSource()) {
                     cancelled.Cancel();rejected=false;
