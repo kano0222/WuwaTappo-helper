@@ -1,10 +1,32 @@
 # 更新日志
 
-## 未发布
+## [0.3.9] - 2026-12-30
 
-- 公告提供有效新版时，GitHub API 限流期间也能下载。旧公告不会降低已提示的版本。新版缺少安装包时可稍后重新检查，校验失败后手动重试会重新核实包信息。
+### 宝箱领取
 
-- 修复领取一个宝箱后，另一箱已到期的冷却被服务端清零，导致助手误判领取异常、要求人工核对的问题。
+- 修复领取一个宝箱后，另一箱已到期的冷却时间被服务器清零，导致助手误报领取异常、要求人工核对的问题。
+
+### 软件更新
+
+- 公告提供有效的新版安装包信息时，即使 GitHub API 配额已用完，也能下载更新。
+- 旧公告不会覆盖已提示的更高版本。新版安装包尚未上传时，可稍后重新检查更新。安装包大小或摘要校验失败后，点击「重试下载」会重新核实安装包信息。
+
+<!-- en
+### Chest claims
+
+- Fixed a false warning that asked you to review a successful claim when the server cleared the other chest’s expired cooldown.
+
+### Software updates
+
+- You can download updates even when the GitHub API rate limit is reached if the announcement includes valid package details.
+- Older announcements no longer replace a newer version prompt. If the package is not yet available, check again later. After a size or checksum mismatch, retrying the download refreshes the package details.
+-->
+
+<!-- release-only -->
+### 手动升级
+
+从托盘退出助手后，将 Windows x64 ZIP 解压到原助手目录并覆盖同名文件。保留根目录的 `config.local.json` 和整个 `runtime/` 目录。若有待核对的操作，请保留 `pending.json`，使用原账号启动后台继续核对。
+<!-- /release-only -->
 
 ## [0.3.8] - 2026-12-30
 
