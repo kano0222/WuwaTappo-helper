@@ -1,0 +1,11 @@
+({
+  store:A,
+  ready:()=>_a!=null&&Kn.value,
+  now:()=>ii(),
+  end:side=>side==='left'?cr:ur,
+  clear:side=>{
+    if(side==='left'){cr=null;Kt.value=0;}
+    else{ur=null;Xt.value=0;}
+  },
+  refresh:()=>Jn()
+})

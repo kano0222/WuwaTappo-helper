@@ -99,6 +99,24 @@ async function fixture(resources, overrides = {}, modules = {}) {
   assert.throws(()=>f.api.inspectModule({...domesticModule,...toastModule,toast:undefined},quietContract),/领取错误提示/);checks++;
   assert.throws(()=>f.api.inspectModule({...domesticModule,...toastModule,cookie:undefined},quietContract),/领取凭据/);checks++;
   const currentAuth='function withAuthHeader(e,t){const n=getCookie("infoToken");if(!n){const o=toApiLogPath(e);if(o.startsWith("api/frontend/")){const r=new ApiBusinessError(10002);throw r}return t}const s=t??{};return s.headers={...s.headers??{},Authorization:`Bearer ${n}`},s}';
+  const deviceUser=vm.runInNewContext('(async function userInfo(e=getCookie("infoToken")??void 0,t={}){const n={...t,expectedInfoToken:e},s=await client.get("api/frontend/user/me",{},n);return s})');
+  const deviceAuth=currentAuth.replace('{const n=', '{if(t?.deviceRemovalTicket){return{headers:{Authorization:`Bearer ${o}`}}}const n=')
+    .replace('if(!n)', 'if(t?.expectedInfoToken!==void 0&&t.expectedInfoToken!==n){const o=new ApiBusinessError(10002);throw o.staleSession=!0,o}if(!n)');
+  const deviceModule={...domesticModule,...toastModule,c:deviceUser,
+    sleep:vm.runInNewContext('(function isDeviceSessionSleeping(){return!!getCookie("infoToken")&&getCookie("deviceSleeping")==="1"})'),
+    toast:vm.runInNewContext('(function showApiErrorToast(e,t){const n=t??resolveApiErrorMessage(e);if(parseApiErrorCode(e)===12001){limit()}else showToast(n)})')};
+  const deviceSource=quietContract.replace('Authorization:`Bearer ${t}`',deviceAuth)+deviceUser;
+  const cn=f.api.inspectModule(deviceModule,deviceSource);
+  check(cn.sleeping==='sleep'&&cn.cookie==='cookie'&&cn.environment==='domestic');
+  const overseas=globalSource.replace(String(module.c),String(deviceUser)).replace('Authorization:`Bearer ${t}`',deviceAuth);
+  const intl=f.api.inspectModule({...deviceModule,region:true,domestic:false},overseas);
+  check(intl.sleeping==='sleep'&&intl.environment==='region'&&intl.userInfo==='');
+  assert.throws(()=>f.api.inspectModule({...deviceModule,sleep:undefined},deviceSource),/设备休眠/);checks++;
+  assert.throws(()=>f.api.inspectModule(deviceModule,deviceSource.replace('Bearer ${n}','Bearer ${o}')),/静默领取/);checks++;
+  const guarded='function xt(){me.value||A.incrementLocalClickCount()}case"pet-clap":if(me.value||Oe())break;xt(),Oo(),gt();break';
+  const count=s=>f.api.inspectCountMode([['main',s+' "cat-panel-action"'],['shared',pausedCommon.replace('function userInfo(){}',String(deviceUser))]]);
+  check(count(guarded)==='increment');
+  assert.throws(()=>count(guarded.replace('me.value||A','other.value||A')),/原生计数/);checks++;
   const currentToast=vm.runInNewContext('(function showApiErrorToast(e,t){return isSilentApiError(e)||typeof e==="object"&&e!==null&&API_ERROR_TOASTED in e?!1:(showToast(t??resolveApiErrorMessage(e)),typeof e==="object"&&e!==null&&Object.defineProperty(e,API_ERROR_TOASTED,{value:!0}),!0)})');
   const currentContract=quietContract.replace('Authorization:`Bearer ${t}`',currentAuth);
   const currentModule={...domesticModule,...toastModule,toast:currentToast};

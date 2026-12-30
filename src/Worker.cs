@@ -866,6 +866,9 @@ namespace Tappo {
                                 store.Log("app-version-validated",new {previous=lastAppVersion,version=Status.state.appVersion});
                                 lastAppVersion=Status.state.appVersion;
                             }
+                            if(Status.state.deviceSleeping) {
+                                Publish("等待在桌宠中激活当前设备");await delay(loopDelay).ConfigureAwait(false);continue;
+                            }
                             if(retryCommand!=null) {
                                 int wait;
                                 try {wait=await client.RetryQuery().ConfigureAwait(false);}

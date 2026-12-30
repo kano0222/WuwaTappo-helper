@@ -54,6 +54,12 @@ namespace Tappo {
                 Check(AppClient.IsSynthesisProfileSupported(cn)&&AppClient.IsSynthesisProfileSupported(global),
                     "verified 1.0.6 profiles did not share the upgrade path");
                 global.version="1.0.7";
+                Check(!AppClient.IsSynthesisProfileSupported(global),"old bundle accepted for a new version");
+                global.commonPath="/assets/index-BGymtiA_.js";
+                cn.version="1.0.7";cn.commonPath="/assets/index-BgjmWemv.js";
+                Check(AppClient.IsSynthesisProfileSupported(cn)&&AppClient.IsSynthesisProfileSupported(global),
+                    "verified 1.0.7 profiles did not share the upgrade path");
+                global.version="1.0.8";
                 Check(!AppClient.IsSynthesisProfileSupported(global),"unknown version enabled automatic upgrade");
                 cn.commonPath=global.commonPath;
                 Check(!AppClient.IsSynthesisProfileSupported(cn),"mismatched regional bundle enabled automatic upgrade");

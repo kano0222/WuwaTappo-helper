@@ -7,19 +7,24 @@ const s=m[__STORE__];
 if(!s||typeof m[__LOCKED__]!=='function'||typeof m[globalQuery?__COOKIE__:__USERINFO__]!=='function'||typeof m[__DECODE__]!=='function')throw new Error('桌宠版本接口不匹配');
 __REPORT_OBSERVER__
 const report=observeClickReports(s,environment);
-const locked=()=>m[__LOCKED__]();
+const sleeping=()=>!!__SLEEPING__&&m[__SLEEPING__]();
+const locked=()=>m[__LOCKED__]()||sleeping();
 const account=s.userInfo?.cuid;
 const accountKey=account==null||account===''?null:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tappo:'+environment+':'+String(account))))).map(v=>v.toString(16).padStart(2,'0')).join('');
 const sameAccount=()=>m[__ENVIRONMENT__]===(regionFlag?true:environment)&&s.isLoggedIn&&s.userInfo?.cuid===account&&accountKey!==null;
 const queryUser=async()=>{
-  if(!globalQuery)return m[__USERINFO__]();
+  // Device-aware userInfo can migrate a legacy device. Only issue the read itself.
+  if(!globalQuery&&!__SLEEPING__)return m[__USERINFO__]();
   const token=m[__COOKIE__]('infoToken');
   if(typeof token!=='string'||!token)throw new Error('桌宠尚未登录');
   // Credentials remain inside the page. Never renew tokens or retry mutations here.
-  const response=await fetch('https://api-wutheringwaves-wuwatappo.kurogames-global.com/api/frontend/user/me',{
+  const host=__SLEEPING__?__CHESTHOST__:'https://api-wutheringwaves-wuwatappo.kurogames-global.com';
+  const response=await fetch(host+'/api/frontend/user/me',{
     method:'GET',headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
   if(!response.ok){const error=new Error('服务器状态查询失败');error.httpStatus=response.status;error.retryAfter=response.headers.get('Retry-After');throw error;}
-  return response.json();
+  const envelope=await response.json();
+  if(!sameAccount()||m[__COOKIE__]('infoToken')!==token)throw accountChanged();
+  return envelope;
 };
 const failure=(error,stage)=>{
   const status=Number(error?.httpStatus??error?.status??error?.response?.status??0);
@@ -104,7 +109,7 @@ const readServer=async(timing,baseline)=>{
   // An older listener may have started this shared query without a timestamp.
   return data.queryStartedAt==null?{...data,queryStartedAt:0}:data;
 };
-const snapshot=()=>({time:Date.now(),environment,accountKey:sameAccount()?accountKey:null,loggedIn:s.isLoggedIn,locked:locked(),
+const snapshot=()=>({time:Date.now(),environment,accountKey:sameAccount()?accountKey:null,loggedIn:s.isLoggedIn,locked:locked(),deviceSleeping:sleeping(),
   available:s.totalClickCount,cumulative:s.cumulativeClickCount,local:s.localClickCount,consumed:s.serverClickConsume,serverTotal:s.serverClickTotal,
   reportedClickTotal:sameAccount()&&report&&report===globalThis.__TAPPO_HELPER_CLICK_REPORT__&&
     report.account===account&&report.total===s.serverClickTotal?report.total:null,

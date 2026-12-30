@@ -107,14 +107,14 @@ function fixture(kind='success',side='left',quiet=false,receiptFields={}){
   // Exercise the real request wrapper without a desktop, token, or network.
   const requestSource=transport+'return requestChest;';
   for(const host of ['https://api-mc-wuwatappo.kurogames-global.com','https://api-wutheringwaves-wuwatappo.kurogames-global.com']){
-    for(const kind of ['success','cooldown','insufficient','expired','expired-old-token','http-expired-old-account','http-limit','http-cooldown','network','bad-json','renew-error','account','missing-token','private-renew']){
+    for(const kind of ['success','cooldown','insufficient','expired','expired-old-token','sleep-old-token','http-expired-old-account','http-limit','http-cooldown','network','bad-json','renew-error','account','missing-token','private-renew']){
       let calls=0,toasts=0,renews=0,native=0,decodes=0;
       const script=requestSource.replaceAll('__CHESTHOST__',JSON.stringify(host)).replaceAll('__OPENCHEST__','"open"')
         .replaceAll('__CHESTCOOKIE__','"cookie"').replaceAll('__CHESTTOAST__','"toast"').replaceAll('__CHESTRENEW__','"renew"').replaceAll('__DECODE__','"decode"');
       const requestScript=kind==='private-renew'?script.replaceAll('"renew"','""'):script;
-      const code=['cooldown','http-cooldown'].includes(kind)?70006:kind==='insufficient'?70005:kind.includes('expired')?10002:0;
-      const stale=kind==='expired-old-token'||kind==='http-expired-old-account';
-      const module={open(){native++;throw Error('native auto-toast path used')},cookie:()=>kind==='missing-token'?'':kind==='expired-old-token'&&calls?'new-token':'test-token',
+      const code=['cooldown','http-cooldown'].includes(kind)?70006:kind==='insufficient'?70005:kind.includes('expired')?10002:kind==='sleep-old-token'?12002:0;
+      const stale=kind.endsWith('-old-token')||kind==='http-expired-old-account';
+      const module={open(){native++;throw Error('native auto-toast path used')},cookie:()=>kind==='missing-token'?'':kind.endsWith('-old-token')&&calls?'new-token':'test-token',
         toast(){toasts++},async renew(){renews++;if(kind==='renew-error')throw Error('renew failed')},
         decode(e){decodes++;if(e.code!==0)throw Object.assign(Error('business'),{code:e.code});return e.data}};
       const request=await vm.runInNewContext('(async()=>{'+requestScript+'})()',{

@@ -2,10 +2,11 @@
 __REPORT_OBSERVER__
 class ContractError extends Error {}
 class MainNotReadyError extends Error {}
-const isSharedSource=source=>source.includes('function userInfo()')&&source.includes('function isForceUpdateLocked()');
+const deviceQuery=/async function userInfo\((\w+)=getCookie\("infoToken"\)\?\?void 0,(\w+)=\{\}\)\{const (\w+)=\{\.\.\.\2,expectedInfoToken:\1\},\w+=await \w+\.get\("api\/frontend\/user\/me",\{\},\3\)/;
+const isSharedSource=source=>(source.includes('function userInfo()')||deviceQuery.test(source))&&source.includes('function isForceUpdateLocked()');
 function hasBearerAuth(source) {
-  const auth=source.match(/function withAuthHeader\(\w+,(\w+)\)\{const (\w+)=getCookie\("infoToken"\);if\(!\2\)\{.{0,450}?return \1\}const (\w+)=\1\?\?\{\};return /);
-  if(!auth)return source.includes('Authorization:`Bearer ${t}`');
+  const auth=source.match(/function withAuthHeader\(\w+,(\w+)\)\{(?:if\(\1\?\.deviceRemovalTicket\)\{.{1,200}?\}\}\})?const (\w+)=getCookie\("infoToken"\);(?:if\(\1\?\.expectedInfoToken!==void 0&&\1\.expectedInfoToken!==\2\)\{.{1,100}?staleSession=!0,\w+\})?if\(!\2\)\{.{0,450}?return \1\}const (\w+)=\1\?\?\{\};return /);
+  if(!auth)return !source.includes('function withAuthHeader(')&&source.includes('Authorization:`Bearer ${t}`');
   const [, , token, options]=auth;
   const header=options+'.headers={...'+options+'.headers??{},Authorization:`Bearer ${'+token+'}`},'+options+'}';
   return source.startsWith(header,auth.index+auth[0].length);
@@ -19,6 +20,7 @@ function inspectModule(m, source = '') {
   const fn = (name, pattern) => v => typeof v === 'function' && v.name === name && pattern.test(Function.prototype.toString.call(v));
   // New builds keep the cache environment private. Validate both region flags
   // and the cache namespace; only Global needs the private userInfo fallback.
+  const deviceAware=deviceQuery.test(source);
   let globalEnvironment = null;
   let domesticEnvironment = null;
   if (!Object.values(m).some(v => v === 'cn-cn-prod' || v === 'global-global-prod')) {
@@ -34,7 +36,7 @@ function inspectModule(m, source = '') {
           !source.includes('const APP_REGION="GLOBAL"') ||
           !source.includes('normalizeClickCacheEnvironmentPart("global-prod","unknown")') ||
           !source.includes('ApiHost="https://api-wutheringwaves-wuwatappo.kurogames-global.com"') ||
-          !/function userInfo\(\)\{return \w+\.get\("api\/frontend\/user\/me",\{\},\{\}\)\}/.test(source) ||
+          !deviceAware&&!/function userInfo\(\)\{return \w+\.get\("api\/frontend\/user\/me",\{\},\{\}\)\}/.test(source) ||
           !hasBearerAuth(source)) throw new ContractError('兼容性检查失败：应用环境或只读查询契约');
       globalEnvironment = globalKey;
     }
@@ -46,7 +48,8 @@ function inspectModule(m, source = '') {
       ['totalClickCount','cumulativeClickCount','localClickCount','serverClickConsume','serverClickTotal'].every(k => Number.isSafeInteger(v[k]) && v[k] >= 0) &&
       (typeof v.addLocalClickCount === 'function' || typeof v.incrementLocalClickCount === 'function') && typeof v.applyClickReportSuccess === 'function' && typeof v.applyChestClickConsume === 'function' && typeof v.updateUserInfo === 'function' && typeof v.$onAction === 'function' && 'userInfo' in v, '计数状态'),
     locked: unique(fn('isForceUpdateLocked', /^function isForceUpdateLocked\(\)\{return \w+\.value\}$/), '更新锁'),
-    userInfo: globalEnvironment ? '' : unique(fn('userInfo', /^function userInfo\(\)\{return \w+\.get\("api\/frontend\/user\/me",\{\},\{\}\)\}$/), '只读用户接口'),
+    sleeping: deviceAware ? unique(fn('isDeviceSessionSleeping', /^function isDeviceSessionSleeping\(\)\{return!!getCookie\("infoToken"\)&&getCookie\("deviceSleeping"\)==="1"\}$/), '设备休眠状态') : '',
+    userInfo: globalEnvironment ? '' : unique(fn('userInfo', deviceAware ? deviceQuery : /^function userInfo\(\)\{return \w+\.get\("api\/frontend\/user\/me",\{\},\{\}\)\}$/), '只读用户接口'),
     bagList: unique(fn('getBagList', /^function getBagList\(\)\{return \w+\.post\("api\/frontend\/bags\/list",\{\},\{\}\)\}$/), '背包查询接口'),
     openChest: unique(fn('openChest', /^function openChest\((\w+)\)\{return \w+\.post\("api\/frontend\/chests\/open",\{place:\1\.place,click_num:\1\.click_num\},\{\}\)\}$/), '宝箱领取接口'),
     decode: unique(fn('unwrapApiData', /Number\(\w+\?\.code\).*Number\.isFinite.*isApiSuccess.*\.data\?\?\w+\.result/s), '响应解码')
@@ -54,19 +57,21 @@ function inspectModule(m, source = '') {
   const localeKey=source.slice(source.lastIndexOf('export{')).match(/\bi18n as (\w+)\b/)?.[1];
   exports.locale=localeKey&&typeof m[localeKey]?.global?.locale?.value==='string'?localeKey:'';
   exports.chestHost='';exports.chestCookie='';exports.chestToast='';exports.chestRenew='';
-  if (source.includes('function showApiErrorToast(')) {
+  if (deviceAware || source.includes('function showApiErrorToast(')) {
     const domestic=domesticEnvironment || m[exports.environment]==='cn-cn-prod';
     const host=domestic?'https://api-mc-wuwatappo.kurogames-global.com':'https://api-wutheringwaves-wuwatappo.kurogames-global.com';
     if (!source.includes('ApiHost="'+host+'"') || !hasBearerAuth(source))
       throw new ContractError('兼容性检查失败：静默领取请求契约');
     exports.chestHost=host;
     exports.chestCookie=unique(v=>typeof v==='function'&&/^\w+=>\{const \w+=`kuro_\$\{\w+\}=`,\w+=document\.cookie\.split\(";"\)/.test(String(v)), '领取凭据读取接口');
-    exports.chestToast=unique(fn('showApiErrorToast', /showToast\((?:\w+\?\?)?resolveApiErrorMessage\(/), '领取错误提示接口');
+    exports.chestToast=unique(fn('showApiErrorToast', deviceAware ?
+      /const (\w+)=\w+\?\?resolveApiErrorMessage\(\w+\);if\(parseApiErrorCode\(\w+\)===12001\).{1,350}?else showToast\(\1\)/ : /showToast\((?:\w+\?\?)?resolveApiErrorMessage\(/), '领取错误提示接口');
     const renew=Object.keys(m).filter(k=>typeof m[k]==='function'&&m[k].name==='renewTokenIfNeeded');
     if(renew.length>1)throw new ContractError('兼容性检查失败：凭据续期接口不唯一');
     exports.chestRenew=renew[0]||'';
   }
   // Probe only local pure functions; never call userInfo or a mutation during discovery.
+  if(deviceAware)exports.cookie=exports.chestCookie;
   if (typeof m[exports.locked]() !== 'boolean') throw new ContractError('兼容性检查失败：更新锁返回格式');
   const sample = { probe: true };
   if (m[exports.decode]({ code: 0, data: sample }) !== sample) throw new ContractError('兼容性检查失败：响应解码格式');
@@ -88,7 +93,11 @@ function inspectCountMode(sources) {
       throw new ContractError('兼容性检查失败：补数入口契约已变化');
     return 'event';
   }
-  if (!/case"pet-clap":if\(\w+\(\)\)break;\w+\.incrementLocalClickCount\(\)/.test(source) ||
+  const direct=/case"pet-clap":if\(\w+\(\)\)break;\w+\.incrementLocalClickCount\(\)/.test(source);
+  const guarded=source.match(/case"pet-clap":if\((\w+)\.value\|\|\w+\(\)\)break;(\w+)\(\),/);
+  const wrapped=guarded&&sources.some(([,s])=>deviceQuery.test(s))&&
+    new RegExp('function '+guarded[2]+'\\(\\)\\{'+guarded[1]+'\\.value\\|\\|\\w+\\.incrementLocalClickCount\\(\\)\\}').test(source);
+  if ((!direct&&!wrapped) ||
       sources.filter(([, s]) => isSharedSource(s) &&
         // 1.0.5 adds a native input pause guard; keep invoking the original action
         // so a paused counter still fails the per-increment receipt check.

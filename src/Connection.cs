@@ -52,7 +52,7 @@ namespace Tappo {
             if(status.connectionFailure=="app-mismatch") return "请确认所选程序路径和桌宠进程归属后重试。";
             if(status.connectionFailure=="incompatible") return "请检查助手是否有新版本。";
             needsUserAction=false;
-            if(status.connected!=false&&status.state!=null&&status.state.locked) return "更新完成后自动继续。";
+            if(status.connected!=false&&status.state!=null&&status.state.locked) return status.state.deviceSleeping?"请在桌宠中激活当前设备。":"更新完成后自动继续。";
             if(status.disconnectedSince.HasValue) {
                 if(status.connectionFailure=="debug-unavailable"&&now-status.disconnectedSince.Value>60000) {
                     needsUserAction=true;

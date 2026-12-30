@@ -21,7 +21,7 @@ namespace Tappo {
                 try {
                     Resources.Text("Panel.xaml");Resources.Text("English.tsv");Resources.Text("bridge.discover.js");Resources.Text("bridge.state.js");Resources.Text("bridge.boost.js");Resources.Text("bridge.claim.js");
                     Resources.Text("bridge.pair.js");Resources.Text("bridge.claim-transport.js");Resources.Text("bridge.claim-evidence.js");Resources.Text("bridge.cooldown.js");
-                    Resources.Text("bridge.cooldown-scope-105.js");Resources.Text("bridge.cooldown-scope-106.js");
+                    Resources.Text("bridge.cooldown-scope-105.js");Resources.Text("bridge.cooldown-scope-106.js");Resources.Text("bridge.cooldown-scope-107.js");
                     Resources.Text("bridge.synthesis-probe.js");
                     Resources.Text("bridge.synthesis-session.js");Resources.Text("bridge.synthesis-send.js");
                     if(ReleaseNotesFeed.Embedded.Length==0)return 1;

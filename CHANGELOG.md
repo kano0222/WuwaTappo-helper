@@ -1,5 +1,37 @@
 # 更新日志
 
+## [0.3.8] - 2026-12-30
+
+### 桌宠 1.0.7 适配
+
+- 支持国服和国际服桌宠 1.0.7，修复更新后助手一直显示「正在等待桌宠启动」的问题。同步适配自动补数、快速双箱、宝箱倒计时和自动升阶合成。
+- 当前设备未激活时，助手暂停自动操作。请在桌宠中激活当前设备，助手不会自动切换设备。
+
+### 自动领取与异常恢复
+
+- 修复领取后桌宠显示的已消耗次数回退，导致助手一直等待的问题。账号数据长时间未同步时，助手会提示核对。
+- 确认异常记录后，助手会跳过仍在冷却的宝箱，另一侧到期仍可领取。
+- 确认点击数异常（70003）后，助手会等待 5 分钟再尝试领取。同步有进展时可提前恢复。总览会区分「等待桌宠上报点击数」和「等待桌宠同步已消耗次数」。
+
+<!-- en
+### Desktop pet 1.0.7
+
+- Added support for CN and Global 1.0.7 clients. Fixed the helper getting stuck waiting for the pet to start after an update. Updated automatic click replenishment, fast dual claims, chest timers and automatic enhance synthesis.
+- Automation pauses when this device is inactive. Activate it in the desktop pet to continue. The helper never switches devices automatically.
+
+### Automatic claims and recovery
+
+- Fixed an indefinite wait when the pet reverted its spent click count after a claim. The helper now prompts you to review persistent sync issues.
+- After you acknowledge an issue, the helper skips a chest still on cooldown and can claim the other chest when ready.
+- After you acknowledge a click count error (70003), the helper waits five minutes before retrying a claim. It can resume sooner if syncing progresses. Overview now distinguishes pending click reports from mismatched spent click counts.
+-->
+
+<!-- release-only -->
+### 手动升级
+
+从托盘退出助手后，将 Windows x64 ZIP 解压到原助手目录并覆盖同名文件。保留根目录的 `config.local.json` 和整个 `runtime/` 目录。若有待核对的操作，请保留 `pending.json`，使用原账号启动后台继续核对。
+<!-- /release-only -->
+
 ## [0.3.8-beta.1] - 2026-12-29
 
 ### 测试版 · 自动领取与异常恢复

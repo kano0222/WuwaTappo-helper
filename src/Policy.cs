@@ -18,6 +18,7 @@ namespace Tappo {
             return Choose(s,boostDue,reserveTarget,clickerRate);
         }
         internal static Plan Choose(Snapshot s,bool boostDue,int reserveTarget,int clickerRate) {
+            if(s.deviceSleeping)return Wait("等待在桌宠中激活当前设备");
             if(!s.loggedIn||s.locked) return Wait("等待登录或更新完成");
             if(!new[]{s.available,s.cumulative,s.consumed}.All(v=>v.HasValue&&v>=0&&v<=9007199254740991L)) throw new InvalidOperationException("计数格式异常");
             if(!new[]{s.left,s.right}.All(v=>v.HasValue&&v>=0&&v<=9007199254740991L)) throw new InvalidOperationException("宝箱时间尚未就绪");

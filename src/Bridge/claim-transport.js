@@ -16,7 +16,7 @@
       try{envelope=await response.json();}catch{throw Object.assign(new Error('领取响应格式异常'),{httpStatus:response.status,retryAfter:response.headers.get('Retry-After')});}
       const code=Number(envelope?.code);
       // A late expiry response must not clear a newer session through the native decoder.
-      if((code===10002||code===10003)&&(!sameAccount()||m[__CHESTCOOKIE__]('infoToken')!==token))
+      if((code===10002||code===10003||code===12002)&&(!sameAccount()||m[__CHESTCOOKIE__]('infoToken')!==token))
         throw Object.assign(new Error('领取请求所属登录会话已变化'),{code,staleSession:true,
           httpStatus:response.ok?0:response.status,retryAfter:response.headers.get('Retry-After')});
       if(!response.ok){

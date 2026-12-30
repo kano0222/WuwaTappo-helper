@@ -329,6 +329,9 @@ Wuwa Tappo · 后台助手	Wuwa Tappo Helper
 程序位置已保存，但活动记录写入失败。	Path saved. The activity log could not be updated.
 等待同步	Waiting to sync
 等待接口同步	Waiting for chest data
+等待激活	Waiting for activation
+请在桌宠中激活当前设备。	Activate this device in the desktop pet.
+等待在桌宠中激活当前设备	Waiting for device activation in the desktop pet
 等待更新	Waiting for update
 等待桌宠更新完成	Waiting for the desktop pet to update
 等待登录	Sign-in required

@@ -106,7 +106,7 @@ namespace Tappo {
             if(s.fault!=null)return "需处理";
             if(s.manuallyPaused)return "已停止";
             if(r.connectionHint!=null||s.connected==false)
-                return s.connectionFailure=="incompatible"?"需处理":s.connected!=false&&s.state!=null&&s.state.locked?"等待更新":"等待连接";
+                return s.connectionFailure=="incompatible"?"需处理":s.connected!=false&&s.state!=null&&s.state.locked?(s.state.deviceSleeping?"等待激活":"等待更新"):"等待连接";
             if(s.paused)return "已暂停";
             if(s.readRetryAt.HasValue)return "等待重试";
             if(s.connected==true&&s.state!=null&&!s.state.loggedIn)return "等待登录";

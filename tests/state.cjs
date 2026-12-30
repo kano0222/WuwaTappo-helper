@@ -1,8 +1,9 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {webcrypto,createHash}=require('node:crypto');
 const reportSource=fs.readFileSync(path.join(__dirname,'../src/Bridge/report.js'),'utf8');
-const source=fs.readFileSync(path.join(__dirname,'../src/Bridge/state.js'),'utf8')
+const stateTemplate=fs.readFileSync(path.join(__dirname,'../src/Bridge/state.js'),'utf8')
   .replace('__REPORT_OBSERVER__',reportSource);
+const source=stateTemplate.replaceAll('__SLEEPING__','""');
 const cooldown=fs.readFileSync(path.join(__dirname,'../src/Bridge/cooldown.js'),'utf8');
 const synthesis=fs.readFileSync(path.join(__dirname,'../src/Bridge/synthesis-probe.js'),'utf8');
 const synthesisSession=fs.readFileSync(path.join(__dirname,'../src/Bridge/synthesis-session.js'),'utf8');
@@ -195,6 +196,7 @@ function checkNativeCooldown(version, names) {
 
 checkNativeCooldown('105',{store:'A',left:'Xo',right:'zo',leftend:'xr',rightend:'Or',timer:'Xr',ready:'St',now:'ys',refresh:'oo'});
 checkNativeCooldown('106',{store:'S',left:'Qt',right:'Zt',leftend:'Wr',rightend:'Yr',timer:'aa',ready:'Bn',now:'Us',refresh:'lo'});
+checkNativeCooldown('107',{store:'A',left:'Kt',right:'Xt',leftend:'cr',rightend:'ur',timer:'_a',ready:'Kn',now:'ii',refresh:'Jn'});
 const drain=async()=>{for(let i=0;i<20;i++)await Promise.resolve()};
 (async()=>{
  await checkSynthesis();
@@ -249,6 +251,24 @@ const drain=async()=>{for(let i=0;i<20;i++)await Promise.resolve()};
      assert.equal(options.method,'GET');assert.equal(options.headers.Authorization,'Bearer test-token');assert.equal(options.redirect,'error');
      return {ok:status===200,status,headers:{get:()=> '120'},json:async()=>({cuid:'private-test-id',total_click_count:3000,
        total_click_consume:1000,left_treasure_chest:50000,right_treasure_chest:60000})};}});
+ const deviceScript=stateTemplate.replaceAll('__SLEEPING__','"sleeping"')
+   .replaceAll('__CHESTHOST__','"https://api-mc-wuwatappo.kurogames-global.com"')
+   .replace('await import(__COMMON__)','module').replaceAll('__ENVIRONMENT__','"env"').replaceAll('__STORE__','"store"')
+   .replaceAll('__LOCKED__','"locked"').replaceAll('__USERINFO__','"user"').replaceAll('__DECODE__','"decode"').replaceAll('__COOKIE__','"cookie"');
+ let asleep=true,changed=false;
+ const deviceContext={...fallbackContext,module:{...fallbackModule,sleeping:()=>asleep,user(){throw Error('unexpected device migration')}},
+   fetch:async(url,options)=>{
+     assert.equal(url,'https://api-mc-wuwatappo.kurogames-global.com/api/frontend/user/me');
+     assert.equal(options.method,'GET');
+     return {ok:true,json:async()=>{if(changed)token='new';return {code:0}}};
+   }};
+ const device=await vm.runInNewContext('(async()=>{'+deviceScript+'return {snapshot,readServer,queryUser}})()',deviceContext);
+ assert(device.snapshot().deviceSleeping&&device.snapshot().locked);
+ await assert.rejects(device.readServer(),/账号或更新状态/);
+ asleep=false;assert(!device.snapshot().locked);
+ assert.equal(device.snapshot().accountKey,state.accountKey);
+ assert.equal((await device.queryUser()).code,0);
+ changed=true;await assert.rejects(device.queryUser(),{name:'AccountChanged'});token='test-token';
  const fallback=await vm.runInContext('(async()=>{'+globalScript+'return {snapshot,readServer,queryUser,failure}})()',fallbackContext);
  assert.equal(fallback.snapshot().accountKey,globalKey);await fallback.readServer();assert.equal(requests,1);
  assert(!JSON.stringify(fallback.snapshot()).includes(token));

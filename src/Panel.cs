@@ -2392,7 +2392,7 @@ namespace Tappo {
                     }
                     if(connectionHint!=null||label=="等待连接") {
                         if(pending||s.manuallyPaused||s.fault!=null||s.recovering)detail=UiText.Display(connectionHint)+" "+UiText.Display(detail);
-                        else {message=s.connectionFailure=="incompatible"?"暂不支持当前桌宠版本":s.connectionFailure=="main-not-ready"?"正在等待桌宠启动":label=="等待更新"?"正在等待桌宠更新完成":"正在重新连接桌宠";detail=connectionHint??"";}
+                        else {message=s.connectionFailure=="incompatible"?"暂不支持当前桌宠版本":s.connectionFailure=="main-not-ready"?"正在等待桌宠启动":label=="等待激活"?"等待在桌宠中激活当前设备":label=="等待更新"?"正在等待桌宠更新完成":"正在重新连接桌宠";detail=connectionHint??"";}
                     }
                     if(stale) {message="后台响应异常";detail=UiText.Format("{0}，当前显示的是上次记录。请等待状态更新或导出日志。",StatusAge(s));}
                 } else if(s!=null&&s.fault!=null&&!pendingNotice) {label="启动或运行失败";color="#F8E0D8";message="后台已停止";detail=PendingFaultText(s.fault);}

@@ -51,7 +51,7 @@ namespace Tappo {
         public RewardReceipt reward; public bool rewardVerified,uiRefreshRequested;
         public string nativeCooldownProbe;
         public ClickReportTiming clickReportTiming;
-        public long time; public bool loggedIn, locked, claimBusy, skipped, rejected;
+        public long time; public bool loggedIn, locked, deviceSleeping, claimBusy, skipped, rejected;
         public long? available, cumulative, local, consumed, serverTotal, left, right;
         public bool rejectionLocalObserved;
         public bool boostReceiptLost,boostOverwritten; public long? boostAppliedTotal,boostReportTotal;

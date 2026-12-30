@@ -8,7 +8,11 @@ namespace Tappo {
         }
 
         internal static bool IsSynthesisProfileSupported(AppProfile profile) {
-            return profile!=null&&profile.version=="1.0.6"&&
+            if(profile==null)return false;
+            if(profile.version=="1.0.7")
+                return profile.environment=="cn-cn-prod"&&profile.commonPath=="/assets/index-BgjmWemv.js"||
+                       profile.environment=="global-global-prod"&&profile.commonPath=="/assets/index-BGymtiA_.js";
+            return profile.version=="1.0.6"&&
                 (profile.environment=="cn-cn-prod"&&profile.commonPath=="/assets/index-xsA2MGQ8.js"||
                  profile.environment=="global-global-prod"&&profile.commonPath=="/assets/index-0FdLwWnc.js");
         }

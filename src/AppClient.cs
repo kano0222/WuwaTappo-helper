@@ -58,6 +58,12 @@ namespace Tappo {
                     "function lo(){","bridge.cooldown-scope-106.js"),
                 new NativeCooldownScript("/assets/index-Cacuf2dR.js","AB45775174B103E19B5B8677FD15789BBC3D3CA2C5411EA586DDA64A800831EA",
                     "function lo(){","bridge.cooldown-scope-106.js")
+            }},
+            {"1.0.7",new[] {
+                new NativeCooldownScript("/assets/index-D6nMp6kH.js","70E865F3C5B21908851604DB153AEC17AD66E34807BB1982564B6F125F1C98C0",
+                    "function Jn(){","bridge.cooldown-scope-107.js"),
+                new NativeCooldownScript("/assets/index-B5s3Sf1C.js","A9C9FED00D2644A10AAFAA6FDC1B3D4B3B26A94A6B4A682736DB7349A1A0104A",
+                    "function Jn(){","bridge.cooldown-scope-107.js")
             }}
         };
         readonly NativeCooldownScript[] cooldownScripts;
