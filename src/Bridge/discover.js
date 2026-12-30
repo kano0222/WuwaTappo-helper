@@ -2,9 +2,10 @@
 __REPORT_OBSERVER__
 class ContractError extends Error {}
 class MainNotReadyError extends Error {}
-const isSharedSource=source=>source.includes('function userInfo()')&&source.includes('function isForceUpdateLocked()');
+const deviceQuery=/async function userInfo\((\w+)=getCookie\("infoToken"\)\?\?void 0,(\w+)=\{\}\)\{const (\w+)=\{\.\.\.\2,expectedInfoToken:\1\},\w+=await \w+\.get\("api\/frontend\/user\/me",\{\},\3\),/;
+const isSharedSource=source=>(source.includes('function userInfo()')||deviceQuery.test(source))&&source.includes('function isForceUpdateLocked()');
 function hasBearerAuth(source) {
-  const auth=source.match(/function withAuthHeader\(\w+,(\w+)\)\{const (\w+)=getCookie\("infoToken"\);if\(!\2\)\{.{0,450}?return \1\}const (\w+)=\1\?\?\{\};return /);
+  const auth=source.match(/function withAuthHeader\(\w+,(\w+)\)\{(?:if\(\1\?\.deviceRemovalTicket\)\{.{0,180}?\}\})?const (\w+)=getCookie\("infoToken"\);(?:if\(\1\?\.expectedInfoToken!==void 0&&\1\.expectedInfoToken!==\2\)\{.{0,120}?throw \w+\.staleSession=!0,\w+\})?if\(!\2\)\{.{0,450}?return \1\}const (\w+)=\1\?\?\{\};return /);
   if(!auth)return source.includes('Authorization:`Bearer ${t}`');
   const [, , token, options]=auth;
   const header=options+'.headers={...'+options+'.headers??{},Authorization:`Bearer ${'+token+'}`},'+options+'}';
@@ -39,6 +40,7 @@ function inspectModule(m, source = '') {
       globalEnvironment = globalKey;
     }
   }
+  const deviceAware=Object.values(m).includes('cn-cn-prod')&&deviceQuery.test(source);
   const exports = {
     environment: domesticEnvironment || globalEnvironment || unique(v => v === 'cn-cn-prod' || v === 'global-global-prod', '应用环境'),
     cookie: globalEnvironment ? unique(v => typeof v === 'function' && /^\w+=>\{const \w+=`kuro_\$\{\w+\}=`,\w+=document\.cookie\.split\(";"\)/.test(String(v)), '登录凭据读取接口') : '',
@@ -46,7 +48,7 @@ function inspectModule(m, source = '') {
       ['totalClickCount','cumulativeClickCount','localClickCount','serverClickConsume','serverClickTotal'].every(k => Number.isSafeInteger(v[k]) && v[k] >= 0) &&
       (typeof v.addLocalClickCount === 'function' || typeof v.incrementLocalClickCount === 'function') && typeof v.applyClickReportSuccess === 'function' && typeof v.applyChestClickConsume === 'function' && typeof v.updateUserInfo === 'function' && typeof v.$onAction === 'function' && 'userInfo' in v, '计数状态'),
     locked: unique(fn('isForceUpdateLocked', /^function isForceUpdateLocked\(\)\{return \w+\.value\}$/), '更新锁'),
-    userInfo: globalEnvironment ? '' : unique(fn('userInfo', /^function userInfo\(\)\{return \w+\.get\("api\/frontend\/user\/me",\{\},\{\}\)\}$/), '只读用户接口'),
+    userInfo: globalEnvironment ? '' : unique(fn('userInfo', deviceAware?deviceQuery:/^function userInfo\(\)\{return \w+\.get\("api\/frontend\/user\/me",\{\},\{\}\)\}$/), '只读用户接口'),
     bagList: unique(fn('getBagList', /^function getBagList\(\)\{return \w+\.post\("api\/frontend\/bags\/list",\{\},\{\}\)\}$/), '背包查询接口'),
     openChest: unique(fn('openChest', /^function openChest\((\w+)\)\{return \w+\.post\("api\/frontend\/chests\/open",\{place:\1\.place,click_num:\1\.click_num\},\{\}\)\}$/), '宝箱领取接口'),
     decode: unique(fn('unwrapApiData', /Number\(\w+\?\.code\).*Number\.isFinite.*isApiSuccess.*\.data\?\?\w+\.result/s), '响应解码')
@@ -61,10 +63,19 @@ function inspectModule(m, source = '') {
       throw new ContractError('兼容性检查失败：静默领取请求契约');
     exports.chestHost=host;
     exports.chestCookie=unique(v=>typeof v==='function'&&/^\w+=>\{const \w+=`kuro_\$\{\w+\}=`,\w+=document\.cookie\.split\(";"\)/.test(String(v)), '领取凭据读取接口');
-    exports.chestToast=unique(fn('showApiErrorToast', /showToast\((?:\w+\?\?)?resolveApiErrorMessage\(/), '领取错误提示接口');
+    exports.chestToast=unique(fn('showApiErrorToast', deviceAware
+      ? /const (\w+)=\w+\?\?resolveApiErrorMessage\(\w+\);if\(parseApiErrorCode\(\w+\)===12001\).{0,500}else showToast\(\1\)/
+      : /showToast\((?:\w+\?\?)?resolveApiErrorMessage\(/), '领取错误提示接口');
     const renew=Object.keys(m).filter(k=>typeof m[k]==='function'&&m[k].name==='renewTokenIfNeeded');
     if(renew.length>1)throw new ContractError('兼容性检查失败：凭据续期接口不唯一');
     exports.chestRenew=renew[0]||'';
+  }
+  if(deviceAware){
+    if(!exports.chestCookie||exports.chestHost!=='https://api-mc-wuwatappo.kurogames-global.com')
+      throw new ContractError('兼容性检查失败：国服只读查询契约');
+    exports.cookie=exports.chestCookie;
+    // Native userInfo may migrate a legacy device. Use only the read-only query.
+    exports.userInfo='';
   }
   // Probe only local pure functions; never call userInfo or a mutation during discovery.
   if (typeof m[exports.locked]() !== 'boolean') throw new ContractError('兼容性检查失败：更新锁返回格式');
@@ -88,7 +99,10 @@ function inspectCountMode(sources) {
       throw new ContractError('兼容性检查失败：补数入口契约已变化');
     return 'event';
   }
-  if (!/case"pet-clap":if\(\w+\(\)\)break;\w+\.incrementLocalClickCount\(\)/.test(source) ||
+  const guarded=source.match(/case"pet-clap":if\((\w+)\.value\|\|\w+\(\)\)break;(\w+)\(\),\w+\(\),\w+\(\);break/);
+  const guardedIncrement=guarded&&new RegExp('function '+guarded[2]+'\\(\\)\\{'+guarded[1]+
+    '\\.value\\|\\|\\w+\\.incrementLocalClickCount\\(\\)\\}').test(source);
+  if ((!guardedIncrement&&!/case"pet-clap":if\(\w+\(\)\)break;\w+\.incrementLocalClickCount\(\)/.test(source)) ||
       sources.filter(([, s]) => isSharedSource(s) &&
         // 1.0.5 adds a native input pause guard; keep invoking the original action
         // so a paused counter still fails the per-increment receipt check.

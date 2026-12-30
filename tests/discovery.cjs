@@ -42,6 +42,12 @@ async function fixture(resources, overrides = {}, modules = {}) {
   const nativeMain='case"pet-clap":if(locked())break;store.incrementLocalClickCount(),animate(); "cat-panel-action"';
   const nativeCommon=common+' incrementLocalClickCount(){this.localClickCount>=Number.MAX_SAFE_INTEGER||(this.localClickCount+=1)}';
   const nativeAssets={...assets,'/assets/main-A.js':nativeMain,'/assets/common-A.js':nativeCommon};
+  const guardedMain='case"pet-clap":if(paused.value||locked())break;tap(),animate(),show();break '+
+    'function tap(){paused.value||store.incrementLocalClickCount()} "cat-panel-action"';
+  const guardedMode=s=>f.api.inspectCountMode([['main',s],['shared',nativeCommon]]);
+  check(guardedMode(guardedMain)==='increment');
+  assert.throws(()=>guardedMode(guardedMain.replace('tap(),','other(),')),/原生计数/);checks++;
+  assert.throws(()=>guardedMode(guardedMain.replace('paused.value||store','other.value||store')),/原生计数/);checks++;
   f=await fixture(()=>paths,nativeAssets);
   check(f.api.inspectSources(await f.api.waitForSources())==='/assets/quitApp-A.js');
   check(f.api.inspectCountMode(Object.entries(nativeAssets))==='increment');
@@ -103,6 +109,16 @@ async function fixture(resources, overrides = {}, modules = {}) {
   const currentContract=quietContract.replace('Authorization:`Bearer ${t}`',currentAuth);
   const currentModule={...domesticModule,...toastModule,toast:currentToast};
   check(f.api.inspectModule(currentModule,currentContract).chestToast==='toast');
+  const deviceUser=vm.runInNewContext('(async function userInfo(e=getCookie("infoToken")??void 0,t={}){const n={...t,expectedInfoToken:e},s=await client.get("api/frontend/user/me",{},n),o=s.data;return s})');
+  const deviceToast=vm.runInNewContext('(function showApiErrorToast(e,t){const n=t??resolveApiErrorMessage(e);if(parseApiErrorCode(e)===12001){warn()}else showToast(n)})');
+  const deviceAuth=currentAuth.replace('const n=getCookie','if(t?.deviceRemovalTicket){return{headers:{}}}const n=getCookie')
+    .replace('if(!n)','if(t?.expectedInfoToken!==void 0&&t.expectedInfoToken!==n){const x=new Error();throw x.staleSession=!0,x}if(!n)');
+  const deviceContract=currentContract.replace(currentAuth,deviceAuth)+';'+String(deviceUser);
+  const deviceModule={...currentModule,a:'cn-cn-prod',c:deviceUser,toast:deviceToast};
+  const deviceMapping=f.api.inspectModule(deviceModule,deviceContract);
+  check(deviceMapping.userInfo===''&&deviceMapping.cookie==='cookie'&&deviceMapping.environment==='a');
+  assert.throws(()=>f.api.inspectModule(deviceModule,deviceContract.replace('user/me','user/other')),/只读用户接口/);checks++;
+  assert.throws(()=>f.api.inspectModule(deviceModule,deviceContract.replace('expectedInfoToken:e','expectedInfoToken:x')),/只读用户接口/);checks++;
   assert.throws(()=>f.api.inspectModule(currentModule,currentContract.replace('getCookie("infoToken")','getCookie("other")')),/静默领取/);checks++;
   assert.throws(()=>f.api.inspectModule(currentModule,currentContract.replace('Bearer ${n}','Bearer ${t}')),/静默领取/);checks++;
   assert.throws(()=>f.api.inspectModule({...currentModule,toast:vm.runInNewContext('(function showApiErrorToast(e,t){return showToast(t)})')},currentContract),/领取错误提示/);checks++;

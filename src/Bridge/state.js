@@ -1,10 +1,11 @@
 const m=await import(__COMMON__);
 const globalQuery=__USERINFO__===''&&m[__ENVIRONMENT__]===true;
+const domesticQuery=__USERINFO__===''&&m[__ENVIRONMENT__]==='cn-cn-prod';
 const regionFlag=m[__ENVIRONMENT__]===true;
 const environment=regionFlag?(globalQuery?'global-global-prod':'cn-cn-prod'):m[__ENVIRONMENT__];
 if(!['cn-cn-prod','global-global-prod'].includes(environment)||window.__TAURI_INTERNALS__?.metadata?.currentWindow?.label!=='main')throw new Error('应用环境不匹配');
 const s=m[__STORE__];
-if(!s||typeof m[__LOCKED__]!=='function'||typeof m[globalQuery?__COOKIE__:__USERINFO__]!=='function'||typeof m[__DECODE__]!=='function')throw new Error('桌宠版本接口不匹配');
+if(!s||typeof m[__LOCKED__]!=='function'||typeof m[(globalQuery||domesticQuery)?__COOKIE__:__USERINFO__]!=='function'||typeof m[__DECODE__]!=='function')throw new Error('桌宠版本接口不匹配');
 __REPORT_OBSERVER__
 const report=observeClickReports(s,environment);
 const locked=()=>m[__LOCKED__]();
@@ -12,14 +13,18 @@ const account=s.userInfo?.cuid;
 const accountKey=account==null||account===''?null:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tappo:'+environment+':'+String(account))))).map(v=>v.toString(16).padStart(2,'0')).join('');
 const sameAccount=()=>m[__ENVIRONMENT__]===(regionFlag?true:environment)&&s.isLoggedIn&&s.userInfo?.cuid===account&&accountKey!==null;
 const queryUser=async()=>{
-  if(!globalQuery)return m[__USERINFO__]();
+  if(!globalQuery&&!domesticQuery)return m[__USERINFO__]();
   const token=m[__COOKIE__]('infoToken');
   if(typeof token!=='string'||!token)throw new Error('桌宠尚未登录');
   // Credentials remain inside the page. Never renew tokens or retry mutations here.
-  const response=await fetch('https://api-wutheringwaves-wuwatappo.kurogames-global.com/api/frontend/user/me',{
+  const endpoint=domesticQuery?'https://api-mc-wuwatappo.kurogames-global.com/api/frontend/user/me':
+    'https://api-wutheringwaves-wuwatappo.kurogames-global.com/api/frontend/user/me';
+  const response=await fetch(endpoint,{
     method:'GET',headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
   if(!response.ok){const error=new Error('服务器状态查询失败');error.httpStatus=response.status;error.retryAfter=response.headers.get('Retry-After');throw error;}
-  return response.json();
+  const result=await response.json();
+  if(domesticQuery&&m[__COOKIE__]('infoToken')!==token)throw accountChanged();
+  return result;
 };
 const failure=(error,stage)=>{
   const status=Number(error?.httpStatus??error?.status??error?.response?.status??0);
