@@ -39,7 +39,7 @@
     const server=tx.observedServer;
     const localConflict=tx.stage==='local-sync'&&tx.initial&&server&&
       server.accountKey===expectedAccount&&server.consumed===tx.initial.consumed+1000&&
-      server[side]>tx.initial[side]&&server[other]===tx.initial[other]&&server.total>=tx.clickNum&&
+      server[side]>tx.initial[side]&&unchangedSlot(tx.initial,server,other)&&server.total>=tx.clickNum&&
       !tx.bagTask&&Date.now()>=(tx.bagRetryAt??0)&&
       (tx.applied&&(hasUnsettledSpend()||observed.consumed!==server.consumed)||
        tx.reward?.quantityAfter>tx.reward?.quantityBefore);
@@ -79,6 +79,7 @@
     tx.stage='local-sync';
     const current=snapshot();
     if(current.consumed!==tx.before.consumed+1000||hasUnsettledSpend())return null;
+    if(final&&server[other]!==tx.initial[other]&&![tx.initial[other],server[other]].includes(current[other]))return null;
     if(current[side]!==server[side]||(final&&current[other]!==server[other])){
       const slots=final?{left_treasure_chest:server.left,right_treasure_chest:server.right}
         :{[side+'_treasure_chest']:server[side]};
@@ -102,7 +103,7 @@
     tx.observedServer=server;tx.serverObservedAt=server.observedAt;
     if(tx.rejection!==null){tx.result={...local,claimBusy:false,outcome:'rejected',rejected:true,code:tx.rejection,rejectionLocalObserved:true,confirmedServer:server};return;}
     if(!tx.receipt||!tx.reward||![tx.before.consumed,tx.before.consumed+1000].includes(local.consumed)||server.consumed<tx.initial.consumed||
-       server.consumed>tx.initial.consumed+1000||server[other]!==tx.initial[other]){tx.waitReason=null;tx.result={outcome:'unknown'};return;}
+       server.consumed>tx.initial.consumed+1000||!unchangedSlot(tx.initial,server,other)){tx.waitReason=null;tx.result={outcome:'unknown'};return;}
     const waits=[];
     if(server.consumed!==tx.initial.consumed+1000)waits.push('consumption');
     if(server[side]<=tx.initial[side])waits.push('cooldown');
@@ -127,7 +128,7 @@
     const current=snapshot();
     if(!tx.applied||current.consumed===tx.before.consumed){
       tx.stage='local-sync';
-      if(hasUnsettledSpend()||current[other]!==server[other]||
+      if(hasUnsettledSpend()||![tx.initial[other],server[other]].includes(current[other])||
          ![tx.before[side],server[side],tx.receiptCooldown].includes(current[side])||
          ![tx.before.consumed,server.consumed].includes(current.consumed)||
          (current.consumed!==server.consumed&&(!Number.isSafeInteger(current.available)||current.available<1000))){

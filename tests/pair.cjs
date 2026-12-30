@@ -74,6 +74,22 @@ function fixture(kind,receiptFields={}){
     restart:()=>vm.runInContext('delete globalThis.__TAPPO_HELPER_PAIR__',context)};
 }
 (async()=>{
+  for(const change of ['expired','restart','different','local-change','missing-reward']){
+    const f=fixture('success');
+    await f.submit('left');f.armRight();
+    Object.assign(f.projection,{total_click_consume:2000,left_treasure_chest:1801000,right_treasure_chest:change==='different'?1900:0});
+    assert.equal((await f.submit('right')).outcome,'skipped');
+    f.journal.right.outcome='skipped'; // Persist the preflight result as the worker does.
+    if(change==='restart')f.restart();
+    if(change==='local-change')f.store.userInfo.right_treasure_chest=1802000;
+    if(change!=='missing-reward')f.bag[42]=2;
+    const observed=await f.execute('observe');
+    if(['expired','restart'].includes(change)){
+      assert.equal(observed.outcome,'confirmed',change);assert.equal(observed.state.right,0);
+    }else assert.notEqual(observed.outcome,'confirmed',change);
+    if(change==='local-change')assert.equal(f.store.userInfo.right_treasure_chest,1802000);
+    assert.equal(f.requests.length,1);
+  }
   for(const kind of ['success','same-asset','unknown-right','account-conflict','renew-conflict','renew-count-race','restart-first','restart-both']){
     const f=fixture(kind,{left:{asset_name:'left-item',asset_type:'accessory',rarity_type:'rare'}});
     const first=await f.submit('left');

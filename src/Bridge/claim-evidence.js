@@ -34,3 +34,7 @@ const refreshClaimPanel=async()=>{
     return true;
   }catch{return false;}
 };
+// An untouched slot can be cleared by the server once its deadline passes.
+// Use the observation time, never a later retry's clock.
+const unchangedSlot=(before,server,side)=>server[side]===before[side]||
+  (server[side]===0&&before[side]>0&&Number.isSafeInteger(server.observedAt)&&before[side]<=server.observedAt);

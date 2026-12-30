@@ -336,7 +336,7 @@ namespace Tappo {
                 attempts=review.attempts, elapsedMs=time-review.startedAt,
                 debitMatched=server.consumed==baseline.consumed+(both?2000:1000),
                 cooldownMatched=server.Slot(side)>baseline.Slot(side)&&(both?server.right>baseline.right:
-                    server.Slot(side=="left"?"right":"left")==baseline.Slot(side=="left"?"right":"left")),
+                    Policy.UnchangedSlot(baseline,server,side=="left"?"right":"left")),
                 totalMatched=server.total>=total,
                 assetId=pair?journal.left.assetId:journal.singleReward.assetId,
                 quantityBefore=pair?BagBaseline(journal,journal.left):journal.singleReward.quantityBefore,
@@ -607,7 +607,7 @@ namespace Tappo {
                    (both||journal.right==null||journal.right.outcome=="skipped"||journal.right.outcome=="rejected")&&
                    server.consumed==journal.server.consumed+1000*count&&server.left>journal.server.left&&
                    server.total>=journal.left.clickNum&&(!both||server.total>=journal.right.clickNum)&&
-                   (both?server.right>journal.server.right:server.right==journal.server.right)&&
+                   (both?server.right>journal.server.right:Policy.UnchangedSlot(journal.server,server,"right"))&&
                    result.state!=null&&result.state.accountKey==server.accountKey&&result.state.consumed==server.consumed&&
                    result.state.left==server.left&&result.state.right==server.right) {
                     var history=new ClaimHistory(store,Instances.SavedPath(store.Root));
