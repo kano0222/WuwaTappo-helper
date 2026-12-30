@@ -135,6 +135,7 @@ namespace Tappo {
                     Stage("QueryRetries");QueryRetries().GetAwaiter().GetResult();
                     Stage("Connections");Connections().GetAwaiter().GetResult();
                     Stage("ServerChestConfirmation");ServerChestConfirmation().GetAwaiter().GetResult();
+                    Stage("ExpiredOtherChest");ExpiredOtherChest().GetAwaiter().GetResult();
                     Stage("WaitForServerClaimBalance");WaitForServerClaimBalance().GetAwaiter().GetResult();
                     Stage("VersionPreflight");VersionPreflight().GetAwaiter().GetResult();
                     Stage("StartupChestClock");StartupChestClock().GetAwaiter().GetResult();
@@ -632,6 +633,35 @@ namespace Tappo {
             Check(client.Claims==1&&worker.Status.claimsThisRun==1,"server confirmation with stale local other-slot time");
             Check(worker.Status.fault==null&&!store.Exists("pending.json"),"server-confirmed claim retained as uncertain");
             Check(raw.left==4000&&raw.right==3000,"helper mutated pet local times");
+        }
+        static async Task ExpiredOtherChest() {
+            // The other chest expired 164 ms ago, still inside the 3 s claim margin.
+            var store=Store();var client=new FakeClient();long time=100000;
+            client.State.time=time;client.State.left=0;client.State.right=time-164;
+            client.State.available=4000;client.State.cumulative=6000;
+            client.PairResult=(journal,command)=>{throw new Exception("expected separate claims");};
+            var sent=new List<string>();
+            client.ClaimResult=()=>{
+                var side=store.Read<Journal>("pending.json").action.side;
+                sent.Add(side);
+                var after=Copy(client.State);
+                after.consumed+=1000;after.available-=1000;
+                if(side=="left"){after.left=time+1800000;after.right=0;}
+                else after.right=time+1800000;
+                after.outcome="confirmed";
+                after.confirmedServer=new ServerState {accountKey=after.accountKey,total=after.cumulative,
+                    consumed=after.consumed,left=after.left,right=after.right,observedAt=time};
+                return after;
+            };
+            Worker worker=null;int loops=0;
+            worker=new Worker(store,()=>Task.FromResult<IAppClient>(client),c=>Task.FromResult(0),ms=>{
+                time+=ms;client.State.time=time;
+                if(++loops>=8||worker.Status.claimsThisRun==2)worker.RequestDisconnect();
+                return Task.FromResult(0);
+            },()=>time);
+            await worker.Run();
+            Check(sent.SequenceEqual(new[]{"left","right"})&&worker.Status.claimsThisRun==2&&
+                !store.Exists("pending.json")&&worker.Status.fault==null,"expired other slot stalled or repeated a claim");
         }
         static async Task StartupChestClock() {
             foreach(var scenario in new[]{"normal","missing","observed","wrong-account","wrong-operation","rate-limited"}) {
