@@ -2,15 +2,15 @@
   {
     "id": "helper.latest",
     "maxVersion": "0.0.0",
-    "latestVersion": "0.3.8",
+    "latestVersion": "0.3.9",
     "package": {
-      "url": "https://github.com/kano0222/WuwaTappo-helper/releases/download/v0.3.8/WuwaTappoHelper-win-x64.zip",
-      "size": 1229799,
-      "digest": "sha256:1563f156d30e1bdf8480bd7b4da21ae8e5d3046066d101fbe570b74e9eea5e0d"
+      "url": "https://github.com/kano0222/WuwaTappo-helper/releases/download/v0.3.9/WuwaTappoHelper-win-x64.zip",
+      "size": 1231847,
+      "digest": "sha256:ab9dbe2ca0837a62d45dcf76f57feea3850462e0f9ffb25b6ee53d6740548094"
     },
     "en": {
       "title": "Wuwa Tappo Helper",
-      "body": "v0.3.8"
+      "body": "v0.3.9"
     }
   },
   {
